@@ -1,0 +1,39 @@
+# FILE #961 · Hostinger/Apache server settings (404 page, cache, security) · see FILE-MAP.md
+# CRDC — Apache settings for Hostinger and other Apache hosts
+
+# Pages that do not exist
+ErrorDocument 404 /404.html
+
+# Never serve Git metadata, server-side source, tools or docs to visitors
+RedirectMatch 404 /\.(git|github)(/|$)
+RedirectMatch 404 ^/(supabase|tools|docs)(/|$)
+RedirectMatch 404 /\.htaccess$
+
+# HTTPS redirect: turned on in hPanel (Websites → Security → SSL → Force HTTPS)
+# once the certificate is active, so the site still opens while SSL is being issued.
+
+# Basic security headers
+<IfModule mod_headers.c>
+  Header always set X-Content-Type-Options "nosniff"
+  Header always set Referrer-Policy "strict-origin-when-cross-origin"
+  Header always set X-Frame-Options "SAMEORIGIN"
+</IfModule>
+
+# Caching: pages and scripts revalidate so updates show quickly; fonts and images are cached longer
+<IfModule mod_expires.c>
+  ExpiresActive On
+  ExpiresDefault "access plus 1 hour"
+  ExpiresByType text/html "access plus 0 seconds"
+  ExpiresByType text/css "access plus 1 hour"
+  ExpiresByType text/javascript "access plus 1 hour"
+  ExpiresByType application/javascript "access plus 1 hour"
+  ExpiresByType font/woff2 "access plus 1 year"
+  ExpiresByType image/jpeg "access plus 1 month"
+  ExpiresByType image/png "access plus 1 month"
+  ExpiresByType image/svg+xml "access plus 1 month"
+  ExpiresByType video/mp4 "access plus 1 month"
+</IfModule>
+
+# Correct types for ES modules and fonts
+AddType text/javascript .js .mjs
+AddType font/woff2 .woff2

@@ -1,0 +1,218 @@
+// FILE #702 · Admin form/editor toolkit · see FILE-MAP.md
+/* ==========================================================================
+   CRDC Admin — UI toolkit
+   Schema-driven record forms (with nested repeaters), a rich-text editor,
+   media pickers that upload to Supabase Storage, and simple tables.
+   ========================================================================== */
+import { $, $$, esc, url, safeHTML, toast, showError, icon } from '../components.js';
+import { uploadFiles, signedUrl } from '../database.js';
+import { hsnInput, wireHsnPicker } from '../hsn.js';
+import { CONFIG } from '../config.js';
+
+let n = 0;
+const get = (o, path) => path.split('.').reduce((v, k) => (v == null ? v : v[k]), o);
+function set(o, path, val) {
+  const ks = path.split('.'); let cur = o;
+  ks.slice(0, -1).forEach((k) => { cur[k] = cur[k] && typeof cur[k] === 'object' ? cur[k] : {}; cur = cur[k]; });
+  cur[ks.at(-1)] = val;
+}
+export const slugify = (s) => String(s || '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 100);
+const toLocalInput = (iso) => { if (!iso) return ''; const d = new Date(iso); return new Date(d.getTime() - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 16); };
+
+/* ------------------------------------------------------- rich text -- */
+const RT_TOOLS = [['h2', 'H2'], ['h3', 'H3'], ['p', '¶'], ['bold', '<b>B</b>'], ['italic', '<i>I</i>'], ['ul', '••'], ['ol', '1.'], ['quote', '“ ”'], ['link', 'Link'], ['image', 'Image'], ['video', 'Video'], ['caption', 'Caption'], ['clear', 'Clear']];
+function richText(id, value) {
+  return `<div class="rt" data-rt><div class="rt-bar" role="toolbar">${RT_TOOLS.map(([c, l]) => `<button type="button" data-cmd="${c}" title="${c}">${l}</button>`).join('')}
+    <button type="button" data-cmd="html" title="Edit HTML">HTML</button></div>
+    <div class="rt-area prose" contenteditable="true" id="${id}">${safeHTML(value || '')}</div><textarea class="rt-src" hidden></textarea></div>`;
+}
+async function rtCommand(rt, cmd) {
+  const area = $('.rt-area', rt); const src = $('.rt-src', rt);
+  area.focus();
+  const ex = (c, v) => document.execCommand(c, false, v);
+  switch (cmd) {
+    case 'h2': case 'h3': case 'p': ex('formatBlock', cmd); break;
+    case 'quote': ex('formatBlock', 'blockquote'); break;
+    case 'bold': case 'italic': ex(cmd); break;
+    case 'ul': ex('insertUnorderedList'); break;
+    case 'ol': ex('insertOrderedList'); break;
+    case 'link': { const u = prompt('Link address (https://… or a page such as research.html)'); if (u) ex('createLink', u); break; }
+    case 'clear': ex('removeFormat'); break;
+    case 'caption': ex('insertHTML', '<figcaption>Caption</figcaption>'); break;
+    case 'video': {
+      const u = prompt('YouTube or Vimeo link, or a video file URL'); if (!u) break;
+      const yt = u.match(/(?:youtu\.be\/|v=)([\w-]{11})/); const vm = u.match(/vimeo\.com\/(\d+)/);
+      const html = yt ? `<figure><iframe src="https://www.youtube-nocookie.com/embed/${yt[1]}" allowfullscreen loading="lazy" width="100%" height="420"></iframe></figure>`
+        : vm ? `<figure><iframe src="https://player.vimeo.com/video/${vm[1]}" allowfullscreen loading="lazy" width="100%" height="420"></iframe></figure>`
+        : `<figure><video src="${esc(u)}" controls preload="metadata"></video></figure>`;
+      ex('insertHTML', html); break;
+    }
+    case 'image': {
+      const file = await pickFile('image/*'); if (!file) break;
+      try { toast('Uploading image…'); const [up] = await uploadFiles([file], { bucket: CONFIG.MEDIA_BUCKET }); area.focus(); ex('insertHTML', `<figure><img src="${esc(up.url)}" alt=""><figcaption>Caption</figcaption></figure>`); } catch (e) { showError(e); }
+      break;
+    }
+    case 'html': {
+      if (src.hidden) { src.value = area.innerHTML; src.hidden = false; area.hidden = true; } else { area.innerHTML = safeHTML(src.value); src.hidden = true; area.hidden = false; }
+      break;
+    }
+  }
+}
+const rtValue = (rt) => { const src = $('.rt-src', rt); const area = $('.rt-area', rt); return safeHTML(src.hidden ? area.innerHTML : src.value).trim(); };
+
+export function pickFile(accept, multiple = false) {
+  return new Promise((resolve) => {
+    const i = document.createElement('input'); i.type = 'file'; i.accept = accept || ''; i.multiple = multiple;
+    i.onchange = () => resolve(multiple ? [...i.files] : i.files[0]); i.click();
+  });
+}
+
+/* ---------------------------------------------------------- fields -- */
+/**
+ * spec: { key, label, type, options, hint, full, required, fields (repeater), placeholder, step }
+ * types: text, textarea, number, money, percent, date, datetime, time, select, checkbox, tags, lines,
+ *        image, file, images, richtext, color, json, repeater, slug, readonly, hsn (HSN / SAC code with search)
+ */
+export function fieldHTML(f, values) {
+  const id = `af${++n}`; const v = get(values, f.key);
+  const req = f.required ? 'required' : '';
+  const lab = `<label for="${id}">${esc(f.label)}${f.required ? ' *' : ''}</label>`;
+  const hint = f.hint ? `<span class="hint">${esc(f.hint)}</span>` : '';
+  const wrap = (inner, cls = '') => `<div class="field ${f.full ? 'full' : ''} ${cls}" data-field="${esc(f.key)}" data-type="${f.type || 'text'}">${inner}${hint}</div>`;
+  const opts = (f.options || []).map((o) => (Array.isArray(o) ? o : [o, o]));
+  switch (f.type) {
+    case 'textarea': return wrap(`${lab}<textarea id="${id}" rows="${f.rows || 4}" ${req}>${esc(v ?? '')}</textarea>`);
+    case 'richtext': return wrap(`${lab}${richText(id, v)}`, 'full');
+    case 'number': case 'percent': return wrap(`${lab}<input id="${id}" type="number" step="${f.step || 'any'}" value="${esc(v ?? '')}" ${req}>`);
+    case 'money': return wrap(`${lab}<div class="money-in"><span>₹</span><input id="${id}" type="number" step="0.01" min="0" value="${v == null ? '' : (v / 100)}" ${req}></div>`);
+    case 'date': return wrap(`${lab}<input id="${id}" type="date" value="${esc(v ? String(v).slice(0, 10) : '')}" ${req}>`);
+    case 'datetime': return wrap(`${lab}<input id="${id}" type="datetime-local" value="${esc(toLocalInput(v))}" ${req}>`);
+    case 'time': return wrap(`${lab}<input id="${id}" type="time" value="${esc(v ? String(v).slice(0, 5) : '')}" ${req}>`);
+    case 'select': return wrap(`${lab}<select id="${id}" ${req}>${f.required ? '' : '<option value="">—</option>'}${opts.map(([o, l]) => `<option value="${esc(o)}" ${String(v ?? '') === String(o) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`);
+    case 'multi': return wrap(`<span class="label">${esc(f.label)}</span><div class="checks">${opts.map(([o, l]) => `<label class="check"><input type="checkbox" value="${esc(o)}" ${(v || []).includes(o) ? 'checked' : ''}> ${esc(l)}</label>`).join('')}</div>`, 'full');
+    case 'checkbox': return wrap(`<label class="check"><input id="${id}" type="checkbox" ${v ? 'checked' : ''}> ${esc(f.label)}</label>`);
+    case 'tags': return wrap(`${lab}<input id="${id}" value="${esc((v || []).join(', '))}" placeholder="comma, separated">`);
+    case 'lines': return wrap(`${lab}<textarea id="${id}" rows="${f.rows || 4}" placeholder="One per line">${esc((v || []).join('\n'))}</textarea>`, 'full');
+    case 'color': return wrap(`${lab}<div class="color-pair"><input id="${id}" type="color" value="${esc(v || '#26367a')}"><output>${esc(v || '')}</output></div>`);
+    case 'json': return wrap(`${lab}<textarea id="${id}" rows="${f.rows || 8}" class="mono">${esc(JSON.stringify(v ?? f.empty ?? {}, null, 2))}</textarea>`, 'full');
+    case 'image': case 'file': return wrap(`${lab}<div class="media-in"><input id="${id}" value="${esc(v || '')}" placeholder="${f.type === 'image' ? 'assets/images/… or uploaded URL' : 'Document URL'}">
+      <button type="button" class="btn small ghost" data-upload="${f.type === 'image' ? 'image/*' : ''}">Upload</button>${f.type === 'image' ? `<img class="media-prev" src="${esc(v ? url(v) : '')}" alt="" ${v ? '' : 'hidden'}>` : ''}</div>`, f.full ? 'full' : '');
+    case 'images': return wrap(`<span class="label">${esc(f.label)}</span><div class="img-list" data-images>${(v || []).map((it) => imgItem(typeof it === 'string' ? { src: it } : it, f.captions !== false)).join('')}</div>
+      <button type="button" class="btn small ghost mt-1" data-add-images="${f.captions !== false ? 1 : 0}">Add images</button>`, 'full');
+    case 'repeater': return wrap(`<span class="label">${esc(f.label)}</span><div class="rep" data-rep>${(v || []).map((it) => repItem(f, it)).join('')}</div>
+      <button type="button" class="btn small ghost" data-rep-add>Add ${esc(f.item || 'item')}</button><template>${repItem(f, {})}</template>`, 'full');
+    case 'hsn': wireHsnPicker(); return wrap(`${lab}${hsnInput(v, { id, kind: f.kind || '' })}`);
+    case 'readonly': return wrap(`<span class="label">${esc(f.label)}</span><div class="ro">${esc(v ?? '—')}</div>`);
+    default: return wrap(`${lab}<input id="${id}" type="${f.type === 'slug' ? 'text' : f.type || 'text'}" value="${esc(v ?? '')}" ${req} ${f.placeholder ? `placeholder="${esc(f.placeholder)}"` : ''} ${f.type === 'slug' ? 'pattern="[a-z0-9][a-z0-9-]*"' : ''}>`);
+  }
+}
+const imgItem = (it, captions) => `<div class="img-item" draggable="true"><img src="${esc(url(it.src))}" alt=""><input type="hidden" value="${esc(it.src)}">
+  ${captions ? `<input class="cap" value="${esc(it.caption || '')}" placeholder="Caption">` : ''}<button type="button" class="icon-btn" data-rm-img aria-label="Remove">${icon.close}</button></div>`;
+const repItem = (f, it) => `<div class="rep-item" data-scope><div class="form-grid">${f.fields.map((sf) => fieldHTML(sf, it)).join('')}</div>
+  <div class="rep-tools"><button type="button" class="link small" data-rep-up>↑</button><button type="button" class="link small" data-rep-down>↓</button><button type="button" class="link small" data-rep-rm>Remove</button></div></div>`;
+
+export const formHTML = (fields, values = {}) => `<div class="form-grid" data-scope>${fields.map((f) => (f.section ? `<h3 class="form-heading full">${esc(f.section)}</h3>` : fieldHTML(f, values))).join('')}</div>`;
+
+/** Read values back. Only fields belonging to this scope (not nested repeaters). */
+export function readForm(scope, fields, base = {}) {
+  const out = structuredClone(base);
+  for (const f of fields) {
+    if (f.section || f.type === 'readonly') continue;
+    const el = $$(`[data-field="${CSS.escape(f.key)}"]`, scope).find((x) => x.closest('[data-scope]') === scope);
+    if (!el) continue;
+    const input = $('input, textarea, select', el);
+    let v;
+    switch (f.type) {
+      case 'number': case 'percent': v = input.value === '' ? null : Number(input.value); break;
+      case 'money': v = input.value === '' ? null : Math.round(Number(input.value) * 100); break;
+      case 'checkbox': v = input.checked; break;
+      case 'multi': v = $$('input:checked', el).map((c) => c.value); break;
+      case 'tags': v = input.value.split(',').map((s) => s.trim()).filter(Boolean); break;
+      case 'lines': v = input.value.split('\n').map((s) => s.trim()).filter(Boolean); break;
+      case 'datetime': v = input.value ? new Date(input.value).toISOString() : null; break;
+      case 'date': case 'time': case 'select': v = input.value || null; break;
+      case 'richtext': v = rtValue($('[data-rt]', el)); break;
+      case 'json': try { v = JSON.parse(input.value || 'null'); } catch { throw new Error(`${f.label}: invalid JSON`); } break;
+      case 'images': v = $$('.img-item', el).map((it) => { const src = $('input[type=hidden]', it).value; const cap = $('.cap', it); return cap ? { src, caption: cap.value } : src; }); break;
+      case 'repeater': v = $$('.rep-item', $('[data-rep]', el)).map((it) => readForm(it, f.fields)); break;
+      default: v = input.value.trim(); if (f.type === 'slug') v = slugify(v); if (v === '' && f.nullable !== false) v = f.emptyString ? '' : (f.required ? '' : null);
+    }
+    set(out, f.key, v);
+  }
+  return out;
+}
+
+/** Wire uploads, repeaters, image lists, rich text and slug auto-fill inside a container. */
+export function wireForm(box) {
+  box.addEventListener('click', async (e) => {
+    const t = e.target;
+    const cmd = t.closest('[data-cmd]'); if (cmd) { e.preventDefault(); return rtCommand(cmd.closest('[data-rt]'), cmd.dataset.cmd); }
+    const up = t.closest('[data-upload]');
+    if (up) {
+      const file = await pickFile(up.dataset.upload); if (!file) return;
+      try { up.textContent = 'Uploading…'; const [r] = await uploadFiles([file], { bucket: CONFIG.MEDIA_BUCKET }); const inp = up.parentElement.querySelector('input'); inp.value = r.url; const p = up.parentElement.querySelector('.media-prev'); if (p) { p.src = r.url; p.hidden = false; } }
+      catch (err) { showError(err); }
+      up.textContent = 'Upload'; return;
+    }
+    const addImg = t.closest('[data-add-images]');
+    if (addImg) {
+      const files = await pickFile('image/*', true); if (!files?.length) return;
+      try { toast(`Uploading ${files.length} image(s)…`); const res = await uploadFiles(files, { bucket: CONFIG.MEDIA_BUCKET }); $('[data-images]', addImg.parentElement).insertAdjacentHTML('beforeend', res.map((r) => imgItem({ src: r.url }, addImg.dataset.addImages === '1')).join('')); }
+      catch (err) { showError(err); }
+      return;
+    }
+    if (t.closest('[data-rm-img]')) return t.closest('.img-item').remove();
+    const add = t.closest('[data-rep-add]');
+    if (add) { const fld = add.closest('[data-field]'); const tpl = $(':scope > template', fld); $(':scope > [data-rep]', fld).insertAdjacentHTML('beforeend', tpl.innerHTML.replace(/id="af\d+"/g, () => `id="af${++n}"`).replace(/for="af\d+"/g, () => `for="af${n}"`)); return; }
+    const item = t.closest('.rep-item');
+    if (item && t.closest('[data-rep-rm]')) return item.remove();
+    if (item && t.closest('[data-rep-up]') && item.previousElementSibling) return item.previousElementSibling.before(item);
+    if (item && t.closest('[data-rep-down]') && item.nextElementSibling) return item.nextElementSibling.after(item);
+  });
+  box.addEventListener('input', (e) => {
+    if (e.target.type === 'color') { const o = e.target.parentElement.querySelector('output'); if (o) o.textContent = e.target.value; }
+    if (e.target.closest('[data-field="title"]')) {
+      const slug = $('[data-field="slug"] input', box);
+      if (slug && !slug.dataset.touched) slug.value = slugify(e.target.value);
+    }
+    if (e.target.closest('[data-field="slug"]')) e.target.dataset.touched = '1';
+  });
+  // Reorder images by drag and drop
+  let drag;
+  box.addEventListener('dragstart', (e) => { drag = e.target.closest('.img-item'); });
+  box.addEventListener('dragover', (e) => { const over = e.target.closest('.img-item'); if (drag && over && over !== drag && over.parentElement === drag.parentElement) { e.preventDefault(); over.before(drag); } });
+  $$('[data-field="slug"] input', box).forEach((i) => { if (i.value) i.dataset.touched = '1'; });
+}
+
+/* ---------------------------------------------------------- tables -- */
+export function table(cols, rows, { empty = 'Nothing here yet.', rowAttr } = {}) {
+  if (!rows.length) return `<p class="empty">${esc(empty)}</p>`;
+  return `<div class="table-wrap"><table class="data admin-table"><thead><tr>${cols.map((c) => `<th class="${c.cls || ''}">${esc(c.label)}</th>`).join('')}</tr></thead>
+    <tbody>${rows.map((r) => `<tr ${rowAttr ? rowAttr(r) : ''}>${cols.map((c) => `<td class="${c.cls || ''}">${c.html ? c.html(r) : esc(get(r, c.key) ?? '')}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+}
+
+/** Side panel editor. Returns a promise for the saved values (or null). */
+export function panel({ title, body, onSave, saveLabel = 'Save', extra = '', onOpen }) {
+  const d = document.createElement('dialog'); d.className = 'side-panel';
+  d.innerHTML = `<form method="dialog" novalidate><header class="sp-head"><h2>${esc(title)}</h2><button type="button" class="icon-btn" data-close aria-label="Close">${icon.close}</button></header>
+    <div class="sp-body">${body}</div><footer class="sp-foot"><div data-sp-status></div><div class="flex">${extra}<button type="button" class="btn ghost small" data-close>Cancel</button>${onSave ? `<button type="submit" class="btn small">${esc(saveLabel)}</button>` : ''}</div></footer></form>`;
+  document.body.appendChild(d);
+  wireForm(d);
+  const close = () => { d.close(); d.remove(); };
+  d.addEventListener('click', (e) => { if (e.target.closest('[data-close]')) close(); });
+  d.addEventListener('cancel', () => d.remove());
+  $('form', d).addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = $('button[type=submit]', d); btn.disabled = true; btn.textContent = 'Saving…';
+    try { const ok = await onSave(d); if (ok !== false) close(); }
+    catch (err) { showError(err, $('[data-sp-status]', d)); }
+    btn.disabled = false; btn.textContent = saveLabel;
+  });
+  d.showModal(); onOpen?.(d);
+  return d;
+}
+
+/** Open a private upload (customer file) with a short-lived signed link. */
+export async function signedUrlSafe(path) {
+  try { return await signedUrl(path, 300); } catch (e) { showError(e); return null; }
+}
