@@ -1,0 +1,14 @@
+# FILE #903 · Supabase function settings · see FILE-MAP.md
+# Supabase CLI configuration for CRDC Edge Functions.
+# The webhook is called by Razorpay (no user JWT), so JWT verification is off;
+# it authenticates with the X-Razorpay-Signature HMAC instead.
+[functions.razorpay-webhook]
+verify_jwt = false
+
+# notify accepts anonymous "request received" calls (it only emails once and only for fresh requests)
+[functions.notify]
+verify_jwt = false
+
+# submit-form is used by anonymous visitors; it verifies a Cloudflare Turnstile token instead
+[functions.submit-form]
+verify_jwt = false
