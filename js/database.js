@@ -1,0 +1,253 @@
+// FILE #504 · All reading/writing of data (Supabase) · see FILE-MAP.md
+/* ==========================================================================
+   CRDC — Data layer
+   --------------------------------------------------------------------------
+   All reads and writes go through this module.
+   * Configured (js/config.js has Supabase keys): talks to Supabase. Every
+     permission is enforced server-side by Row Level Security.
+   * Preview mode (no keys): public reads come from js/content.js; every write,
+     login, booking or payment throws NotConfiguredError so the UI can explain
+     that the backend still needs to be connected. Nothing is ever faked.
+   ========================================================================== */
+import { CONFIG, isConfigured } from './config.js';
+import * as SEED from './content.js';
+
+export class NotConfiguredError extends Error {
+  constructor(what = 'This feature') {
+    super(`${what} needs the CRDC backend, which has not been connected yet. See README → Setup.`);
+    this.name = 'NotConfiguredError';
+  }
+}
+
+let clientPromise = null;
+/** Lazily load the vendored Supabase client (UMD build sets window.supabase). */
+export function supabase() {
+  if (!isConfigured()) return Promise.reject(new NotConfiguredError());
+  if (!clientPromise) {
+    clientPromise = new Promise((resolve, reject) => {
+      if (window.supabase?.createClient) return resolve(window.supabase);
+      const s = document.createElement('script');
+      s.src = new URL('./vendor/supabase.js', import.meta.url).href;
+      s.onload = () => resolve(window.supabase);
+      s.onerror = () => reject(new Error('Could not load the database client'));
+      document.head.appendChild(s);
+    }).then((lib) => lib.createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_ANON_KEY, {
+      auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
+    }));
+  }
+  return clientPromise;
+}
+
+/** Unwrap a Supabase response, throwing a readable error. */
+export function must({ data, error }) {
+  if (error) throw new Error(error.message || 'Request failed');
+  return data;
+}
+
+const byOrder = (a, b) => (a.sort ?? 0) - (b.sort ?? 0);
+const isPublic = (e) => ['published', 'scheduled'].includes(e.status) && (!e.publish_at || new Date(e.publish_at) <= new Date());
+const withId = (o) => ({ id: o.id ?? o.slug, ...o });
+
+/* ------------------------------------------------------------- settings -- */
+const settingsCache = new Map();
+/** Read a settings document (merged over the starter defaults). */
+export async function getSetting(key) {
+  if (settingsCache.has(key)) return settingsCache.get(key);
+  const fallback = SEED.SETTINGS[key] ?? {};
+  let value = fallback;
+  if (isConfigured()) {
+    try {
+      const db = await supabase();
+      const { data } = await db.from('site_settings').select('value').eq('key', key).maybeSingle();
+      if (data?.value) value = Array.isArray(fallback) || Array.isArray(data.value) ? data.value : { ...fallback, ...data.value };
+    } catch (e) { console.warn('[crdc] settings fallback for', key, e.message); }
+  }
+  settingsCache.set(key, value);
+  return value;
+}
+
+export async function saveSetting(key, value) {
+  const db = await supabase();
+  const { data: { user } } = await db.auth.getUser();
+  must(await db.from('site_settings').upsert({ key, value, updated_at: new Date().toISOString(), updated_by: user?.id }));
+  settingsCache.set(key, value);
+}
+
+/* -------------------------------------------------------------- entries -- */
+/** Published entries of a collection. opts: { category, limit, tag, order } */
+export async function listEntries(collection, opts = {}) {
+  if (!isConfigured()) {
+    let rows = SEED.ENTRIES.filter((e) => e.collection === collection && isPublic(e)).map(withId);
+    if (opts.category) rows = rows.filter((r) => r.category === opts.category);
+    rows.sort(opts.order === 'date' ? (a, b) => new Date(b.publish_at ?? 0) - new Date(a.publish_at ?? 0) : byOrder);
+    return opts.limit ? rows.slice(0, opts.limit) : rows;
+  }
+  const db = await supabase();
+  let q = db.from('entries').select('*').eq('collection', collection).in('status', ['published', 'scheduled'])
+    .or(`publish_at.is.null,publish_at.lte.${new Date().toISOString()}`);
+  if (opts.category) q = q.eq('category', opts.category);
+  if (opts.tag) q = q.contains('tags', [opts.tag]);
+  q = opts.order === 'date' ? q.order('publish_at', { ascending: false }) : q.order('sort').order('publish_at', { ascending: false });
+  if (opts.limit) q = q.limit(opts.limit);
+  return must(await q);
+}
+
+export async function getEntry(collection, slug) {
+  if (!isConfigured()) {
+    const e = SEED.ENTRIES.find((x) => x.collection === collection && x.slug === slug && isPublic(x));
+    return e ? withId(e) : null;
+  }
+  const db = await supabase();
+  return must(await db.from('entries').select('*').eq('collection', collection).eq('slug', slug).maybeSingle());
+}
+
+/* ------------------------------------------------------------- artworks -- */
+export async function listArtworks(opts = {}) {
+  if (!isConfigured()) {
+    let rows = SEED.ARTWORKS.filter((a) => a.status === 'published').map(withId);
+    if (opts.category) rows = rows.filter((a) => a.category === opts.category);
+    if (opts.featured) rows = rows.filter((a) => a.featured);
+    rows.sort(byOrder);
+    return opts.limit ? rows.slice(0, opts.limit) : rows;
+  }
+  const db = await supabase();
+  let q = db.from('artworks').select('*').eq('status', 'published').order('sort');
+  if (opts.category) q = q.eq('category', opts.category);
+  if (opts.featured) q = q.eq('featured', true);
+  if (opts.limit) q = q.limit(opts.limit);
+  return must(await q);
+}
+export async function getArtwork(slug) {
+  if (!isConfigured()) { const a = SEED.ARTWORKS.find((x) => x.slug === slug); return a ? withId(a) : null; }
+  const db = await supabase();
+  return must(await db.from('artworks').select('*').eq('slug', slug).maybeSingle());
+}
+export const artworkCategories = () => SEED.ARTWORK_CATEGORIES;
+
+/* ---------------------------------------------------------- consultancy -- */
+export async function listServiceCategories() {
+  if (!isConfigured()) return SEED.SERVICE_CATEGORIES.map(withId).sort(byOrder);
+  const db = await supabase();
+  return must(await db.from('service_categories').select('*').eq('is_active', true).order('sort'));
+}
+export async function listServices(category) {
+  if (!isConfigured()) return SEED.SERVICES.filter((s) => s.is_active && (!category || s.category === category)).map(withId).sort(byOrder);
+  const db = await supabase();
+  let q = db.from('services').select('*').eq('is_active', true).order('sort');
+  if (category) q = q.eq('category', category);
+  return must(await q);
+}
+export async function getService(slug) {
+  if (!isConfigured()) { const s = SEED.SERVICES.find((x) => x.slug === slug); return s ? withId(s) : null; }
+  const db = await supabase();
+  return must(await db.from('services').select('*').eq('slug', slug).maybeSingle());
+}
+/** Effective price, mirroring public.service_price() in the database */
+export function servicePrice(s) {
+  if (!s || s.pricing_type === 'quote') return null;
+  const base = s.pricing_type === 'hourly' ? (s.special_price_paise ?? (s.hourly_rate_paise ?? 0) * s.duration_min / 60) : (s.special_price_paise ?? s.price_paise);
+  if (base == null) return null;
+  return Math.round(base * (1 - (Number(s.discount_percent) || 0) / 100));
+}
+export const serviceCharge = (s) => { const p = servicePrice(s); return p == null ? null : Math.round(p * (Number(s.deposit_percent) || 100) / 100); };
+
+export async function bookingSettings() {
+  if (!isConfigured()) return { timezone: CONFIG.STUDIO_TIMEZONE, cancel_hours: 48, reschedule_hours: 24, max_advance_days: 90 };
+  const db = await supabase();
+  return must(await db.from('booking_settings').select('*').eq('id', 1).single());
+}
+export async function availableDates(serviceId, from, to) {
+  const db = await supabase();
+  return must(await db.rpc('get_available_dates', { p_service: serviceId, p_from: from, p_to: to }));
+}
+export async function availableSlots(serviceId, date) {
+  const db = await supabase();
+  return must(await db.rpc('get_available_slots', { p_service: serviceId, p_date: date }));
+}
+
+/* -------------------------------------------------------------- courses -- */
+export async function listCourses() {
+  if (!isConfigured()) return SEED.COURSES.map(withId);
+  const db = await supabase();
+  return must(await db.from('courses').select('*').in('status', ['published', 'closed']).order('sort').order('starts_on'));
+}
+
+/* ------------------------------------------------- submissions & uploads -- */
+/**
+ * Upload files to the private uploads bucket. Signed-in users write into
+ * their own folder; visitors into anon/ (write-only). Returns [{path,name,size,type}].
+ */
+export async function uploadFiles(files, { bucket = CONFIG.UPLOADS_BUCKET } = {}) {
+  if (!files?.length) return [];
+  const db = await supabase();
+  const { data: { user } } = await db.auth.getUser();
+  const folder = bucket === CONFIG.MEDIA_BUCKET ? new Date().toISOString().slice(0, 7) : (user ? user.id : 'anon');
+  const out = [];
+  for (const f of files) {
+    if (f.size > CONFIG.MAX_UPLOAD_MB * 1024 * 1024) throw new Error(`${f.name} is larger than ${CONFIG.MAX_UPLOAD_MB} MB`);
+    const safe = f.name.toLowerCase().replace(/[^a-z0-9._-]+/g, '-').slice(-80);
+    const path = `${folder}/${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}-${safe}`;
+    must(await db.storage.from(bucket).upload(path, f, { contentType: f.type, upsert: false }));
+    out.push({ path, name: f.name, size: f.size, type: f.type, url: bucket === CONFIG.MEDIA_BUCKET ? db.storage.from(bucket).getPublicUrl(path).data.publicUrl : undefined });
+  }
+  return out;
+}
+/** Time-limited link to a private upload (staff or owner only, enforced by storage RLS) */
+export async function signedUrl(path, seconds = 600) {
+  const db = await supabase();
+  return must(await db.storage.from(CONFIG.UPLOADS_BUCKET).createSignedUrl(path, seconds)).signedUrl;
+}
+
+/** Submit a form (commission, material, collaboration, enquiry...).
+ *  captcha_token: from captchaToken(form) when bot protection is on. */
+export async function submitRequest(kind, { name, email, phone, subject, data, files, captcha_token }) {
+  if (!isConfigured()) throw new NotConfiguredError('Sending this form');
+  const db = await supabase();
+  const { data: { user } } = await db.auth.getUser();
+  const attachments = await uploadFiles(files);
+  let id;
+  if (captcha_token !== undefined) {
+    // Bot protection on: the server checks the token before storing anything.
+    ({ id } = await invoke('submit-form', { type: 'request', captcha_token, kind, name, email, phone, subject, data, attachments }));
+  } else {
+    // Insert without reading back: visitors may create requests but not read them (RLS).
+    id = crypto.randomUUID();
+    must(await db.from('requests').insert({ id, kind, name, email, phone, subject, data, attachments, user_id: user?.id ?? null }));
+  }
+  // Confirmation emails (non-blocking: the request is already safely stored)
+  invoke('notify', { type: 'request', id }).catch((e) => console.warn('[crdc] notify', e.message));
+  return { id };
+}
+
+export async function subscribeNewsletter(email, source = 'footer', captcha_token) {
+  if (!isConfigured()) throw new NotConfiguredError('Newsletter sign-up');
+  if (captcha_token !== undefined) { await invoke('submit-form', { type: 'newsletter', captcha_token, email, source }); return; }
+  const db = await supabase();
+  const { error } = await db.from('newsletter_subscribers').insert({ email, source });
+  if (error && !/duplicate|unique/i.test(error.message)) throw new Error(error.message);
+}
+
+/** Call an Edge Function with the user's session. */
+export async function invoke(fn, body) {
+  const db = await supabase();
+  const { data, error } = await db.functions.invoke(fn, { body });
+  if (error) {
+    let message = error.message;
+    try { const j = await error.context?.json?.(); if (j?.error) message = j.error; } catch { /* keep message */ }
+    const err = new Error(message); err.code = error.context?.status; throw err;
+  }
+  return data;
+}
+
+/** Privacy-friendly page view (no cookies, random per-browser id). */
+export async function trackView() {
+  if (!isConfigured() || navigator.doNotTrack === '1') return;
+  try {
+    let v = localStorage.getItem('crdc.v');
+    if (!v) { v = Math.random().toString(36).slice(2) + Date.now().toString(36); localStorage.setItem('crdc.v', v); }
+    const db = await supabase();
+    await db.rpc('track_view', { p_path: location.pathname.replace(/^.*\/(?=[^/]*\/?[^/]*$)/, '/') + location.search, p_ref: document.referrer ? new URL(document.referrer).host : '', p_visitor: v });
+  } catch { /* analytics must never break the page */ }
+}
+
+export { SEED };

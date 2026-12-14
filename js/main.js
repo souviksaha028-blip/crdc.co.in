@@ -1,0 +1,58 @@
+// FILE #502 · Starts every page; decides which code file a page loads · see FILE-MAP.md
+/* ==========================================================================
+   CRDC — Entry point
+   Renders the shared layout, then loads only the module the page needs
+   (chosen by <body data-page="...">).
+   ========================================================================== */
+import { renderLayout, reveal, bindLightbox, showError } from './components.js';
+import { trackView } from './database.js';
+import './fileopen.js';
+
+const MODULES = {
+  home: './pages/home.js',
+  about: './pages/institution.js', 'founding-story': './pages/institution.js', founder: './pages/institution.js',
+  timeline: './pages/institution.js', exhibitions: './pages/institution.js', publications: './pages/institution.js',
+  faq: './pages/institution.js', privacy: './pages/institution.js', contact: './pages/forms.js', collaborations: './pages/forms.js', fellowship: './pages/forms.js',
+  commissions: './pages/forms.js', materials: './pages/forms.js',
+  concepts: './pages/archive.js', concept: './pages/archive.js', research: './pages/archive.js', 'research-project': './pages/archive.js',
+  journal: './pages/archive.js', post: './pages/archive.js', gallery: './pages/archive.js', encyclopedia: './pages/archive.js', library: './pages/archive.js', interviews: './pages/archive.js',
+  consultancy: './pages/consultancy.js', service: './pages/consultancy.js', booking: './booking.js',
+  artworks: './pages/shop.js', artwork: './pages/shop.js', cart: './pages/shop.js', checkout: './pages/shop.js',
+  education: './pages/education.js',
+  'customer-login': './auth.js', 'customer-register': './auth.js', 'customer-reset': './auth.js',
+  'customer-dashboard': './customer.js', 'customer-bookings': './customer.js', 'customer-orders': './customer.js',
+  'customer-requests': './customer.js', 'customer-profile': './customer.js', 'customer-invoice': './customer.js', 'customer-quotation': './customer.js',
+  'admin-login': './auth.js',
+};
+
+document.documentElement.classList.remove('no-js');
+
+// Test copy at staging.crdc.co.in: keep it out of search results and label it clearly.
+if (location.hostname.startsWith('staging.') || location.pathname.startsWith('/staging/')) {
+  const m = document.createElement('meta');
+  m.name = 'robots'; m.content = 'noindex, nofollow';
+  document.head.append(m);
+  const b = document.createElement('div');
+  b.textContent = 'Test site';
+  b.setAttribute('role', 'status');
+  b.style.cssText = 'position:fixed;left:8px;bottom:8px;z-index:9999;padding:4px 10px;border-radius:4px;background:#b3261e;color:#fff;font:600 12px/1.4 system-ui,sans-serif;pointer-events:none';
+  document.body.append(b);
+}
+
+(async () => {
+  const page = document.body.dataset.page;
+  try {
+    await renderLayout();
+    if (page?.startsWith('admin-') && page !== 'admin-login') {
+      (await import('./admin/shell.js')).boot(page);
+    } else if (MODULES[page]) {
+      const mod = await import(MODULES[page]);
+      await mod.render?.(page);
+    }
+  } catch (err) {
+    showError(err, document.querySelector('[data-page-error]'));
+  }
+  reveal();
+  bindLightbox();
+  trackView();
+})();
