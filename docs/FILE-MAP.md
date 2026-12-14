@@ -39,6 +39,7 @@ Every file of the website has a **number**. Source files (HTML, CSS, JS…) also
 | 800–899 | Pictures, logos, fonts, video | `assets/` |
 | 900–929 | Backend (database, server functions) | `supabase/`, `database/` |
 | 930–999 | Tools, guides, site files | `tools/`, `docs/`, top folder |
+| 1000–1099 | Hostinger backend (PHP API) | `api/` |
 
 ## 1 · PUBLIC WEBSITE PAGES (100–199)
 
@@ -340,6 +341,35 @@ Runs on Supabase, not on the website host. Change only if you know SQL/Deno.
 | **965** | [`.github/workflows/static.yml`](../.github/workflows/static.yml) | GitHub Pages auto-publish |  | 1.2 KB |
 | **966** | [`docs/README.md`](README.md) | Project overview |  | 5.3 KB |
 | **967** | [`docs/FILE-MAP.md`](FILE-MAP.md) | THIS MAP |  | — |
+
+## 11 · HOSTINGER BACKEND — PHP API (1000–1099) — folder api/
+
+Runs on Hostinger beside the pages and replaces Supabase. Secrets are never in these files: they are read from a config file outside public_html.
+
+| # | File | What it is | Edit / notes | Size |
+|---|---|---|---|---|
+| **1000** | [`api/index.php`](../api/index.php) | API front door: every /api/... request starts here | Answers the same requests as Supabase | 5.0 KB |
+| **1001** | [`api/config.sample.php`](../api/config.sample.php) | API settings template (no real secrets) | Copy OUTSIDE public_html as crdc-config.php | 2.4 KB |
+| **1002** | [`api/lib/Http.php`](../api/lib/Http.php) | API helper: requests, answers, errors, CORS |  | 4.8 KB |
+| **1003** | [`api/lib/Db.php`](../api/lib/Db.php) | API helper: MySQL connection, types, times (UTC), codes |  | 12.3 KB |
+| **1004** | [`api/lib/Jwt.php`](../api/lib/Jwt.php) | API helper: signed sign-in tokens |  | 1.5 KB |
+| **1005** | [`api/lib/Auth.php`](../api/lib/Auth.php) | API: sign in, sign up, sessions, password reset |  | 20.0 KB |
+| **1006** | [`api/lib/Policy.php`](../api/lib/Policy.php) | API: who may see/change each table (the old RLS rules) | Change with care: this is the security | 9.6 KB |
+| **1007** | [`api/lib/Hooks.php`](../api/lib/Hooks.php) | API: automatic steps on save (codes, notifications, quote maths) |  | 12.0 KB |
+| **1008** | [`api/lib/Rest.php`](../api/lib/Rest.php) | API: table reads and writes (filters, sorting, paging) |  | 23.1 KB |
+| **1009** | [`api/lib/Rpc.php`](../api/lib/Rpc.php) | API: database functions (slots, cancel, reschedule, stats) |  | 6.9 KB |
+| **1010** | [`api/lib/Booking.php`](../api/lib/Booking.php) | API: booking slots and payment holds (no double booking) |  | 19.5 KB |
+| **1011** | [`api/lib/Payments.php`](../api/lib/Payments.php) | API: payment confirmation, invoices, automatic refunds |  | 14.4 KB |
+| **1012** | [`api/lib/Quotes.php`](../api/lib/Quotes.php) | API: quotation and GST calculation |  | 6.5 KB |
+| **1013** | [`api/lib/Razorpay.php`](../api/lib/Razorpay.php) | API helper: Razorpay |  | 2.8 KB |
+| **1014** | [`api/lib/Mail.php`](../api/lib/Mail.php) | API helper: emails (Resend or Hostinger mailbox), bot check |  | 7.8 KB |
+| **1015** | [`api/lib/Storage.php`](../api/lib/Storage.php) | API: file uploads and downloads | Files live outside public_html | 17.9 KB |
+| **1016** | [`api/lib/Functions.php`](../api/lib/Functions.php) | API: the 7 server functions (payments, refunds, cancel, emails, forms) |  | 25.9 KB |
+| **1017** | [`api/cron.php`](../api/cron.php) | API housekeeping (releases expired holds) | Hostinger cron job, every 5 minutes | 1.1 KB |
+| **1018** | [`api/.htaccess`](../api/.htaccess) | API web server rules |  | 614 B |
+| **1019** | [`api/tests/run.sh`](../api/tests/run.sh) | API test runner (MariaDB + MySQL) | Run: bash api/tests/run.sh | 3.0 KB |
+| **1020** | [`api/tests/server.php`](../api/tests/server.php) | API test server with fake Razorpay |  | 2.5 KB |
+| **1021** | [`api/tests/e2e.mjs`](../api/tests/e2e.mjs) | API end-to-end test using the site's own Supabase library |  | 14.0 KB |
 
 ## Uploading changes to GitHub
 

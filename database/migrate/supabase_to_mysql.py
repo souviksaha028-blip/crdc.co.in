@@ -78,6 +78,7 @@ USER_COLUMNS = {
     "email": "email",
     "encrypted_password": "password_hash",
     "email_confirmed_at": "email_confirmed_at",
+    "raw_user_meta_data": "user_metadata",
     "last_sign_in_at": "last_sign_in_at",
     "created_at": "created_at",
     "updated_at": "updated_at",
@@ -193,7 +194,7 @@ def export(args) -> None:
     rows = conn.execute(f'select {", ".join(chr(34) + c + chr(34) for c in src)} from auth.users order by {order}').fetchall()
     counts["users"] = len(rows)
     out_lines.append(f"-- users ({len(rows)} rows)\n")
-    out_lines.extend(insert_statements("users", [USER_COLUMNS[c] for c in src], set(), rows))
+    out_lines.extend(insert_statements("users", [USER_COLUMNS[c] for c in src], {"user_metadata"}, rows))
     out_lines.append("\n")
 
     for table in TABLES:

@@ -1,0 +1,15 @@
+# FILE #1018 · API web server rules: send every /api/... request to index.php · see docs/FILE-MAP.md
+Options -Indexes
+
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  # Pass the sign-in token through (some PHP setups drop the Authorization header)
+  RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+  # Server code, tests and the cron script are never served
+  RewriteRule ^(lib|tests)(/|$) - [R=404,L]
+  RewriteRule ^(cron|config\.sample)\.php$ - [R=404,L]
+  # Everything else goes to the front controller
+  RewriteCond %{REQUEST_URI} !/api/index\.php$
+  RewriteRule ^ index.php [L,QSA]
+</IfModule>
+

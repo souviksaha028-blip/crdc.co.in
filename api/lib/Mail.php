@@ -1,0 +1,169 @@
+<?php
+// FILE #1014 · API helper: email (Resend or the Hostinger mailbox), Turnstile bot check · see docs/FILE-MAP.md
+declare(strict_types=1);
+
+namespace Crdc;
+
+final class Mail
+{
+    private static array $cfg = [];
+    /** @var array<int, array> emails captured by the 'log' driver (tests) */
+    public static array $sent = [];
+
+    public static function init(array $cfg): void
+    {
+        self::$cfg = $cfg;
+    }
+
+    public static function adminEmail(): string
+    {
+        return (string) (self::$cfg['admin_email'] ?? '');
+    }
+
+    public static function siteUrl(string $path = ''): string
+    {
+        return rtrim((string) (self::$cfg['site_url'] ?? ''), '/') . '/' . ltrim($path, '/');
+    }
+
+    /**
+     * Send a transactional email. Never throws: a failed email is logged and the
+     * booking or payment still goes through, as before.
+     */
+    public static function send(string|array $to, string $subject, string $html): bool
+    {
+        $mail = self::$cfg['mail'] ?? [];
+        $driver = $mail['driver'] ?? 'resend';
+        $from = $mail['from'] ?? 'CRDC <no-reply@crdc.co.in>';
+        $replyTo = self::adminEmail() ?: null;
+        $to = (array) $to;
+        $body = self::layout($subject, $html);
+        try {
+            switch ($driver) {
+                case 'log':
+                    self::$sent[] = ['to' => $to, 'subject' => $subject, 'html' => $body];
+                    return true;
+                case 'mail':   // PHP mail(): sends through the Hostinger mail server
+                    $headers = ['MIME-Version: 1.0', 'Content-Type: text/html; charset=UTF-8', 'From: ' . $from];
+                    if ($replyTo) $headers[] = 'Reply-To: ' . $replyTo;
+                    $ok = true;
+                    foreach ($to as $addr) {
+                        $ok = mail($addr, '=?UTF-8?B?' . base64_encode($subject) . '?=', $body, implode("\r\n", $headers)) && $ok;
+                    }
+                    if (!$ok) error_log('[crdc] mail() failed: ' . $subject);
+                    return $ok;
+                default:       // Resend (https://resend.com), as the Supabase functions used
+                    $key = (string) ($mail['resend_api_key'] ?? '');
+                    if ($key === '') { error_log('[crdc] RESEND key not set; email skipped: ' . $subject); return false; }
+                    $res = Net::request('POST', 'https://api.resend.com/emails', ['Authorization: Bearer ' . $key, 'Content-Type: application/json'],
+                        json_encode(['from' => $from, 'to' => $to, 'subject' => $subject, 'html' => $body, 'reply_to' => $replyTo]));
+                    if ($res['status'] >= 300) error_log('[crdc] email failed ' . $res['status'] . ' ' . $res['body']);
+                    return $res['status'] < 300;
+            }
+        } catch (\Throwable $e) {
+            error_log('[crdc] email error: ' . $e->getMessage());
+            return false;
+        }
+    }
+
+    public static function esc(mixed $s): string
+    {
+        return htmlspecialchars((string) ($s ?? ''), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+    }
+
+    /** Two-column table of details; empty values are left out. */
+    public static function rows(array $pairs): string
+    {
+        $out = '';
+        foreach ($pairs as [$k, $v]) {
+            if ($v === null || $v === '') continue;
+            $out .= '<tr><td style="padding:8px 0;border-bottom:1px solid #e3dccd;color:#6b6457;font-size:12px;letter-spacing:.12em;text-transform:uppercase;width:38%">'
+                . self::esc($k) . '</td><td style="padding:8px 0;border-bottom:1px solid #e3dccd">' . self::esc($v) . '</td></tr>';
+        }
+        return '<table style="width:100%;border-collapse:collapse;margin:18px 0">' . $out . '</table>';
+    }
+
+    public static function button(string $href, string $label): string
+    {
+        return '<p style="margin:26px 0"><a href="' . self::esc($href) . '" style="background:#0d1530;color:#f1ebdf;padding:13px 22px;text-decoration:none;font-size:12px;letter-spacing:.16em;text-transform:uppercase">'
+            . self::esc($label) . '</a></p>';
+    }
+
+    private static function layout(string $title, string $body): string
+    {
+        return '<!doctype html><html><body style="margin:0;background:#f1ebdf;font-family:Georgia,serif;color:#1b1d26">'
+            . '<div style="max-width:600px;margin:0 auto;padding:32px 24px">'
+            . '<div style="border-top:6px solid #0d1530;padding-top:18px;font-size:28px;letter-spacing:.06em">CRDC</div>'
+            . '<div style="font-size:11px;letter-spacing:.22em;text-transform:uppercase;color:#6b6457;margin-bottom:28px">Art · Material Research · Conservation · Learning</div>'
+            . '<h1 style="font-weight:400;font-size:26px;margin:0 0 16px">' . self::esc($title) . '</h1>'
+            . '<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.65">' . $body . '</div>'
+            . '<p style="margin-top:40px;font-size:12px;color:#6b6457;font-family:Arial,sans-serif">This is an automated message from CRDC. Reply to this email if you need help.</p>'
+            . '</div></body></html>';
+    }
+
+    // ------------------------------------------------ formatting helpers --
+    public static function rupees(?int $paise, string $currency = 'INR'): string
+    {
+        $v = ($paise ?? 0) / 100;
+        $sym = $currency === 'INR' ? '₹' : $currency . ' ';
+        // Indian digit grouping: 12,34,567.00
+        $neg = $v < 0;
+        $s = number_format(abs($v), 2, '.', '');
+        [$int, $dec] = explode('.', $s);
+        if (strlen($int) > 3) {
+            $last3 = substr($int, -3);
+            $rest = substr($int, 0, -3);
+            $int = preg_replace('/\B(?=(\d{2})+(?!\d))/', ',', $rest) . ',' . $last3;
+        }
+        return ($neg ? '-' : '') . $sym . $int . '.' . $dec;
+    }
+
+    /** "Monday, 5 January 2027 at 10:00 am" in the given time zone. */
+    public static function istTime(?string $iso, string $tz = 'Asia/Kolkata'): string
+    {
+        if (!$iso) return '';
+        try {
+            $d = (new \DateTimeImmutable($iso))->setTimezone(new \DateTimeZone($tz));
+        } catch (\Exception) {
+            return (string) $iso;
+        }
+        return $d->format('l, j F Y \a\t g:i a');
+    }
+}
+
+/** Minimal HTTPS client (cURL). */
+final class Net
+{
+    /** @var null|callable test hook: fn(method, url, headers, body) => ['status'=>, 'body'=>] */
+    public static $fake = null;
+
+    public static function request(string $method, string $url, array $headers = [], ?string $body = null, int $timeout = 20): array
+    {
+        if (self::$fake) return (self::$fake)($method, $url, $headers, $body);
+        $ch = curl_init($url);
+        curl_setopt_array($ch, [
+            CURLOPT_CUSTOMREQUEST => $method, CURLOPT_RETURNTRANSFER => true, CURLOPT_HTTPHEADER => $headers,
+            CURLOPT_TIMEOUT => $timeout, CURLOPT_CONNECTTIMEOUT => 10, CURLOPT_FOLLOWLOCATION => false,
+        ]);
+        if ($body !== null) curl_setopt($ch, CURLOPT_POSTFIELDS, $body);
+        $out = curl_exec($ch);
+        $status = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+        $err = curl_error($ch);
+        curl_close($ch);
+        if ($out === false) throw new HttpError(502, 'Network error: ' . $err);
+        return ['status' => $status, 'body' => (string) $out];
+    }
+}
+
+/** Cloudflare Turnstile: the bot check on public forms. */
+final class Turnstile
+{
+    public static function verify(array $cfg, string $token): bool
+    {
+        if ($token === '') return false;
+        $res = Net::request('POST', 'https://challenges.cloudflare.com/turnstile/v0/siteverify', ['Content-Type: application/x-www-form-urlencoded'],
+            http_build_query(['secret' => $cfg['turnstile_secret'] ?? '', 'response' => $token, 'remoteip' => Http::clientIp() ?? '']));
+        $out = json_decode($res['body'], true);
+        if (empty($out['success'])) error_log('[crdc] turnstile rejected ' . json_encode($out['error-codes'] ?? []));
+        return !empty($out['success']);
+    }
+}

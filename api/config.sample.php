@@ -1,0 +1,54 @@
+<?php
+// FILE #1001 · API settings TEMPLATE (no real secrets here) · see docs/FILE-MAP.md
+//
+// Copy this file to the Hostinger home folder, OUTSIDE public_html, as
+//   /home/<user>/domains/<domain>/crdc-config.php
+// (two folders above public_html/api/index.php), or set the CRDC_CONFIG
+// environment variable to its path. Fill in the real values there only.
+// Never commit the filled-in copy, and never put these values in js/.
+return [
+    // MySQL database from hPanel → Databases. From the site, the host is 127.0.0.1 or localhost.
+    'db' => [
+        'host' => '127.0.0.1',
+        'port' => 3306,
+        'name' => 'u000000000_crdc_staging',
+        'user' => 'u000000000_crdc',
+        'pass' => 'CHANGE-ME',
+    ],
+
+    // Signs sign-in tokens and file links. At least 32 random characters:
+    //   php -r "echo bin2hex(random_bytes(32)), PHP_EOL;"
+    // Changing it signs everyone out.
+    'jwt_secret' => 'CHANGE-ME-TO-64-RANDOM-HEX-CHARACTERS',
+
+    // The site address, used in email links and as the only allowed return address.
+    'site_url' => 'https://staging.crdc.co.in',
+    // Other sites allowed to call the API from a browser (the API itself is on the same site, so
+    // this can stay empty; add the GitHub Pages address only if those pages should use this API).
+    'allowed_origins' => [],
+
+    'auth' => [
+        'autoconfirm' => false,          // true: new accounts can sign in without clicking the email link
+        'captcha' => false,              // true: sign-in and sign-up need the Turnstile check
+        'password_min_length' => 8,
+    ],
+    'turnstile_secret' => '',            // Cloudflare Turnstile secret key (server side)
+
+    'mail' => [
+        'driver' => 'resend',            // 'resend', 'mail' (Hostinger mailbox via PHP mail()), or 'log' (tests)
+        'resend_api_key' => '',
+        'from' => 'CRDC <no-reply@crdc.co.in>',
+    ],
+    'admin_email' => 'studio@crdc.co.in', // receives new requests and payment notices
+
+    'razorpay' => [
+        'key_id' => 'rzp_test_xxxxxxxxxxxxxx',   // test keys on staging, live keys only on the live site
+        'key_secret' => 'CHANGE-ME',
+        'webhook_secret' => 'CHANGE-ME',
+    ],
+    // What may be paid online: booking, course, order, quote
+    'online_payment_purposes' => ['booking', 'course'],
+
+    // Uploaded files. A folder OUTSIDE public_html, so files are only reachable through the API.
+    'storage_dir' => '/home/u000000000/domains/crdc.co.in/crdc-storage',
+];

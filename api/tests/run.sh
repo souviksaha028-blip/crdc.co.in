@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# FILE #1019 · API test runner: PHP API + MariaDB 11.4 and MySQL 8.0 + the site's Supabase library · see docs/FILE-MAP.md
+# For each database: fresh schema, PHP built-in server with fake Razorpay/Turnstile, then api/tests/e2e.mjs.
+# Needs: PHP 8.1+ with pdo_mysql, Node 18+, Docker. Nothing here touches Supabase, Razorpay or Hostinger.
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+TMP="$(mktemp -d)"; PIDS=()
+cleanup() { for p in "${PIDS[@]:-}"; do kill "$p" 2>/dev/null || true; done; docker rm -f crdc-api-test-mariadb crdc-api-test-mysql >/dev/null 2>&1 || true; rm -rf "$TMP"; }
+trap cleanup EXIT
+
+for f in "$ROOT"/api/*.php "$ROOT"/api/lib/*.php "$ROOT"/api/tests/*.php; do php -l "$f" >/dev/null; done
+echo "PHP syntax ok"
+
+docker run -d --name crdc-api-test-mariadb -e MARIADB_ROOT_PASSWORD=pw -e MARIADB_DATABASE=crdc -p 33091:3306 mariadb:11.4 >/dev/null
+docker run -d --name crdc-api-test-mysql   -e MYSQL_ROOT_PASSWORD=pw   -e MYSQL_DATABASE=crdc   -p 33092:3306 mysql:8.0 >/dev/null
+
+{ cat "$ROOT/js/vendor/supabase.js"; echo; echo "export const createClient = supabase.createClient;"; } > "$TMP/supabase.mjs"   # the page script, as a module
+PORT=8099
+for spec in "crdc-api-test-mariadb mariadb 33091" "crdc-api-test-mysql mysql 33092"; do
+  set -- $spec
+  for i in $(seq 1 90); do docker exec "$1" "$2" -uroot -ppw -e "select 1" crdc >/dev/null 2>&1 && break; sleep 2; done
+  docker exec -i "$1" "$2" -uroot -ppw crdc < "$ROOT/database/mysql/schema.sql" 2> >(grep -v Warning >&2)
+  W="$TMP/$2"; mkdir -p "$W/storage"
+  cat > "$W/config.php" <<PHP
+<?php return [
+  'db' => ['host' => '127.0.0.1', 'port' => $3, 'name' => 'crdc', 'user' => 'root', 'pass' => 'pw'],
+  'jwt_secret' => '$(openssl rand -hex 32)',
+  'site_url' => 'http://127.0.0.1:$PORT', 'allowed_origins' => [],
+  'auth' => ['autoconfirm' => true, 'captcha' => false],
+  'turnstile_secret' => 'test',
+  'mail' => ['driver' => 'log'], 'admin_email' => 'studio@example.com',
+  'razorpay' => ['key_id' => 'rzp_test_fake', 'key_secret' => 'ks-test', 'webhook_secret' => 'wh-test'],
+  'online_payment_purposes' => ['booking', 'course'],
+  'storage_dir' => '$W/storage',
+  'test_state_file' => '$W/razorpay.json',
+];
+PHP
+  CRDC_CONFIG="$W/config.php" php -S 127.0.0.1:$PORT -t "$ROOT" "$ROOT/api/tests/server.php" >"$W/server.log" 2>&1 &
+  PIDS+=($!)
+  for i in $(seq 1 30); do curl -s -o /dev/null "http://127.0.0.1:$PORT/api/auth/v1/settings" && break; sleep 0.3; done
+  echo "== $2"
+  if ! API_URL="http://127.0.0.1:$PORT/api" RZP_SECRET=ks-test RZP_WEBHOOK_SECRET=wh-test SUPABASE_JS="$TMP/supabase.mjs" \
+       MYSQL_EXEC="docker exec -e MYSQL_PWD=pw -e MARIADB_PWD=pw $1 $2 -uroot crdc" node "$ROOT/api/tests/e2e.mjs"; then
+    echo "--- server log"; grep -v "Accepted\|Closing\|\[200\]\|\[201\]\|\[204\]" "$W/server.log" | tail -40; exit 1
+  fi
+  CRDC_CONFIG="$W/config.php" php "$ROOT/api/cron.php" | grep -q '^ok ' && echo "  ok   cron housekeeping runs"
+  kill "${PIDS[-1]}"; wait "${PIDS[-1]}" 2>/dev/null || true; PORT=$((PORT + 1))
+done
+echo "All API tests passed on MariaDB 11.4 and MySQL 8.0."

@@ -1,0 +1,222 @@
+<?php
+// FILE #1007 · API: defaults and the database triggers (guards, notifications, totals) · see docs/FILE-MAP.md
+declare(strict_types=1);
+
+namespace Crdc;
+
+/**
+ * What the PostgreSQL defaults and triggers did, run on every write: from the
+ * data API and from server code alike (Store::insert / Store::update).
+ */
+final class Hooks
+{
+    private const CODES = [
+        'bookings' => ['code', 'CRDC-B'], 'orders' => ['code', 'CRDC-O'], 'requests' => ['code', 'CRDC-R'],
+        'quotes' => ['number', 'CRDC-Q'], 'course_registrations' => ['code', 'CRDC-E'],
+    ];
+
+    private const JSON_DEFAULTS = [
+        'profiles' => ['address' => '{}'],
+        'site_settings' => ['value' => '{}'],
+        'entries' => ['gallery' => '[]', 'tags' => '[]', 'data' => '{}'],
+        'services' => ['modes' => '["online","in_person"]'],
+        'booking_settings' => ['daily_breaks' => '[{"start":"13:00","end":"14:00"}]'],
+        'bookings' => ['attachments' => '[]'],
+        'artworks' => ['images' => '[]'],
+        'orders' => ['items' => '[]', 'shipping_address' => '{}', 'tracking' => '{}'],
+        'requests' => ['data' => '{}', 'attachments' => '[]'],
+        'quotes' => ['items' => '[]', 'tax' => '{}'],
+        'quote_payments' => ['file' => '{}'],
+        'request_updates' => ['images' => '[]'],
+        'invoices' => ['billed_to' => '{}', 'items' => '[]', 'tax' => '{}'],
+    ];
+
+    private static function raise(string $msg): never
+    {
+        throw new HttpError(400, $msg, 'P0001');
+    }
+
+    /** Column defaults that MySQL cannot express (uuid ids, codes, JSON). */
+    public static function defaults(string $table, array $row): array
+    {
+        $cols = Db::columns($table);
+        if (isset($cols['id']) && $cols['id'] === 'string' && empty($row['id'])) $row['id'] = Db::uuid();
+        if (isset(self::CODES[$table])) {
+            [$col, $prefix] = self::CODES[$table];
+            if (empty($row[$col])) $row[$col] = Db::shortCode($prefix);
+        }
+        foreach (self::JSON_DEFAULTS[$table] ?? [] as $col => $json) {
+            if (!array_key_exists($col, $row) || $row[$col] === null) $row[$col] = json_decode($json, true);
+        }
+        return $row;
+    }
+
+    // ------------------------------------------------------- before insert --
+    public static function beforeInsert(string $table, array $row): array
+    {
+        $row = self::defaults($table, $row);
+        switch ($table) {
+            case 'requests':        // requests_guard
+                $n = (int) Db::value('SELECT COUNT(*) FROM requests WHERE email = ? AND created_at > UTC_TIMESTAMP(6) - INTERVAL 1 HOUR', [(string) ($row['email'] ?? '')]);
+                if ($n >= 5) self::raise('Too many submissions. Please try again later.');
+                if (strlen(json_encode($row['data'] ?? [])) > 20000) self::raise('Submission is too large');
+                if (is_array($row['attachments'] ?? null) && count($row['attachments']) > 10) self::raise('Too many attachments');
+                if (!Ctx::isStaff()) { $row['status'] = 'new'; $row['admin_notes'] = null; }
+                break;
+            case 'quotes':
+                $row = Quotes::calc($row);
+                break;
+            case 'quote_payments':  // quote_payments_guard
+                $q = Db::find('quotes', 'id', $row['quote_id'] ?? '');
+                if (!$q) self::raise('Quotation not found');
+                if (!Ctx::$service && !Ctx::hasPerm('requests')) {
+                    $uid = Ctx::uid();
+                    if ($q['user_id'] !== $uid) self::raise('Not your quotation');
+                    if (!in_array($q['status'], ['accepted', 'deposit_paid'], true)) self::raise('This quotation is not awaiting payment');
+                    $n = (int) Db::value('SELECT COUNT(*) FROM quote_payments WHERE user_id = ? AND created_at > UTC_TIMESTAMP(6) - INTERVAL 1 DAY', [$uid]);
+                    if ($n >= 10) self::raise('Too many receipts today. Please contact us.');
+                    $row['user_id'] = $uid;
+                    $row['status'] = 'submitted';
+                    $row['admin_note'] = null;
+                    $row['reviewed_by'] = null;
+                    $row['reviewed_at'] = null;
+                    $path = (string) (is_array($row['file'] ?? null) ? ($row['file']['path'] ?? '') : '');
+                    if (!str_starts_with($path, $uid . '/')) self::raise('Please attach the payment receipt');
+                } else {
+                    $row['user_id'] = $row['user_id'] ?? $q['user_id'];
+                }
+                Db::run("UPDATE requests SET stage = 'payment_review' WHERE id = ? AND COALESCE(stage, 'accepted') IN ('accepted', 'payment_requested')", [$q['request_id']]);
+                break;
+            case 'request_updates': // request_updates_notify
+                $r = Db::find('requests', 'id', $row['request_id'] ?? '');
+                if (!$r) self::raise('Request not found');
+                $row['created_by'] = Ctx::uid();
+                if (($row['stage'] ?? null) === null) $row['stage'] = $r['stage'];
+                if ($r['user_id']) {
+                    self::notify($r['user_id'], 'New progress update', $r['code'] . ': ' . (trim((string) ($row['title'] ?? '')) !== '' ? $row['title'] : 'the studio shared an update.'), 'customer/requests.html');
+                }
+                break;
+            case 'invoices':
+                $row = Quotes::invoiceTax($row);
+                break;
+        }
+        return $row;
+    }
+
+    // ------------------------------------------------------- before update --
+    /** $new is the full row after the change; returns it, possibly adjusted. */
+    public static function beforeUpdate(string $table, array $old, array $new): array
+    {
+        switch ($table) {
+            case 'profiles':        // profiles_guard
+                if (($new['role'] ?? null) !== ($old['role'] ?? null) && !Ctx::$service && !Ctx::isAdmin()) {
+                    self::raise('Only an administrator can change roles');
+                }
+                break;
+            case 'requests':        // requests_stage_notify
+                if (($new['stage'] ?? null) !== ($old['stage'] ?? null)) {
+                    $new['stage_changed_at'] = Db::isoOut(Db::now());
+                    if ($new['stage'] === 'delivered') $new['status'] = 'completed';
+                    if ($new['user_id'] && in_array($new['stage'], ['in_progress', 'drying', 'packaging', 'out_for_delivery', 'delivered'], true)) {
+                        self::notify($new['user_id'], self::stageLabel($new['stage']), $new['code'] . ' · ' . ($new['subject'] ?? ''), 'customer/requests.html');
+                    }
+                }
+                break;
+            case 'quotes':
+                $new = Quotes::calc($new);
+                break;
+            case 'quote_payments':  // quote_payments_review
+                if ($new['status'] === $old['status']) break;
+                if ($old['status'] !== 'submitted') self::raise('This receipt has already been reviewed');
+                $new['reviewed_by'] = Ctx::uid();
+                $new['reviewed_at'] = Db::isoOut(Db::now());
+                $q = Db::find('quotes', 'id', $new['quote_id']);
+                $r = Db::find('requests', 'id', $q['request_id']);
+                if ($new['status'] === 'confirmed') {
+                    $paid = (int) Db::value("SELECT COALESCE(SUM(amount_paise), 0) FROM quote_payments WHERE quote_id = ? AND status = 'confirmed' AND id <> ?", [$q['id'], $new['id']]) + (int) $new['amount_paise'];
+                    $status = $paid >= $q['total_paise'] ? 'paid' : ($paid >= $q['deposit_paise'] ? 'deposit_paid' : $q['status']);
+                    if ($status !== $q['status']) Store::update('quotes', $q['id'], ['status' => $status]);
+                    if (in_array($r['stage'] ?? 'accepted', ['accepted', 'payment_requested', 'payment_review'], true)) {
+                        Store::update('requests', $r['id'], ['status' => 'in_progress', 'stage' => $r['kind'] === 'commission' ? 'in_progress' : 'payment_confirmed']);
+                    }
+                    self::notify($new['user_id'], 'Payment confirmed', 'We have received ' . Mail::rupees((int) $new['amount_paise']) . ' for ' . $q['number'] . '. Thank you.', 'customer/requests.html');
+                } elseif ($new['status'] === 'rejected') {
+                    $others = (int) Db::value("SELECT COUNT(*) FROM quote_payments WHERE quote_id = ? AND status = 'submitted' AND id <> ?", [$q['id'], $new['id']]);
+                    if (($r['stage'] ?? null) === 'payment_review' && $others === 0) Store::update('requests', $r['id'], ['stage' => 'payment_requested']);
+                    $note = trim((string) ($new['admin_note'] ?? ''));
+                    self::notify($new['user_id'], 'Receipt could not be confirmed', $note !== '' ? $note : 'Please check the payment and upload the receipt again, or contact us.', 'customer/requests.html');
+                }
+                break;
+        }
+        return $new;
+    }
+
+    // -------------------------------------------------------- after update --
+    public static function afterUpdate(string $table, array $old, array $new): void
+    {
+        if ($table === 'quotes') {   // quotes_payment_requested
+            if (($new['payment_requested_at'] ?? null) !== ($old['payment_requested_at'] ?? null) && $new['payment_requested_at'] !== null) {
+                Db::run("UPDATE requests SET stage = 'payment_requested' WHERE id = ? AND COALESCE(stage, 'accepted') IN ('accepted', 'payment_review', 'payment_requested')", [$new['request_id']]);
+                if ($new['user_id']) {
+                    $part = match ($new['payment_part'] ?? null) { 'balance' => 'balance', 'full' => 'full payment', default => 'advance' };
+                    self::notify($new['user_id'], 'Payment details added', $new['number'] . ': ' . $part . ' payment details are ready in your account.', 'customer/requests.html');
+                }
+            }
+        }
+    }
+
+    public static function notify(string $userId, string $title, ?string $body, ?string $link): void
+    {
+        Db::insertRow('notifications', ['id' => Db::uuid(), 'user_id' => $userId, 'title' => $title, 'body' => $body, 'link' => $link]);
+    }
+
+    public static function stageLabel(?string $s): string
+    {
+        return match ($s) {
+            'accepted' => 'Quotation accepted', 'payment_requested' => 'Payment requested', 'payment_review' => 'Receipt under review',
+            'payment_confirmed' => 'Payment confirmed', 'in_progress' => 'Work in progress', 'drying' => 'Drying & waiting period',
+            'packaging' => 'Packaging', 'out_for_delivery' => 'Out for delivery', 'delivered' => 'Delivered', default => (string) ($s ?? ''),
+        };
+    }
+}
+
+/** Writes from server code: run the same defaults and triggers as data-API writes. */
+final class Store
+{
+    public static function insert(string $table, array $row): array
+    {
+        $row = Hooks::beforeInsert($table, $row);
+        return Db::insertRow($table, $row);
+    }
+
+    /** Update one row by primary key; returns the new row. */
+    public static function update(string $table, string $id, array $changes, bool $lock = true): ?array
+    {
+        $key = Db::primaryKey($table);
+        $old = Db::find($table, $key, $id, $lock);
+        if (!$old) return null;
+        $new = Hooks::beforeUpdate($table, $old, array_merge($old, $changes));
+        $diff = self::diff($old, $new);
+        $row = Db::updateRow($table, $key, $id, $diff);
+        Hooks::afterUpdate($table, $old, $row);
+        return $row;
+    }
+
+    /** Columns whose value differs (compared in API form). */
+    public static function diff(array $old, array $new): array
+    {
+        $out = [];
+        foreach ($new as $k => $v) {
+            if (!array_key_exists($k, $old) || self::norm($old[$k]) !== self::norm($v)) $out[$k] = $v;
+        }
+        return $out;
+    }
+
+    private static function norm(mixed $v): string
+    {
+        if (is_string($v) && preg_match('/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/', $v)) {
+            try { return 't:' . Db::utc($v); } catch (\Throwable) { return 's:' . $v; }
+        }
+        return json_encode($v, JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION);
+    }
+}

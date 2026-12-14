@@ -38,6 +38,7 @@ CREATE TABLE IF NOT EXISTS users (
   email              VARCHAR(255) NULL,            -- NULL only for Supabase anonymous users carried over
   password_hash      VARCHAR(255) NULL,            -- bcrypt; NULL = no password set yet
   email_confirmed_at DATETIME(6)  NULL,
+  user_metadata      JSON         NULL,            -- {full_name, phone} given at sign-up
   last_sign_in_at    DATETIME(6)  NULL,
   created_at         DATETIME(6)  NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
   updated_at         DATETIME(6)  NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),

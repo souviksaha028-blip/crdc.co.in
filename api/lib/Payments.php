@@ -1,0 +1,188 @@
+<?php
+// FILE #1011 · API: confirming payments, invoices, confirmation emails (finalize_payment) · see docs/FILE-MAP.md
+declare(strict_types=1);
+
+namespace Crdc;
+
+final class Payments
+{
+    /**
+     * Confirm a verified payment and every record that depends on it.
+     * Safe to call twice (the verify endpoint and the webhook can both arrive).
+     */
+    public static function finalize(string $orderId, string $paymentId, ?string $method): array
+    {
+        return Ctx::asService(fn() => Db::tx(function () use ($orderId, $paymentId, $method) {
+            $p = Db::find('payments', 'razorpay_order_id', $orderId, true);
+            if (!$p) throw new HttpError(400, "Unknown payment order $orderId", 'P0001');
+            if ($p['status'] === 'paid') return $p;
+            $p = Db::updateRow('payments', 'id', $p['id'], [
+                'status' => 'paid', 'razorpay_payment_id' => $paymentId, 'method' => $method, 'paid_at' => Db::now(),
+            ]);
+            $items = [];
+            $billed = [];
+            switch ($p['purpose']) {
+                case 'booking':
+                    Booking::settings(true);   // same lock as new holds: no double booking
+                    $b = Db::find('bookings', 'id', $p['ref_id'], true);
+                    if (!$b) break;
+                    if (in_array($b['status'], ['pending_payment', 'expired'], true)) {
+                        if (Booking::canConfirm($b)) {
+                            $approval = (bool) Db::value('SELECT requires_approval FROM services WHERE id = ?', [$b['service_id']]);
+                            $b = Db::updateRow('bookings', 'id', $b['id'], ['payment_status' => 'paid', 'status' => $approval ? 'pending_approval' : 'confirmed']);
+                        } else {
+                            // The hold expired and the slot was taken before payment arrived:
+                            // keep the money on record and flag the booking for refund.
+                            $b = Db::updateRow('bookings', 'id', $b['id'], [
+                                'payment_status' => 'refund_pending',
+                                'admin_notes' => ($b['admin_notes'] ? $b['admin_notes'] . "\n" : '') . 'Paid after hold expired; slot taken. Refund required.',
+                            ]);
+                        }
+                    } else {
+                        $b = Db::updateRow('bookings', 'id', $b['id'], ['payment_status' => 'paid']);
+                    }
+                    $when = (new \DateTimeImmutable($b['starts_at']))->setTimezone(new \DateTimeZone('Asia/Kolkata'))->format('d M Y H:i');
+                    $items = [['label' => $b['service_title'] . ' — ' . $when . ' IST', 'amount_paise' => $p['amount_paise']]];
+                    $billed = ['name' => $b['customer_name'], 'email' => $b['customer_email'], 'phone' => $b['customer_phone']];
+                    Hooks::notify($p['user_id'], 'Booking confirmed', $b['service_title'] . ' · ' . $b['code'], 'customer/bookings.html');
+                    break;
+                case 'order':
+                    $o = Db::updateRow('orders', 'id', $p['ref_id'], ['status' => 'paid', 'paid_at' => Db::now()]);
+                    if (!$o) break;
+                    $ids = array_values(array_filter(array_map(fn($i) => $i['artwork_id'] ?? null, (array) $o['items']), [Db::class, 'isUuid']));
+                    if ($ids) Db::run("UPDATE artworks SET availability = 'sold', reserved_until = NULL WHERE id IN (" . implode(',', array_fill(0, count($ids), '?')) . ')', $ids);
+                    foreach ((array) $o['items'] as $i) $items[] = ['label' => $i['title'] ?? '', 'amount_paise' => (int) ($i['price_paise'] ?? 0)];
+                    if ($o['shipping_paise'] > 0) $items[] = ['label' => 'Shipping', 'amount_paise' => $o['shipping_paise']];
+                    $billed = (array) $o['shipping_address'];
+                    Hooks::notify($p['user_id'], 'Order received', 'Order ' . $o['code'] . ' is paid.', 'customer/orders.html');
+                    break;
+                case 'quote':
+                    $q = Db::find('quotes', 'id', $p['ref_id'], true);
+                    if (!$q) break;
+                    Store::update('quotes', $q['id'], ['status' => $p['part'] === 'deposit' ? 'deposit_paid' : 'paid', 'accepted_at' => $q['accepted_at'] ?? Db::isoOut(Db::now())]);
+                    Store::update('requests', $q['request_id'], ['status' => 'in_progress']);
+                    $items = [['label' => 'Quotation ' . $q['number'] . ' — ' . ($p['part'] ?? 'payment'), 'amount_paise' => $p['amount_paise']]];
+                    $r = Db::one('SELECT name, email, phone FROM requests WHERE id = ?', [$q['request_id']]);
+                    $billed = $r ?: [];
+                    Hooks::notify($p['user_id'], 'Payment received', 'Thank you — your quotation payment is confirmed.', 'customer/requests.html');
+                    break;
+                case 'course':
+                    Db::run("UPDATE course_registrations SET status = 'confirmed' WHERE id = ?", [$p['ref_id']]);
+                    $r = Db::one('SELECT r.name, r.email, r.phone, c.title FROM course_registrations r JOIN courses c ON c.id = r.course_id WHERE r.id = ?', [$p['ref_id']]);
+                    if ($r) {
+                        $items = [['label' => $r['title'], 'amount_paise' => $p['amount_paise']]];
+                        $billed = ['name' => $r['name'], 'email' => $r['email'], 'phone' => $r['phone']];
+                    }
+                    Hooks::notify($p['user_id'], 'Registration confirmed', 'Your course seat is confirmed.', 'customer/dashboard.html');
+                    break;
+            }
+            Store::insert('invoices', [
+                'number' => self::nextInvoiceNumber(), 'user_id' => $p['user_id'], 'payment_id' => $p['id'], 'purpose' => $p['purpose'],
+                'ref_id' => $p['ref_id'], 'billed_to' => $billed ?: new \stdClass(), 'items' => $items, 'total_paise' => $p['amount_paise'], 'currency' => $p['currency'],
+            ]);
+            self::audit($p['user_id'], 'payment.paid', $p['purpose'], $p['ref_id'], ['order' => $orderId, 'payment' => $paymentId, 'amount' => $p['amount_paise']]);
+            return $p;
+        }));
+    }
+
+    /** CRDC/2026-27/00001: Indian financial year (April to March), counter shared by all invoices. */
+    public static function nextInvoiceNumber(): string
+    {
+        Db::run("UPDATE counters SET value = LAST_INSERT_ID(value + 1) WHERE name = 'invoice'");
+        $n = (int) Db::value('SELECT LAST_INSERT_ID()');
+        $now = new \DateTimeImmutable('now', new \DateTimeZone('UTC'));
+        $y = (int) $now->format('Y');
+        $fy = (int) $now->format('n') >= 4 ? $y . '-' . substr((string) ($y + 1), -2) : ($y - 1) . '-' . substr((string) $y, -2);
+        return 'CRDC/' . $fy . '/' . str_pad((string) $n, 5, '0', STR_PAD_LEFT);
+    }
+
+    public static function audit(?string $actor, string $action, ?string $entity, ?string $entityId, ?array $detail = null): void
+    {
+        Db::run('INSERT INTO audit_log (actor, action, entity, entity_id, detail) VALUES (?, ?, ?, ?, ?)', [
+            $actor, $action, $entity, $entityId, $detail === null ? null : json_encode($detail, JSON_UNESCAPED_UNICODE),
+        ]);
+    }
+
+    /**
+     * Send the confirmation email for a paid payment exactly once, and refund
+     * automatically when a late payment could not be honoured (confirm.ts).
+     */
+    public static function afterPayment(string $paymentId): ?array
+    {
+        return Ctx::asService(function () use ($paymentId) {
+            $p = Db::find('payments', 'id', $paymentId);
+            if (!$p || $p['status'] !== 'paid') return null;
+            $inv = Db::value('SELECT number FROM invoices WHERE payment_id = ?', [$p['id']]);
+            $result = ['status' => 'paid', 'purpose' => $p['purpose'], 'ref_id' => $p['ref_id'], 'invoice' => $inv];
+            $done = (bool) Db::value("SELECT 1 FROM audit_log WHERE action = 'email.payment' AND entity_id = ? LIMIT 1", [$p['id']]);
+            $admin = Mail::adminEmail();
+            $R = fn($v) => Mail::rupees((int) $v);
+
+            if ($p['purpose'] === 'booking') {
+                $b = Db::find('bookings', 'id', $p['ref_id']);
+                if (!$b) return $result;
+                $result['booking'] = ['code' => $b['code'], 'status' => $b['status'], 'starts_at' => $b['starts_at'], 'service' => $b['service_title'], 'payment_status' => $b['payment_status']];
+                if ($b['payment_status'] === 'refund_pending') {
+                    try {
+                        Razorpay::refundPayment((string) $p['razorpay_payment_id']);
+                        Db::run("UPDATE payments SET status = 'refunded' WHERE id = ?", [$p['id']]);
+                        Db::run("UPDATE bookings SET payment_status = 'refunded' WHERE id = ?", [$b['id']]);
+                        $result['status'] = 'refunded';
+                    } catch (\Throwable $e) {
+                        error_log('[crdc] automatic refund failed: ' . $e->getMessage());
+                        $result['status'] = 'refund_pending';
+                    }
+                    if (!$done) Mail::send($b['customer_email'], 'Your payment is being refunded',
+                        '<p>Dear ' . Mail::esc($b['customer_name']) . ',</p><p>Your payment arrived after the reserved time had been released, and the slot was booked by someone else. Your payment of <strong>'
+                        . $R($p['amount_paise']) . '</strong> is being refunded in full to the original payment method.</p>' . Mail::button(Mail::siteUrl('booking.html'), 'Choose another time'));
+                } elseif (!$done) {
+                    $when = Mail::istTime($b['starts_at']);
+                    $local = $b['customer_timezone'] && $b['customer_timezone'] !== 'Asia/Kolkata' ? Mail::istTime($b['starts_at'], $b['customer_timezone']) . ' (' . $b['customer_timezone'] . ')' : '';
+                    $pending = $b['status'] === 'pending_approval';
+                    Mail::send($b['customer_email'], $pending ? 'Booking received — awaiting approval' : 'Your consultation is confirmed',
+                        '<p>Dear ' . Mail::esc($b['customer_name']) . ',</p><p>' . ($pending ? 'Thank you. Your booking and payment are received; CRDC will review and approve the session shortly.' : 'Thank you. Your consultation is confirmed.') . '</p>'
+                        . Mail::rows([['Booking ID', $b['code']], ['Service', $b['service_title']], ['Date & time (IST)', $when], ['Your local time', $local],
+                            ['Mode', $b['mode'] === 'online' ? 'Online (video link will be sent)' : 'In person'], ['Amount paid', $R($p['amount_paise'])], ['Invoice', $inv]])
+                        . Mail::button(Mail::siteUrl('customer/bookings.html'), 'Manage booking'));
+                    if ($admin) Mail::send($admin, 'New booking ' . $b['code'], Mail::rows([['Service', $b['service_title']], ['When', $when],
+                        ['Client', $b['customer_name'] . ' <' . $b['customer_email'] . '> ' . ($b['customer_phone'] ?? '')], ['Mode', $b['mode']], ['Requirement', $b['requirement']], ['Status', $b['status']]]));
+                }
+            } elseif ($p['purpose'] === 'order') {
+                $o = Db::find('orders', 'id', $p['ref_id']);
+                if (!$o) return $result;
+                $result['order'] = ['code' => $o['code'], 'status' => $o['status']];
+                if (!$done) {
+                    $u = Db::one('SELECT email, full_name FROM profiles WHERE id = ?', [$p['user_id']]);
+                    if ($u && $u['email']) {
+                        $list = array_map(fn($i) => [$i['title'] ?? '', $R($i['price_paise'] ?? 0)], (array) $o['items']);
+                        Mail::send($u['email'], 'Order ' . $o['code'] . ' received', '<p>Dear ' . Mail::esc($u['full_name'] ?? '') . ',</p><p>Thank you for acquiring work from CRDC. Your payment is confirmed; we will contact you about packing and shipping.</p>'
+                            . Mail::rows(array_merge([['Order', $o['code']]], $list, [['Shipping', $R($o['shipping_paise'])], ['Total', $R($o['total_paise'])], ['Invoice', $inv]]))
+                            . Mail::button(Mail::siteUrl('customer/orders.html'), 'Track order'));
+                        if ($admin) Mail::send($admin, 'New artwork order ' . $o['code'], Mail::rows(array_merge([['Buyer', $u['email']]], $list, [['Total', $R($o['total_paise'])]])));
+                    }
+                }
+            } elseif ($p['purpose'] === 'quote') {
+                $q = Db::one('SELECT q.number, q.status, r.name, r.email, r.code FROM quotes q JOIN requests r ON r.id = q.request_id WHERE q.id = ?', [$p['ref_id']]);
+                if (!$q) return $result;
+                $result['quote'] = ['number' => $q['number'], 'status' => $q['status']];
+                if (!$done) {
+                    Mail::send($q['email'], 'Payment received — ' . $q['number'], '<p>Dear ' . Mail::esc($q['name']) . ',</p><p>Your ' . ($p['part'] === 'deposit' ? 'deposit' : 'payment')
+                        . ' of <strong>' . $R($p['amount_paise']) . '</strong> for quotation ' . Mail::esc($q['number']) . ' is confirmed. Work on your project can now proceed.</p>'
+                        . Mail::button(Mail::siteUrl('customer/requests.html'), 'View project'));
+                    if ($admin) Mail::send($admin, 'Quotation payment ' . $q['number'], Mail::rows([['Client', $q['email']], ['Part', $p['part']], ['Amount', $R($p['amount_paise'])]]));
+                }
+            } elseif ($p['purpose'] === 'course') {
+                $reg = Db::one('SELECT r.code, r.name, r.email, r.status, c.title, c.schedule, c.starts_on FROM course_registrations r JOIN courses c ON c.id = r.course_id WHERE r.id = ?', [$p['ref_id']]);
+                if (!$reg) return $result;
+                $result['registration'] = ['code' => $reg['code'], 'status' => $reg['status']];
+                if (!$done) {
+                    Mail::send($reg['email'], 'Registration confirmed — ' . $reg['title'], '<p>Dear ' . Mail::esc($reg['name']) . ',</p><p>Your place is confirmed.</p>'
+                        . Mail::rows([['Registration', $reg['code']], ['Course', $reg['title']], ['Starts', $reg['starts_on']], ['Schedule', $reg['schedule']], ['Paid', $R($p['amount_paise'])]]));
+                    if ($admin) Mail::send($admin, 'Course registration ' . $reg['code'], Mail::rows([['Course', $reg['title']], ['Student', $reg['name'] . ' <' . $reg['email'] . '>']]));
+                }
+            }
+            if (!$done) self::audit($p['user_id'], 'email.payment', $p['purpose'], $p['id']);
+            return $result;
+        });
+    }
+}

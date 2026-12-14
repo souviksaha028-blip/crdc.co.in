@@ -1,0 +1,216 @@
+// FILE #1021 · API end-to-end test: the site's own Supabase library against the PHP API · see docs/FILE-MAP.md
+// Run by api/tests/run.sh. Uses js/vendor/supabase.js exactly as the pages do, so a pass
+// means the pages can switch to the PHP API by changing only the address.
+import crypto from 'node:crypto';
+import assert from 'node:assert/strict';
+// The browser copy, loaded as an ES module (run.sh copies it to a .mjs file)
+const { createClient } = await import(process.env.SUPABASE_JS);
+
+const BASE = process.env.API_URL;             // e.g. http://127.0.0.1:8099/api
+const KEY_SECRET = process.env.RZP_SECRET;
+const WEBHOOK_SECRET = process.env.RZP_WEBHOOK_SECRET;
+const mysql = (sql) => process.env.MYSQL_EXEC && import('node:child_process').then(({ execFileSync }) =>
+  execFileSync('bash', ['-c', `${process.env.MYSQL_EXEC} -N -e "$0"`, sql], { encoding: 'utf8' }).trim());
+
+const client = () => createClient(BASE, 'public-anon-key-not-used', { auth: { persistSession: false, autoRefreshToken: false } });
+let passed = 0;
+const step = async (name, fn) => {
+  try { await fn(); passed++; console.log('  ok  ', name); }
+  catch (e) { console.log('  FAIL', name); console.log(e); process.exitCode = 1; throw e; }
+};
+const ok = (r) => { if (r.error) throw new Error(`${r.error.code || ''} ${r.error.message}`); return r.data; };
+
+const anon = client(), alice = client(), bob = client(), admin = client();
+const pw = 'correct horse 42';
+let aliceId, bobId, serviceId, slot, bookingId, uploadPath;
+
+await step('sign up two customers (auto-confirm) and sign in', async () => {
+  aliceId = ok(await alice.auth.signUp({ email: 'alice@example.com', password: pw, options: { data: { full_name: 'Alice' } } })).user.id;
+  bobId = ok(await bob.auth.signUp({ email: 'bob@example.com', password: pw })).user.id;
+  const s = ok(await alice.auth.signInWithPassword({ email: 'alice@example.com', password: pw }));
+  assert.equal(s.user.id, aliceId);
+  assert.equal(s.user.user_metadata.full_name, 'Alice');
+  const u = ok(await alice.auth.getUser());
+  assert.equal(u.user.email, 'alice@example.com');
+});
+
+await step('wrong password and duplicate sign-up are refused safely', async () => {
+  const r = await anon.auth.signInWithPassword({ email: 'alice@example.com', password: 'nope-nope' });
+  assert.equal(r.error?.code, 'invalid_credentials');
+  const d = await anon.auth.signUp({ email: 'alice@example.com', password: pw });
+  assert.equal(d.error, null);                     // no hint that the address has an account
+  assert.equal(d.data.session, null);
+});
+
+await step('profile row exists; customers see only their own', async () => {
+  const mine = ok(await alice.from('profiles').select('id, full_name, role'));
+  assert.deepEqual(mine, [{ id: aliceId, full_name: 'Alice', role: 'customer' }]);
+  const none = ok(await anon.from('profiles').select('id'));
+  assert.equal(none.length, 0);
+});
+
+await step('a customer cannot make themselves admin', async () => {
+  await alice.from('profiles').update({ role: 'admin' }).eq('id', aliceId);
+  const me = ok(await alice.from('profiles').select('role').eq('id', aliceId).single());
+  assert.equal(me.role, 'customer');
+});
+
+await step('make an admin (database), admin signs in and sees everyone', async () => {
+  ok(await admin.auth.signUp({ email: 'admin@example.com', password: pw }));
+  await mysql("UPDATE profiles SET role = 'admin' WHERE email = 'admin@example.com'");
+  ok(await admin.auth.signInWithPassword({ email: 'admin@example.com', password: pw }));
+  const all = ok(await admin.from('profiles').select('id', { count: 'exact' }));
+  assert.equal(all.length, 3);
+  assert.equal(ok(await admin.rpc('is_admin')), true);
+  assert.equal(ok(await alice.rpc('is_admin')), false);
+});
+
+await step('admin creates a service and opening hours; public can read active services', async () => {
+  const svc = ok(await admin.from('services').insert({ slug: 'consult', title: 'Consultation', duration_min: 60, price_paise: 150000, modes: ['online'], sac: '998311', gst_rate: 18 }).select().single());
+  serviceId = svc.id;
+  const rules = [0, 1, 2, 3, 4, 5, 6].map((weekday) => ({ weekday, start_time: '10:00', end_time: '18:00' }));
+  ok(await admin.from('availability_rules').insert(rules));
+  const pub = ok(await anon.from('services').select('id, title, modes, price_paise').eq('is_active', true));
+  assert.deepEqual(pub, [{ id: serviceId, title: 'Consultation', modes: ['online'], price_paise: 150000 }]);
+  const denied = await alice.from('services').insert({ slug: 'x', title: 'x', modes: [] });
+  assert.ok(denied.error, 'customer must not create services');
+});
+
+await step('filters, ordering, ranges and counts behave like Supabase', async () => {
+  ok(await admin.from('service_categories').insert([{ slug: 'b', title: 'B', sort: 2 }, { slug: 'a', title: 'A', sort: 1 }, { slug: 'c', title: 'C', sort: 3, is_active: false }]));
+  const r = await anon.from('service_categories').select('slug', { count: 'exact' }).order('sort', { ascending: false }).range(0, 0);
+  assert.deepEqual(ok(r), [{ slug: 'b' }]);         // inactive 'c' is hidden from visitors
+  assert.equal(r.count, 2);
+  assert.equal((await admin.from('service_categories').select('slug', { count: 'exact', head: true })).count, 3);
+  const f = ok(await anon.from('service_categories').select('slug').in('slug', ['a', 'b', 'c']).or('sort.eq.1,sort.eq.2').order('slug'));
+  assert.deepEqual(f.map((x) => x.slug), ['a', 'b']);
+  const m = await anon.from('service_categories').select('slug').eq('slug', 'zzz').maybeSingle();
+  assert.equal(m.data, null); assert.equal(m.error, null);
+});
+
+await step('open slots are listed in the studio time zone', async () => {
+  const d = new Date(Date.now() + 3 * 86400e3).toISOString().slice(0, 10);
+  const slots = ok(await anon.rpc('get_available_slots', { p_service: serviceId, p_date: d }));
+  assert.ok(slots.length > 5, 'expected several free slots');
+  slot = slots[0].starts_at;
+  assert.match(slot, /T04:30:00(\.0+)?(\+00:00|Z)$/);     // 10:00 IST
+});
+
+await step('booking: pay, verify signature, confirm, invoice', async () => {
+  const r = ok(await alice.functions.invoke('payments-create', { body: { purpose: 'booking', service_id: serviceId, starts_at: slot, mode: 'online', name: 'Alice' } }));
+  bookingId = r.booking.id;
+  assert.equal(r.checkout.amount, 150000);
+  const order = r.checkout.order_id, pay = 'pay_' + order.slice(6);
+  const sig = crypto.createHmac('sha256', KEY_SECRET).update(`${order}|${pay}`).digest('hex');
+  const bad = await alice.functions.invoke('payments-verify', { body: { razorpay_order_id: order, razorpay_payment_id: pay, razorpay_signature: 'f'.repeat(64) } });
+  assert.ok(bad.error, 'a forged signature must fail');
+  const v = ok(await alice.functions.invoke('payments-verify', { body: { razorpay_order_id: order, razorpay_payment_id: pay, razorpay_signature: sig } }));
+  assert.equal(v.booking.status, 'confirmed');
+  const b = ok(await alice.from('bookings').select('status, payment_status, services(title)').eq('id', bookingId).single());
+  assert.deepEqual(b, { status: 'confirmed', payment_status: 'paid', services: { title: 'Consultation' } });
+  const inv = ok(await alice.from('invoices').select('number, total_paise'));
+  assert.equal(inv.length, 1);
+  assert.match(inv[0].number, /^CRDC\/\d{4}-\d{2}\/\d{5}$/);
+});
+
+await step('the same slot cannot be booked twice', async () => {
+  const r = await bob.functions.invoke('payments-create', { body: { purpose: 'booking', service_id: serviceId, starts_at: slot, mode: 'online' } });
+  assert.ok(r.error, 'second booking must fail');
+  const j = await r.error.context.json();
+  assert.equal(j.code, 'SLOT_UNAVAILABLE');
+});
+
+await step('webhook: bad signature refused, good one confirms a second booking', async () => {
+  const d = new Date(Date.now() + 4 * 86400e3).toISOString().slice(0, 10);
+  const s2 = ok(await anon.rpc('get_available_slots', { p_service: serviceId, p_date: d }))[1].starts_at;
+  const r = ok(await bob.functions.invoke('payments-create', { body: { purpose: 'booking', service_id: serviceId, starts_at: s2, mode: 'online' } }));
+  const order = r.checkout.order_id;
+  const body = JSON.stringify({ event: 'payment.captured', payload: { payment: { entity: { id: 'pay_' + order.slice(6), order_id: order, amount: 150000, currency: 'INR', method: 'card', status: 'captured' } } } });
+  const post = (sig) => fetch(`${BASE}/functions/v1/razorpay-webhook`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Razorpay-Signature': sig }, body });
+  assert.equal((await post('bad')).status, 401);
+  const res = await post(crypto.createHmac('sha256', WEBHOOK_SECRET).update(body).digest('hex'));
+  assert.equal(res.status, 200);
+  const b = ok(await bob.from('bookings').select('status').eq('id', r.booking.id).single());
+  assert.equal(b.status, 'confirmed');
+});
+
+await step('customers cannot see each other\'s bookings or payments', async () => {
+  const seen = ok(await bob.from('bookings').select('id').eq('id', bookingId));
+  assert.equal(seen.length, 0);
+  const pays = ok(await bob.from('payments').select('user_id'));
+  assert.ok(pays.every((p) => p.user_id === bobId));
+  const del = ok(await bob.from('bookings').delete().eq('id', bookingId).select());
+  assert.equal(del.length, 0);
+});
+
+await step('admin refund goes through Razorpay and marks the payment refunded', async () => {
+  const p = ok(await admin.from('payments').select('id').eq('ref_id', bookingId).single());
+  const denied = await alice.functions.invoke('admin-refund', { body: { payment_id: p.id } });
+  assert.ok(denied.error, 'customers cannot refund');
+  ok(await admin.functions.invoke('admin-refund', { body: { payment_id: p.id } }));
+  const after = ok(await admin.from('payments').select('status').eq('id', p.id).single());
+  assert.equal(after.status, 'refunded');
+});
+
+await step('enquiry form: bot check required, then saved and visible to staff only', async () => {
+  const bad = await anon.functions.invoke('submit-form', { body: { type: 'request', kind: 'enquiry', name: 'Visitor', email: 'v@example.com', data: { message: 'Hello' }, captcha_token: 'bad-token' } });
+  assert.ok(bad.error, 'a failed bot check must be refused');
+  ok(await anon.functions.invoke('submit-form', { body: { type: 'request', kind: 'enquiry', name: 'Visitor', email: 'v@example.com', data: { message: 'Hello' }, captcha_token: 'good-token' } }));
+  const staff = ok(await admin.from('requests').select('kind, code'));
+  assert.equal(staff.length, 1);
+  assert.match(staff[0].code, /^CRDC-R-\d{2}-/);
+  assert.equal(ok(await bob.from('requests').select('id')).length, 0);
+});
+
+await step('uploads: own folder only; signed links; list; files never run as pages', async () => {
+  // How the pages will send files (stage 4): the bytes, not the Blob (see Storage.php upload)
+  const blob = new Blob(['%PDF-1.4 test'], { type: 'application/pdf' });
+  const asBlob = await alice.storage.from('uploads').upload(`${aliceId}/blob.pdf`, blob);
+  assert.match(asBlob.error?.message || '', /arrayBuffer/, 'a bare Blob gets a clear message');
+  const named = new FormData(); named.append('file', blob, 'named.pdf');
+  ok(await alice.storage.from('uploads').upload(`${aliceId}/named.pdf`, named));
+  const f = await blob.arrayBuffer();
+  uploadPath = `${aliceId}/brief.pdf`;
+  ok(await alice.storage.from('uploads').upload(uploadPath, f, { contentType: 'application/pdf', upsert: false }));
+  const dup = await alice.storage.from('uploads').upload(uploadPath, f);
+  assert.ok(dup.error, 'no overwrite without upsert');
+  const other = await alice.storage.from('uploads').upload(`${bobId}/x.pdf`, f);
+  assert.ok(other.error, 'cannot write into another customer\'s folder');
+  ok(await anon.storage.from('uploads').upload('anon/visitor.pdf', f));
+  const sneaky = await anon.storage.from('uploads').upload('anon/../x.pdf', f);
+  assert.ok(sneaky.error, 'path tricks refused');
+  const list = ok(await alice.storage.from('uploads').list(aliceId, { limit: 100, sortBy: { column: 'created_at', order: 'desc' } }));
+  assert.deepEqual(list.map((x) => x.name).sort(), ['brief.pdf', 'named.pdf']);
+  assert.ok(list.every((x) => x.metadata.size === 13 && x.metadata.mimetype === 'application/pdf'));
+  assert.equal((await bob.storage.from('uploads').createSignedUrl(uploadPath, 60)).error?.message ? 'refused' : 'allowed', 'refused');
+  const url = ok(await alice.storage.from('uploads').createSignedUrl(uploadPath, 60)).signedUrl;
+  const got = await fetch(url);
+  assert.equal(got.status, 200);
+  assert.equal(await got.text(), '%PDF-1.4 test');
+  assert.equal(got.headers.get('x-content-type-options'), 'nosniff');
+  assert.match(got.headers.get('content-security-policy'), /sandbox/);
+  const staffUrl = ok(await admin.storage.from('uploads').createSignedUrl('anon/visitor.pdf', 60)).signedUrl;
+  assert.equal((await fetch(staffUrl)).status, 200);
+  const forged = await fetch(url.replace(/token=[^&]+/, 'token=abc'));
+  assert.equal(forged.status, 400);
+  ok(await admin.storage.from('media').upload('2026-12/page.html', new TextEncoder().encode('<script>alert(1)</script>'), { contentType: 'text/html' }));
+  const html = await fetch(admin.storage.from('media').getPublicUrl('2026-12/page.html').data.publicUrl);
+  assert.equal(html.headers.get('content-type'), 'application/octet-stream');
+  assert.match(html.headers.get('content-disposition'), /^attachment/);
+  const noMedia = await alice.storage.from('media').upload('2026-12/x.png', f);
+  assert.ok(noMedia.error, 'customers cannot write to media');
+});
+
+await step('sign out ends the session everywhere; refresh token rotates', async () => {
+  const s = ok(await bob.auth.signInWithPassword({ email: 'bob@example.com', password: pw })).session;
+  const r = ok(await bob.auth.refreshSession({ refresh_token: s.refresh_token })).session;
+  assert.notEqual(r.refresh_token, s.refresh_token);
+  const reuse = await client().auth.refreshSession({ refresh_token: s.refresh_token });
+  assert.ok(reuse.error, 'an old refresh token must not work again');
+  const token = r.access_token;
+  ok(await bob.auth.signOut());
+  const res = await fetch(`${BASE}/rest/v1/bookings?select=id`, { headers: { Authorization: `Bearer ${token}`, apikey: 'x' } });
+  assert.deepEqual(await res.json(), []);
+});
+
+console.log(`${passed} checks passed`);
