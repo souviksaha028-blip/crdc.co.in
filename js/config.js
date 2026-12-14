@@ -22,7 +22,7 @@ export const CONFIG = {
   SUPABASE_URL: ON_HOSTINGER ? `${globalThis.location.origin}/api` : 'https://uqnfkazvvkdewbgftnig.supabase.co',
   SUPABASE_ANON_KEY: ON_HOSTINGER ? 'php-api' : 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InVxbmZrYXp2dmtkZXdiZ2Z0bmlnIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY5NTk5ODAsImV4cCI6MjExMjUzNTk4MH0.JvSf0COft0CA2Xg_8cDKUJOviDwikPO8Dsgm15Sv-Fg', // public anon key (safe: RLS enforces access)
   RAZORPAY_KEY_ID: 'rzp_test_UAFUdCv3GcQoRS',       // e.g. 'rzp_live_xxxxxxxx' (public key id only). Empty = payment buttons stay disabled.
-  TURNSTILE_SITE_KEY: '',      // Cloudflare Turnstile SITE key (public) — bot check on forms. See docs/SETUP.md.
+  TURNSTILE_SITE_KEY: ON_HOSTINGER ? '0x4AAAAAAGvhORlYg7WU-_OG' : '', // Cloudflare Turnstile SITE key (public) — bot check on forms, sign-up and sign-in. GitHub Pages: off until Supabase has the matching secret.
 
   SITE_NAME: 'CRDC',
   STUDIO_TIMEZONE: 'Asia/Kolkata',
