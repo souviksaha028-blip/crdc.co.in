@@ -67,8 +67,12 @@ final class Ctx
     public static function level(string $p): ?string
     {
         if (!self::$user) return null;
+        if (self::$perms === null && self::role() === 'admin') {
+            // Administrators always have full access, whatever the role defaults table says.
+            self::$perms = array_fill_keys(['content', 'bookings', 'requests', 'shop', 'pricing', 'education', 'customers', 'analytics', 'settings'], 'all');
+        }
         if (self::$perms === null) {
-            $own = self::role() === 'admin' ? null : Db::value('SELECT permissions FROM profiles WHERE id = ?', [self::uid()]);
+            $own = Db::value('SELECT permissions FROM profiles WHERE id = ?', [self::uid()]);
             $map = [];
             if ($own !== null) {
                 foreach (array_filter(explode(',', (string) $own)) as $tok) {

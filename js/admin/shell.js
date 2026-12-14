@@ -73,7 +73,9 @@ export async function boot(page) {
     if (!ctx.profile || ctx.profile.role === 'customer') { location.replace(loginUrl('admin')); return; }
     // Admins: everything. Other staff: the sections an admin picked for them, else their role's defaults.
     // Levels: 'all', or 'own' (Content only: add, edit and delete their own posts).
-    if (ctx.profile.role !== 'admin' && ctx.profile.permissions != null) {
+    if (ctx.profile.role === 'admin') {
+      ctx.levels = Object.fromEntries(['content', 'bookings', 'requests', 'shop', 'pricing', 'education', 'customers', 'analytics', 'settings'].map((k) => [k, 'all']));   // administrators: everything
+    } else if (ctx.profile.permissions != null) {
       ctx.levels = Object.fromEntries(String(ctx.profile.permissions).split(',').filter(Boolean).map((t) => { const [s, l] = t.split(':'); return [s, l === 'own' ? 'own' : 'all']; }));
     } else {
       const { data } = await ctx.db.from('role_permissions').select('perm').eq('role', ctx.profile.role);

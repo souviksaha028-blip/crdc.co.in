@@ -187,8 +187,11 @@ async function roles(target = $('[data-pane]')) {
   $('[data-save-roles]').onclick = async () => {
     try {
       const want = $$('[data-rp]').filter((c) => c.checked).map((c) => { const [role, perm] = c.dataset.rp.split(':'); return { role, perm }; });
-      must(await ctx.db.from('role_permissions').delete().neq('role', '__none__'));
-      must(await ctx.db.from('role_permissions').insert(want));
+      const key = (x) => `${x.role}:${x.perm}`;
+      const wantKeys = new Set(want.map(key));
+      const add = want.filter((x) => !rows.some((r) => key(r) === key(x)));
+      if (add.length) must(await ctx.db.from('role_permissions').insert(add));
+      for (const r of rows.filter((x) => !wantKeys.has(key(x)))) must(await ctx.db.from('role_permissions').delete().eq('role', r.role).eq('perm', r.perm));
       toast('Permissions saved.', 'success');
     } catch (err) { showError(err); }
   };
