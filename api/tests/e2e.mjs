@@ -13,6 +13,17 @@ const mysql = (sql) => process.env.MYSQL_EXEC && import('node:child_process').th
   execFileSync('bash', ['-c', `${process.env.MYSQL_EXEC} -N -e "$0"`, sql], { encoding: 'utf8' }).trim());
 
 const client = () => createClient(BASE, 'public-anon-key-not-used', { auth: { persistSession: false, autoRefreshToken: false } });
+const MAIL = process.env.MAIL_API;
+/** The latest sign-in code emailed to an address (caught by the local mail server). */
+const codeFor = async (to, after = 0) => {
+  for (let i = 0; i < 20; i++) {
+    const list = await (await fetch(`${MAIL}/api/v1/search?query=${encodeURIComponent('to:' + to)}`)).json();
+    const msg = (list.messages || []).find((m) => Date.parse(m.Created) >= after);
+    if (msg) return msg.Subject.match(/(\d{6})$/)[1];
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  throw new Error('no code email arrived');
+};
 let passed = 0;
 const step = async (name, fn) => {
   try { await fn(); passed++; console.log('  ok  ', name); }
@@ -58,7 +69,13 @@ await step('a customer cannot make themselves admin', async () => {
 await step('make an admin (database), admin signs in and sees everyone', async () => {
   ok(await admin.auth.signUp({ email: 'admin@example.com', password: pw }));
   await mysql("UPDATE profiles SET role = 'admin' WHERE email = 'admin@example.com'");
-  ok(await admin.auth.signInWithPassword({ email: 'admin@example.com', password: pw }));
+  // Staff sign in in two steps: the password alone only sends a code
+  const t0 = Date.now() - 2000;
+  const step1 = await admin.auth.signInWithPassword({ email: 'admin@example.com', password: pw });
+  assert.equal(step1.error?.code, 'mfa_required');
+  assert.equal(step1.data.session, null);
+  const code = await codeFor('admin@example.com', t0);
+  ok(await admin.auth.verifyOtp({ email: 'admin@example.com', token: code, type: 'email' }));
   const all = ok(await admin.from('profiles').select('id', { count: 'exact' }));
   assert.equal(all.length, 3);
   assert.equal(ok(await admin.rpc('is_admin')), true);
@@ -214,18 +231,6 @@ await step('sign out ends the session everywhere; refresh token rotates', async 
 });
 
 await step('sign in with a one-time email code', async () => {
-  const MAIL = process.env.MAIL_API;
-  const codeFor = async (to) => {
-    for (let i = 0; i < 20; i++) {
-      const list = await (await fetch(`${MAIL}/api/v1/search?query=${encodeURIComponent('to:' + to)}`)).json();
-      if (list.messages?.length) {
-        const m = await (await fetch(`${MAIL}/api/v1/message/${list.messages[0].ID}`)).json();
-        return m.Subject.match(/(\d{6})$/)[1];
-      }
-      await new Promise((r) => setTimeout(r, 250));
-    }
-    throw new Error('no code email arrived');
-  };
   const carol = client();
   ok(await carol.auth.signInWithOtp({ email: 'carol@example.com', options: { data: { full_name: 'Carol' } } }));
   const code = await codeFor('carol@example.com');
@@ -240,6 +245,16 @@ await step('sign in with a one-time email code', async () => {
   const noAccount = await anon.auth.signInWithOtp({ email: 'nobody@example.com', options: { shouldCreateUser: false } });
   assert.equal(noAccount.error, null);   // same answer, no account made, no email sent
   assert.equal(await mysql("SELECT COUNT(*) FROM users WHERE email = 'nobody@example.com'"), '0');
+});
+
+await step('staff cannot sign in with a code alone', async () => {
+  const t0 = Date.now();
+  ok(await anon.auth.signInWithOtp({ email: 'admin@example.com', options: { shouldCreateUser: false } }));
+  await new Promise((r) => setTimeout(r, 1500));
+  const list = await (await fetch(`${MAIL}/api/v1/search?query=${encodeURIComponent('to:admin@example.com')}`)).json();
+  assert.equal(list.messages.filter((m) => Date.parse(m.Created) >= t0 - 500).length, 0, 'no code is sent for a code-only staff sign-in');
+  const wrongPw = await client().auth.signInWithPassword({ email: 'admin@example.com', password: 'wrong password!' });
+  assert.equal(wrongPw.error?.code, 'invalid_credentials', 'a wrong password sends no code');
 });
 
 console.log(`${passed} checks passed`);

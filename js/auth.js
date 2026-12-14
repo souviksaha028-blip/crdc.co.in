@@ -42,7 +42,9 @@ async function login(admin) {
       ${pw('password', 'Password', 'current-password').replace('minlength="10"', '')}
       <div data-status aria-live="polite"></div>
       <button class="btn ${admin ? 'gold' : ''} full-w" type="submit" ${isConfigured() ? '' : 'disabled'}>Sign in</button>
-      <p class="small"><a href="${url('customer/reset.html')}">Forgotten your password?</a> · <a href="#" data-use-code>Email me a sign-in code instead</a></p>
+      <div class="field" data-mfa-field hidden><label for="mfa_code">6-digit code from the email</label><input id="mfa_code" name="mfa_code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6"></div>
+      <p class="small"><a href="${url('customer/reset.html')}">Forgotten your password?</a>${admin ? '' : ' · <a href="#" data-use-code>Email me a sign-in code instead</a>'}</p>
+      ${admin ? '<p class="small muted">Staff sign in with their password and a code we email to them.</p>' : ''}
       ${admin ? '' : `<p class="small">New to CRDC? <a href="${url('customer/register.html')}${location.search}">Create an account</a></p>
       <p class="small muted">CRDC staff? <a href="${url('admin/login.html')}">Staff sign in</a></p>`}
     </form>
@@ -60,7 +62,7 @@ async function login(admin) {
   const form = $('[data-login]');
   const otp = $('[data-otp]');
   const swap = (toCode) => { form.hidden = toCode; otp.hidden = !toCode; (toCode ? otp.email : form.email).value = (toCode ? form.email : otp.email).value; (toCode ? otp.email : form.email).focus(); };
-  $('[data-use-code]', form).addEventListener('click', (e) => { e.preventDefault(); swap(true); });
+  $('[data-use-code]', form)?.addEventListener('click', (e) => { e.preventDefault(); swap(true); });
   $('[data-use-password]', otp).addEventListener('click', (e) => { e.preventDefault(); swap(false); });
   const afterSignIn = async (db) => {
     const profile = await currentProfile();
@@ -100,13 +102,28 @@ async function login(admin) {
     e.preventDefault();
     if (!validate(form)) return;
     const btn = $('button[type=submit]', form); const status = $('[data-status]', form);
+    const mfa = $('[data-mfa-field]', form);
     setBusy(btn, true, 'Signing in…');
     try {
       const db = await supabase();
-      const { error } = await db.auth.signInWithPassword({ email: form.email.value.trim(), password: form.password.value, options: { captchaToken: await captchaToken(form) } });
+      const email = form.email.value.trim();
+      if (!mfa.hidden) {
+        // Second step for staff: the code emailed after the password was accepted
+        const { error } = await db.auth.verifyOtp({ email, token: form.mfa_code.value.trim(), type: 'email' });
+        if (error) throw new Error(/expired|invalid/i.test(error.message) ? 'That code is wrong or has expired. Sign in with your password again for a new code.' : error.message);
+        await afterSignIn(db);
+        return;
+      }
+      const { error } = await db.auth.signInWithPassword({ email, password: form.password.value, options: { captchaToken: await captchaToken(form) } });
+      if (error?.code === 'mfa_required') {
+        mfa.hidden = false; form.mfa_code.required = true; form.email.readOnly = true; form.password.readOnly = true;
+        status.innerHTML = notice('success', 'Check your email. ', 'Password accepted. Enter the 6-digit code we just emailed you. It works for 10 minutes.');
+        setBusy(btn, false); btn.textContent = 'Confirm code'; form.mfa_code.focus();
+        return;
+      }
       if (error) throw new Error(/invalid/i.test(error.message) ? 'Email or password is incorrect.' : /confirm/i.test(error.message) ? 'Please confirm your email address first — check your inbox.' : error.message);
       await afterSignIn(db);
-    } catch (err) { showError(err, status); setBusy(btn, false); }
+    } catch (err) { showError(err, status); setBusy(btn, false); if (!mfa.hidden) btn.textContent = 'Confirm code'; }
   });
 }
 

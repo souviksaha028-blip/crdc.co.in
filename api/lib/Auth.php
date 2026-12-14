@@ -147,6 +147,11 @@ final class Auth
         if (password_needs_rehash((string) $u['password_hash'], PASSWORD_BCRYPT, ['cost' => 10])) {
             Db::run('UPDATE users SET password_hash = ? WHERE id = ?', [password_hash($password, PASSWORD_BCRYPT, ['cost' => 10]), $u['id']]);
         }
+        // Staff accounts sign in in two steps: the right password only sends a code by email.
+        if (self::isStaffAccount($u['id'])) {
+            self::issueCode($cfg, $u['id'], $email, true);
+            self::fail(400, 'mfa_required', 'Password accepted. We have emailed you a 6-digit code to finish signing in.');
+        }
         Http::send(self::startSession($cfg, $u['id']));
     }
 
@@ -303,9 +308,9 @@ final class Auth
     // ------------------------------------------- one-time sign-in codes --
     private const OTP_MINUTES = 10;
 
-    private static function otpHash(array $cfg, string $email, string $code): string
+    private static function otpHash(array $cfg, string $email, string $code, bool $afterPassword = false): string
     {
-        return hash_hmac('sha256', $email . '|' . $code, (string) $cfg['jwt_secret']);
+        return hash_hmac('sha256', $email . '|' . $code . ($afterPassword ? '|after-password' : ''), (string) $cfg['jwt_secret']);
     }
 
     /** POST /otp (signInWithOtp): email a 6-digit code. Same answer whether or not the address has an account. */
@@ -334,22 +339,34 @@ final class Auth
             });
             $u = ['id' => $id];
         }
-        if ($u) {
-            // One new code per minute; a new code replaces the earlier ones.
-            $recent = (int) Db::value("SELECT COUNT(*) FROM auth_tokens WHERE user_id = ? AND purpose = 'login_otp' AND created_at > UTC_TIMESTAMP(6) - INTERVAL 60 SECOND", [$u['id']]);
-            if ($recent === 0) {
-                $code = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
-                Db::run("UPDATE auth_tokens SET used_at = UTC_TIMESTAMP(6) WHERE user_id = ? AND purpose = 'login_otp' AND used_at IS NULL", [$u['id']]);
-                Db::run('INSERT INTO auth_tokens (id, user_id, purpose, token_hash, expires_at) VALUES (?, ?, ?, ?, ?)', [
-                    Db::uuid(), $u['id'], 'login_otp', self::otpHash($cfg, $email, $code), Db::utc(new \DateTimeImmutable('+' . self::OTP_MINUTES . ' minutes')),
-                ]);
-                Mail::send($email, 'Your CRDC sign-in code: ' . $code,
-                    '<p>Use this code to sign in to CRDC. It works once, for ' . self::OTP_MINUTES . ' minutes.</p>'
-                    . '<p style="font-size:28px;letter-spacing:6px;font-weight:bold;margin:20px 0">' . $code . '</p>'
-                    . '<p>If you did not ask for this code, you can ignore this email. Never share it with anyone.</p>');
-            }
-        }
+        // Staff accounts need their password first, so a code alone never signs them in.
+        if ($u && !self::isStaffAccount($u['id'])) self::issueCode($cfg, $u['id'], $email, false);
         Http::send(new \stdClass());
+    }
+
+    /** Staff (any role other than customer) use two-step sign-in. */
+    private static function isStaffAccount(string $userId): bool
+    {
+        $role = Db::value('SELECT role FROM profiles WHERE id = ?', [$userId]);
+        return $role !== null && $role !== 'customer';
+    }
+
+    /** Email a 6-digit code. $afterPassword marks the second step of a staff sign-in. */
+    private static function issueCode(array $cfg, string $userId, string $email, bool $afterPassword): void
+    {
+        // One new code per minute; a new code replaces the earlier ones.
+        $recent = (int) Db::value("SELECT COUNT(*) FROM auth_tokens WHERE user_id = ? AND purpose = 'login_otp' AND created_at > UTC_TIMESTAMP(6) - INTERVAL 60 SECOND", [$userId]);
+        if ($recent > 0) return;
+        $code = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
+        Db::run("UPDATE auth_tokens SET used_at = UTC_TIMESTAMP(6) WHERE user_id = ? AND purpose = 'login_otp' AND used_at IS NULL", [$userId]);
+        Db::run('INSERT INTO auth_tokens (id, user_id, purpose, token_hash, expires_at) VALUES (?, ?, ?, ?, ?)', [
+            Db::uuid(), $userId, 'login_otp', self::otpHash($cfg, $email, $code, $afterPassword), Db::utc(new \DateTimeImmutable('+' . self::OTP_MINUTES . ' minutes')),
+        ]);
+        Mail::send($email, 'Your CRDC sign-in code: ' . $code,
+            '<p>' . ($afterPassword ? 'Your password was entered correctly. Use this code to finish signing in to CRDC.' : 'Use this code to sign in to CRDC.')
+            . ' It works once, for ' . self::OTP_MINUTES . ' minutes.</p>'
+            . '<p style="font-size:28px;letter-spacing:6px;font-weight:bold;margin:20px 0">' . $code . '</p>'
+            . '<p>' . ($afterPassword ? 'If this was not you, someone knows your password: change it now and tell the studio.' : 'If you did not ask for this code, you can ignore this email.') . ' Never share the code with anyone.</p>');
     }
 
     /** POST /verify (verifyOtp with type 'email'): check the code and start a session. */
@@ -366,7 +383,8 @@ final class Auth
 
         $u = Db::one('SELECT id FROM users WHERE email = ?', [$email]);
         $row = $u ? Db::one("SELECT * FROM auth_tokens WHERE user_id = ? AND purpose = 'login_otp' AND used_at IS NULL AND expires_at > UTC_TIMESTAMP(6) ORDER BY created_at DESC LIMIT 1", [$u['id']]) : null;
-        $ok = $row && hash_equals((string) $row['token_hash'], self::otpHash($cfg, $email, $code));
+        // A staff account only accepts a code sent after its password was checked.
+        $ok = $row && hash_equals((string) $row['token_hash'], self::otpHash($cfg, $email, $code, self::isStaffAccount($u['id'])));
         self::attempt('otp-verify:email:' . $email, $ok);
         self::attempt('otp-verify:ip:' . (Http::clientIp() ?? '-'), $ok);
         if (!$ok) self::fail(403, 'otp_expired', 'Token has expired or is invalid');
