@@ -1,0 +1,96 @@
+// FILE #705 · Bookings · see FILE-MAP.md
+/* CRDC Admin — Bookings: approve / reject, meeting links, notes, status,
+   cancellations and refunds. Customers are emailed via the notify function. */
+import { $, esc, url, money, fmtDateTime, statusBadge, statusLabel, toast, showError, confirmDialog } from '../components.js';
+import { must, invoke } from '../database.js';
+import { ctx, area, setActions } from './shell.js';
+import { table, panel, formHTML, readForm, signedUrlSafe } from './ui.js';
+
+const TZ = 'Asia/Kolkata';
+let rows = []; let filter = { status: 'upcoming', q: '' };
+
+async function load() {
+  let q = ctx.db.from('bookings').select('*').order('starts_at', { ascending: filter.status === 'upcoming' }).limit(300);
+  const now = new Date().toISOString();
+  if (filter.status === 'upcoming') q = q.gte('starts_at', now).in('status', ['confirmed', 'pending_approval']);
+  else if (filter.status === 'approval') q = q.eq('status', 'pending_approval');
+  else if (filter.status === 'refunds') q = q.eq('payment_status', 'refund_pending');
+  else if (filter.status) q = q.eq('status', filter.status);
+  else q = q.neq('status', 'expired');
+  rows = must(await q);
+}
+function draw() {
+  const f = rows.filter((r) => !filter.q || `${r.code} ${r.customer_name} ${r.customer_email} ${r.service_title}`.toLowerCase().includes(filter.q));
+  $('[data-list]').innerHTML = table([
+    { label: 'When (IST)', html: (r) => `<button class="link strong" data-open="${r.id}">${esc(fmtDateTime(r.starts_at, TZ))}</button><div class="small muted">${esc(r.code)}</div>` },
+    { label: 'Service', html: (r) => `${esc(r.service_title)}<div class="small muted">${r.mode === 'online' ? 'Online' : 'In person'}</div>` },
+    { label: 'Client', html: (r) => `${esc(r.customer_name)}<div class="small muted">${esc(r.customer_email)}</div>` },
+    { label: 'Amount', html: (r) => money(r.amount_paise, r.currency) },
+    { label: 'Status', html: (r) => `${statusBadge(r.status)} ${r.payment_status !== 'paid' ? statusBadge(r.payment_status) : ''}` },
+  ], f, { empty: 'No bookings in this view.' });
+}
+
+async function open(id) {
+  const b = rows.find((r) => r.id === id) || must(await ctx.db.from('bookings').select('*').eq('id', id).single());
+  const { data: pays } = await ctx.db.from('payments').select('*').eq('purpose', 'booking').eq('ref_id', b.id).order('created_at');
+  const paid = (pays || []).find((p) => ['paid', 'refund_pending'].includes(p.status));
+  const fields = [
+    { key: 'status', label: 'Status', type: 'select', required: true, options: ['pending_approval', 'confirmed', 'completed', 'no_show', 'rejected', 'cancelled'].map((s) => [s, statusLabel(s)]) },
+    { key: 'meeting_link', label: 'Meeting link (online sessions)', type: 'url', full: true },
+    { key: 'admin_notes', label: 'Internal notes', type: 'textarea', full: true },
+  ];
+  panel({
+    title: `${b.code} — ${b.service_title}`,
+    body: `<dl class="specs small"><dt>When</dt><dd>${esc(fmtDateTime(b.starts_at, TZ))} IST${b.customer_timezone && b.customer_timezone !== TZ ? ` · client: ${esc(fmtDateTime(b.starts_at, b.customer_timezone))} (${esc(b.customer_timezone)})` : ''}</dd>
+      <dt>Client</dt><dd>${esc(b.customer_name)} · <a href="mailto:${esc(b.customer_email)}">${esc(b.customer_email)}</a> ${b.customer_phone ? '· ' + esc(b.customer_phone) : ''}</dd>
+      <dt>Mode</dt><dd>${b.mode === 'online' ? 'Online' : 'In person'}</dd><dt>Payment</dt><dd>${money(b.amount_paise, b.currency)} · ${statusBadge(b.payment_status)}</dd>
+      <dt>Requirement</dt><dd>${esc(b.requirement || '—')}</dd>
+      ${(b.attachments || []).length ? `<dt>Files</dt><dd>${b.attachments.map((a) => `<button type="button" class="link" data-file="${esc(a.path)}">${esc(a.name || a.path.split('/').pop())}</button>`).join(', ')}</dd>` : ''}
+      ${b.cancel_reason ? `<dt>Cancel reason</dt><dd>${esc(b.cancel_reason)}</dd>` : ''}</dl>
+      <hr class="matra">${formHTML(fields, b)}
+      <label class="check mt-1"><input type="checkbox" data-email checked> Email the client about this change</label>`,
+    extra: `${['confirmed', 'pending_approval'].includes(b.status) ? '<button type="button" class="btn small ghost" data-resched>Reschedule</button>' : ''}
+      ${paid ? `<button type="button" class="btn small ghost" data-refund="${paid.id}">Refund ${money(paid.amount_paise)}</button>` : ''}`,
+    onOpen: (d) => {
+      d.addEventListener('click', async (e) => {
+        const f = e.target.closest('[data-file]'); if (f) { const u = await signedUrlSafe(f.dataset.file); if (u) window.open(u, '_blank', 'noopener'); }
+        const rf = e.target.closest('[data-refund]');
+        if (rf && await confirmDialog('Refund this payment?', 'The full amount is returned to the client’s original payment method through Razorpay, and the client is emailed.', 'Refund')) {
+          try { await invoke('admin-refund', { payment_id: rf.dataset.refund }); toast('Refund issued.', 'success'); d.close(); d.remove(); await load(); draw(); } catch (err) { showError(err); }
+        }
+        if (e.target.closest('[data-resched]')) {
+          const when = prompt('New start time in IST (YYYY-MM-DD HH:MM). It must be an available slot.');
+          if (!when) return;
+          const iso = new Date(when.replace(' ', 'T') + ':00+05:30').toISOString();
+          try { must(await ctx.db.rpc('reschedule_booking', { p_booking: b.id, p_start: iso })); invoke('notify', { type: 'booking_rescheduled', id: b.id }).catch(() => {}); toast('Rescheduled and client notified.', 'success'); d.close(); d.remove(); await load(); draw(); }
+          catch (err) { showError(err); }
+        }
+      });
+    },
+    onSave: async (d) => {
+      const v = readForm($('[data-scope]', d), fields, {});
+      const changed = v.status !== b.status || (v.meeting_link || null) !== (b.meeting_link || null);
+      if (['rejected', 'cancelled'].includes(v.status) && v.status !== b.status && b.payment_status === 'paid') {
+        if (!(await confirmDialog('Payment received', 'This booking was paid. After saving, use “Refund” to return the money (or keep it if your terms allow).', 'Continue'))) return false;
+        v.payment_status = 'refund_pending';
+      }
+      if (v.status === 'cancelled' && b.status !== 'cancelled') v.cancelled_at = new Date().toISOString();
+      must(await ctx.db.from('bookings').update(v).eq('id', b.id));
+      if (changed && $('[data-email]', d).checked) invoke('notify', { type: 'booking_update', id: b.id }).catch((e) => toast('Saved, but the email could not be sent: ' + e.message, 'error'));
+      toast('Booking updated.', 'success'); await load(); draw();
+    },
+  });
+}
+
+export async function render() {
+  setActions(`<a class="btn small ghost" href="${url('admin/calendar.html')}">Calendar & availability</a>`);
+  area().innerHTML = `<div class="flex between"><div class="filters mb-0">${[['upcoming', 'Upcoming'], ['approval', 'Awaiting approval'], ['refunds', 'Refunds due'], ['completed', 'Completed'], ['cancelled', 'Cancelled'], ['', 'All']]
+    .map(([k, l]) => `<button class="chip ${k === filter.status ? 'is-active' : ''}" data-f="${k}">${l}</button>`).join('')}</div><input type="search" class="search-input" placeholder="Search name, email, code" data-q></div><div data-list class="mt-1"></div>`;
+  await load(); draw();
+  area().addEventListener('click', async (e) => {
+    const f = e.target.closest('[data-f]'); if (f) { filter.status = f.dataset.f; document.querySelectorAll('[data-f]').forEach((x) => x.classList.toggle('is-active', x === f)); await load(); draw(); }
+    const o = e.target.closest('[data-open]'); if (o) open(o.dataset.open);
+  });
+  $('[data-q]').oninput = (e) => { filter.q = e.target.value.trim().toLowerCase(); draw(); };
+  const want = new URLSearchParams(location.search).get('id'); if (want) open(want);
+}
