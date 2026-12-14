@@ -4,7 +4,7 @@
    Renders the shared layout, then loads only the module the page needs
    (chosen by <body data-page="...">).
    ========================================================================== */
-import { renderLayout, reveal, bindLightbox, showError } from './components.js';
+import { renderLayout, reveal, bindLightbox, showError, fixPageLinks } from './components.js';
 import { trackView } from './database.js';
 import './fileopen.js';
 
@@ -39,6 +39,10 @@ if (location.hostname.startsWith('staging.') || location.pathname.startsWith('/s
   document.body.append(b);
 }
 
+// Bare page links written in content (e.g. "contact.html") are pointed at pages/<name>/ as they appear.
+new MutationObserver((list) => list.forEach((m) => m.addedNodes.forEach((n) => { if (n.nodeType === 1) fixPageLinks(n.parentElement || n); })))
+  .observe(document.body, { childList: true, subtree: true });
+
 (async () => {
   const page = document.body.dataset.page;
   try {
@@ -52,6 +56,7 @@ if (location.hostname.startsWith('staging.') || location.pathname.startsWith('/s
   } catch (err) {
     showError(err, document.querySelector('[data-page-error]'));
   }
+  fixPageLinks();
   reveal();
   bindLightbox();
   trackView();

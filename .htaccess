@@ -4,8 +4,8 @@
 # Pages that do not exist
 ErrorDocument 404 /404.html
 
-# Public pages moved into /pages/ — send old addresses (and Google) to the new ones
-RedirectMatch 301 ^/(about|artwork-details|artwork|artworks|booking|cart|checkout|collaborations|commissions|concept|concepts|consultancy|contact|education|encyclopedia|exhibitions|faq|fellowship|founder|founding-story|gallery|interviews|journal|library|materials|payment-process|post|privacy|publications|research-project|research|service|timeline)\.html$ /pages/$1.html
+# Each public page moved into its own folder /pages/<name>/ — send old addresses (and Google) there
+RedirectMatch 301 ^/(?:pages/)?(about|artwork|artwork-details|artworks|booking|cart|checkout|collaborations|commissions|concept|concepts|consultancy|contact|education|encyclopedia|exhibitions|faq|fellowship|founder|founding-story|gallery|interviews|journal|library|materials|payment-process|post|privacy|publications|research|research-project|service|timeline)\.html$ /pages/$1/$1.html
 
 # Never serve Git metadata, server-side source, tools or docs to visitors
 RedirectMatch 404 /\.(git|github)(/|$)

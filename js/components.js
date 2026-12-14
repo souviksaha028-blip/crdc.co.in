@@ -24,9 +24,24 @@ export const safeHTML = (html) => DOMPurify.sanitize(String(html ?? ''), {
   FORBID_TAGS: ['style', 'form', 'input', 'script'],
 }).replace(/<iframe(?![^>]*src="https:\/\/(www\.youtube(-nocookie)?\.com|player\.vimeo\.com)\/)[^>]*><\/iframe>/g, '');
 
-/** Public pages live in pages/; a bare page name such as 'about.html' (menus, saved links) is found there. */
-const PAGE_DIR = 'pages/';
-const inPages = (p) => /^[a-z0-9-]+\.html(?:[?#]|$)/i.test(p) && !/^(index|404)\.html/i.test(p) ? PAGE_DIR + p : p;
+/** Each public page has its own folder: pages/<name>/<name>.html. A bare page name such as 'about.html'
+ *  (menus, saved links, text written in the admin editor) is found there. Keep in step with PUBLIC in tools/build_pages.py. */
+const PUBLIC_PAGES = new Set([
+  'about', 'artwork', 'artwork-details', 'artworks', 'booking', 'cart',
+  'checkout', 'collaborations', 'commissions', 'concept', 'concepts', 'consultancy',
+  'contact', 'education', 'encyclopedia', 'exhibitions', 'faq', 'fellowship',
+  'founder', 'founding-story', 'gallery', 'interviews', 'journal', 'library',
+  'materials', 'payment-process', 'post', 'privacy', 'publications', 'research',
+  'research-project', 'service', 'timeline',
+]);
+const BARE_PAGE = /^([a-z0-9-]+)\.html(?:[?#]|$)/i;
+const isPublicPage = (p) => PUBLIC_PAGES.has(BARE_PAGE.exec(p)?.[1]);
+const inPages = (p) => (isPublicPage(p) ? `pages/${BARE_PAGE.exec(p)[1]}/${p}` : p);
+/** Point bare page links inside rendered content (e.g. rich text from the database) at their real folder. */
+export const fixPageLinks = (el = document) => el.querySelectorAll?.('a[href]').forEach((a) => {
+  const h = a.getAttribute('href');
+  if (isPublicPage(h) && !a.closest('[contenteditable]')) a.setAttribute('href', url(h));
+});
 /** Resolve an asset or page path relative to the site root (pages live in subfolders too). */
 export const url = (p) => (!p ? '' : /^(https?:|data:|blob:|mailto:|tel:|#|\/)/.test(p) ? p : root() + inPages(p));
 /** Smaller variant of a bundled image when one exists (…-sm.jpg). */

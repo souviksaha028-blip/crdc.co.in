@@ -33,7 +33,9 @@ Open <http://localhost:8000>. Without Supabase keys the site runs in **preview m
 ## Project structure
 
 ```
-index.html, pages/about.html, …    Public pages (generated shells, see tools/build_pages.py)
+index.html                         Home page
+pages/<name>/<name>.html           Public pages, each in its own folder, e.g. pages/consultancy/
+                                   (generated shells, see tools/build_pages.py)
 customer/*.html                    Customer account area (login, bookings, orders, requests, invoices…)
 admin/*.html                       Administration (separate login, role-based)
 css/

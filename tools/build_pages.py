@@ -16,6 +16,12 @@ ROOT = Path(__file__).resolve().parent.parent
 # Public address used in sitemap.xml and robots.txt. Change if the domain differs.
 SITE = "https://crdc.co.in"
 
+
+def page_path(file):
+    """Each public page has its own folder: pages/<name>/<name>.html (see url() in js/components.js)."""
+    return f"pages/{file[:-5]}/{file}"
+
+
 # (file, page id, title, description, hero)
 # hero: None -> module renders the whole page; or dict(eyebrow, title, lede, image, crumbs)
 PUBLIC = [
@@ -152,9 +158,9 @@ def write(path, text):
 def main():
     for file, page, title, desc, hero in PUBLIC:
         dark = bool(hero and hero.get("image")) or hero is None
-        hero_block = hero_html(hero, "../") if hero else ""
+        hero_block = hero_html(hero, "../../") if hero else ""
         body = f"""
-<body data-page="{page}" data-root="../"{' data-hero="dark"' if dark else ''}>
+<body data-page="{page}" data-root="../../"{' data-hero="dark"' if dark else ''}>
   <div id="site-header"></div>
   <main id="main">
 {hero_block}    <div data-page-error class="wrap"></div>
@@ -164,12 +170,12 @@ def main():
 </body>
 </html>
 """
-        write(ROOT / "pages" / file, head(title, desc, "../", ("pages.css",)) + body)
+        write(ROOT / page_path(file), head(title, desc, "../../", ("pages.css",)) + body)
 
     # Alias kept for the suggested file name in the brief
-    write(ROOT / "pages" / "artwork-details.html", head("Artwork", "An original artwork from CRDC.", "../") .replace(
-        '<script type="module" src="../js/main.js"></script>',
-        '<script>location.replace("artwork.html" + location.search);</script>') + "\n<body></body>\n</html>\n")
+    write(ROOT / page_path("artwork-details.html"), head("Artwork", "An original artwork from CRDC.", "../../") .replace(
+        '<script type="module" src="../../js/main.js"></script>',
+        '<script>location.replace("../artwork/artwork.html" + location.search);</script>') + "\n<body></body>\n</html>\n")
 
     for file, page, title, desc in CUSTOMER:
         body = f"""
@@ -206,7 +212,7 @@ def main():
       <p class="eyebrow">Error 404</p>
       <h1>This page is not in the archive.</h1>
       <p class="lede">It may have moved, or the address may be mistyped.</p>
-      <p class="flex mt-2"><a class="btn" href="/">Home</a> <a class="btn ghost" href="/pages/research.html">Research</a> <a class="btn ghost" href="/pages/contact.html">Contact</a></p>
+      <p class="flex mt-2"><a class="btn" href="/">Home</a> <a class="btn ghost" href="/pages/research/research.html">Research</a> <a class="btn ghost" href="/pages/contact/contact.html">Contact</a></p>
     </div>
   </header>
     <div data-page-error class="wrap"></div>
@@ -218,10 +224,10 @@ def main():
 
     # Search engines: list public pages, keep account and admin areas out.
     detail = {p[0] for p in PUBLIC if p[4] is None}
-    urls = ["/"] + [f"/pages/{p[0]}" for p in PUBLIC if p[0] not in detail and p[0] not in ("cart.html", "checkout.html", "booking.html")]
+    urls = ["/"] + [f"/{page_path(p[0])}" for p in PUBLIC if p[0] not in detail and p[0] not in ("cart.html", "checkout.html", "booking.html")]
     write(ROOT / "sitemap.xml", '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
           + "".join(f"  <url><loc>{SITE}{u}</loc></url>\n" for u in urls) + "</urlset>\n")
-    write(ROOT / "robots.txt", f"User-agent: *\nDisallow: /admin/\nDisallow: /customer/\nDisallow: /pages/checkout.html\nDisallow: /pages/cart.html\n\nSitemap: {SITE}/sitemap.xml\n")
+    write(ROOT / "robots.txt", f"User-agent: *\nDisallow: /admin/\nDisallow: /customer/\nDisallow: /pages/checkout/\nDisallow: /pages/cart/\n\nSitemap: {SITE}/sitemap.xml\n")
     print("pages written")
 
 
