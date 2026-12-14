@@ -2,7 +2,7 @@
 
 Every file of the website has a **number**. Source files (HTML, CSS, JS…) also carry that number in their **first lines**, e.g. `<!-- FILE #102 · About CRDC · see FILE-MAP.md -->`. On GitHub press `T` (or use search) and type the file name; or search the code for `FILE #102`.
 
-> **Why the numbers are not in the file names:** a website links its pages by file name (`about.html`, `css/style.css`…) and Google already knows these addresses. Renaming to `102-about.html` would break every link, the menu, and the address `crdc.co.in/about.html`. So the number lives in this map and inside the file instead.
+> **Why the numbers are not in the file names:** a website links its pages by file name (`pages/about.html`, `css/style.css`…) and Google already knows these addresses. Renaming to `102-about.html` would break every link, the menu, and the address `crdc.co.in/pages/about.html`. So the number lives in this map and inside the file instead.
 
 **Total: 229 files, 25.8 MB.** Biggest: the video #803 (8.7 MB) and the docs screenshot #946 (5.7 MB, not part of the live site).
 
@@ -47,39 +47,39 @@ What every visitor sees at crdc.co.in. Page body text/pictures come from the Adm
 | # | File | What it is | Edit / notes | Size |
 |---|---|---|---|---|
 | **101** | [`index.html`](index.html) | HOME page (crdc.co.in) | Hand-written. Code: js/pages/home.js (#601), style: css/home.css (#403) | 15.3 KB |
-| **102** | [`about.html`](about.html) | About CRDC | Code: js/pages/institution.js (#602). Hero text: tools/build_pages.py (#932) | 1.7 KB |
-| **103** | [`founding-story.html`](founding-story.html) | The Founding Story | Code: #602. Hero text: tools/build_pages.py (#932) | 1.6 KB |
-| **104** | [`founder.html`](founder.html) | Founder — Souvik Saha | Code: #602. Hero text: tools/build_pages.py (#932) | 1.6 KB |
-| **105** | [`timeline.html`](timeline.html) | Institutional Timeline | Code: #602. Hero text: tools/build_pages.py (#932) | 1.4 KB |
-| **106** | [`exhibitions.html`](exhibitions.html) | Exhibition Archive | Code: #602. Hero text: tools/build_pages.py (#932) | 1.4 KB |
-| **107** | [`publications.html`](publications.html) | Publications | Code: #602. Hero text: tools/build_pages.py (#932) | 1.4 KB |
-| **108** | [`faq.html`](faq.html) | FAQ | Code: #602. Hero text: tools/build_pages.py (#932) | 1.4 KB |
-| **109** | [`privacy.html`](privacy.html) | Privacy & Terms | Code: #602. Hero text: tools/build_pages.py (#932) | 1.4 KB |
-| **110** | [`concepts.html`](concepts.html) | Concepts & Philosophy (list) | Code: js/pages/archive.js (#603). Hero text: tools/build_pages.py (#932) | 1.5 KB |
-| **111** | [`concept.html`](concept.html) | One concept (detail page) | Code: #603. Hero text: tools/build_pages.py (#932) | 1.0 KB |
-| **112** | [`research.html`](research.html) | Research & Material Laboratory (list) | Code: #603. Hero text: tools/build_pages.py (#932) | 1.7 KB |
-| **113** | [`research-project.html`](research-project.html) | One research project (detail page) | Code: #603. Hero text: tools/build_pages.py (#932) | 1.1 KB |
-| **114** | [`journal.html`](journal.html) | Journal (blog list) | Code: #603. Hero text: tools/build_pages.py (#932) | 1.5 KB |
-| **115** | [`post.html`](post.html) | One journal post (detail page) | Code: #603. Hero text: tools/build_pages.py (#932) | 1.0 KB |
-| **116** | [`gallery.html`](gallery.html) | Gallery | Code: #603. Hero text: tools/build_pages.py (#932) | 1.4 KB |
-| **117** | [`encyclopedia.html`](encyclopedia.html) | Material Encyclopedia | Code: #603. Hero text: tools/build_pages.py (#932) | 1.5 KB |
-| **118** | [`library.html`](library.html) | Research Library | Code: #603. Hero text: tools/build_pages.py (#932) | 1.4 KB |
-| **119** | [`interviews.html`](interviews.html) | Artist Interviews | Code: #603. Hero text: tools/build_pages.py (#932) | 1.5 KB |
-| **120** | [`consultancy.html`](consultancy.html) | Consultancy (service categories) | Code: js/pages/consultancy.js (#604). Hero text: tools/build_pages.py (#932) | 1.7 KB |
-| **121** | [`service.html`](service.html) | One consultation service (detail page) | Code: #604. Hero text: tools/build_pages.py (#932) | 1.0 KB |
-| **122** | [`booking.html`](booking.html) | Book a Consultation (booking flow) | Code: js/booking.js (#510). Hero text: tools/build_pages.py (#932) | 1.5 KB |
-| **123** | [`payment-process.html`](payment-process.html) | How booking & payment work (info page) | Static text inside this file. Linked from footer | 5.5 KB |
-| **124** | [`artworks.html`](artworks.html) | Artworks shop (list) | Code: js/pages/shop.js (#605). Hero text: tools/build_pages.py (#932) | 1.5 KB |
-| **125** | [`artwork.html`](artwork.html) | One artwork (detail page) | Code: #605. Hero text: tools/build_pages.py (#932) | 1.0 KB |
-| **126** | [`artwork-details.html`](artwork-details.html) | Old address → redirects to artwork.html | Do not edit | 803 B |
-| **127** | [`cart.html`](cart.html) | Shopping cart | Code: #605. Hero text: tools/build_pages.py (#932) | 1.2 KB |
-| **128** | [`checkout.html`](checkout.html) | Checkout | Code: #605 + js/payment.js (#511). Hero text: tools/build_pages.py (#932) | 1.3 KB |
-| **129** | [`education.html`](education.html) | Education & Workshops | Code: js/pages/education.js (#606). Hero text: tools/build_pages.py (#932) | 1.6 KB |
-| **130** | [`contact.html`](contact.html) | Contact form | Code: js/pages/forms.js (#607). Hero text: tools/build_pages.py (#932) | 1.4 KB |
-| **131** | [`collaborations.html`](collaborations.html) | Collaborations form | Code: #607. Hero text: tools/build_pages.py (#932) | 1.6 KB |
-| **132** | [`fellowship.html`](fellowship.html) | Research Fellowship / Open Submissions form | Code: #607. Hero text: tools/build_pages.py (#932) | 1.5 KB |
-| **133** | [`commissions.html`](commissions.html) | Commissioned Artworks form | Code: #607. Hero text: tools/build_pages.py (#932) | 1.7 KB |
-| **134** | [`materials.html`](materials.html) | Custom Material Development form | Code: #607. Hero text: tools/build_pages.py (#932) | 1.7 KB |
+| **102** | [`pages/about.html`](pages/about.html) | About CRDC | Code: js/pages/institution.js (#602). Hero text: tools/build_pages.py (#932) | 1.7 KB |
+| **103** | [`pages/founding-story.html`](pages/founding-story.html) | The Founding Story | Code: #602. Hero text: tools/build_pages.py (#932) | 1.6 KB |
+| **104** | [`pages/founder.html`](pages/founder.html) | Founder — Souvik Saha | Code: #602. Hero text: tools/build_pages.py (#932) | 1.6 KB |
+| **105** | [`pages/timeline.html`](pages/timeline.html) | Institutional Timeline | Code: #602. Hero text: tools/build_pages.py (#932) | 1.4 KB |
+| **106** | [`pages/exhibitions.html`](pages/exhibitions.html) | Exhibition Archive | Code: #602. Hero text: tools/build_pages.py (#932) | 1.4 KB |
+| **107** | [`pages/publications.html`](pages/publications.html) | Publications | Code: #602. Hero text: tools/build_pages.py (#932) | 1.4 KB |
+| **108** | [`pages/faq.html`](pages/faq.html) | FAQ | Code: #602. Hero text: tools/build_pages.py (#932) | 1.4 KB |
+| **109** | [`pages/privacy.html`](pages/privacy.html) | Privacy & Terms | Code: #602. Hero text: tools/build_pages.py (#932) | 1.4 KB |
+| **110** | [`pages/concepts.html`](pages/concepts.html) | Concepts & Philosophy (list) | Code: js/pages/archive.js (#603). Hero text: tools/build_pages.py (#932) | 1.5 KB |
+| **111** | [`pages/concept.html`](pages/concept.html) | One concept (detail page) | Code: #603. Hero text: tools/build_pages.py (#932) | 1.0 KB |
+| **112** | [`pages/research.html`](pages/research.html) | Research & Material Laboratory (list) | Code: #603. Hero text: tools/build_pages.py (#932) | 1.7 KB |
+| **113** | [`pages/research-project.html`](pages/research-project.html) | One research project (detail page) | Code: #603. Hero text: tools/build_pages.py (#932) | 1.1 KB |
+| **114** | [`pages/journal.html`](pages/journal.html) | Journal (blog list) | Code: #603. Hero text: tools/build_pages.py (#932) | 1.5 KB |
+| **115** | [`pages/post.html`](pages/post.html) | One journal post (detail page) | Code: #603. Hero text: tools/build_pages.py (#932) | 1.0 KB |
+| **116** | [`pages/gallery.html`](pages/gallery.html) | Gallery | Code: #603. Hero text: tools/build_pages.py (#932) | 1.4 KB |
+| **117** | [`pages/encyclopedia.html`](pages/encyclopedia.html) | Material Encyclopedia | Code: #603. Hero text: tools/build_pages.py (#932) | 1.5 KB |
+| **118** | [`pages/library.html`](pages/library.html) | Research Library | Code: #603. Hero text: tools/build_pages.py (#932) | 1.4 KB |
+| **119** | [`pages/interviews.html`](pages/interviews.html) | Artist Interviews | Code: #603. Hero text: tools/build_pages.py (#932) | 1.5 KB |
+| **120** | [`pages/consultancy.html`](pages/consultancy.html) | Consultancy (service categories) | Code: js/pages/consultancy.js (#604). Hero text: tools/build_pages.py (#932) | 1.7 KB |
+| **121** | [`pages/service.html`](pages/service.html) | One consultation service (detail page) | Code: #604. Hero text: tools/build_pages.py (#932) | 1.0 KB |
+| **122** | [`pages/booking.html`](pages/booking.html) | Book a Consultation (booking flow) | Code: js/booking.js (#510). Hero text: tools/build_pages.py (#932) | 1.5 KB |
+| **123** | [`pages/payment-process.html`](pages/payment-process.html) | How booking & payment work (info page) | Static text inside this file. Linked from footer | 5.5 KB |
+| **124** | [`pages/artworks.html`](pages/artworks.html) | Artworks shop (list) | Code: js/pages/shop.js (#605). Hero text: tools/build_pages.py (#932) | 1.5 KB |
+| **125** | [`pages/artwork.html`](pages/artwork.html) | One artwork (detail page) | Code: #605. Hero text: tools/build_pages.py (#932) | 1.0 KB |
+| **126** | [`pages/artwork-details.html`](pages/artwork-details.html) | Old address → redirects to artwork.html | Do not edit | 803 B |
+| **127** | [`pages/cart.html`](pages/cart.html) | Shopping cart | Code: #605. Hero text: tools/build_pages.py (#932) | 1.2 KB |
+| **128** | [`pages/checkout.html`](pages/checkout.html) | Checkout | Code: #605 + js/payment.js (#511). Hero text: tools/build_pages.py (#932) | 1.3 KB |
+| **129** | [`pages/education.html`](pages/education.html) | Education & Workshops | Code: js/pages/education.js (#606). Hero text: tools/build_pages.py (#932) | 1.6 KB |
+| **130** | [`pages/contact.html`](pages/contact.html) | Contact form | Code: js/pages/forms.js (#607). Hero text: tools/build_pages.py (#932) | 1.4 KB |
+| **131** | [`pages/collaborations.html`](pages/collaborations.html) | Collaborations form | Code: #607. Hero text: tools/build_pages.py (#932) | 1.6 KB |
+| **132** | [`pages/fellowship.html`](pages/fellowship.html) | Research Fellowship / Open Submissions form | Code: #607. Hero text: tools/build_pages.py (#932) | 1.5 KB |
+| **133** | [`pages/commissions.html`](pages/commissions.html) | Commissioned Artworks form | Code: #607. Hero text: tools/build_pages.py (#932) | 1.7 KB |
+| **134** | [`pages/materials.html`](pages/materials.html) | Custom Material Development form | Code: #607. Hero text: tools/build_pages.py (#932) | 1.7 KB |
 | **135** | [`404.html`](404.html) | Page not found (error page) | Generated by #932 | 1.4 KB |
 
 ## 2 · CUSTOMER PORTAL (200–299) — folder customer/

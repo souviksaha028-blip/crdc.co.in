@@ -24,8 +24,11 @@ export const safeHTML = (html) => DOMPurify.sanitize(String(html ?? ''), {
   FORBID_TAGS: ['style', 'form', 'input', 'script'],
 }).replace(/<iframe(?![^>]*src="https:\/\/(www\.youtube(-nocookie)?\.com|player\.vimeo\.com)\/)[^>]*><\/iframe>/g, '');
 
+/** Public pages live in pages/; a bare page name such as 'about.html' (menus, saved links) is found there. */
+const PAGE_DIR = 'pages/';
+const inPages = (p) => /^[a-z0-9-]+\.html(?:[?#]|$)/i.test(p) && !/^(index|404)\.html/i.test(p) ? PAGE_DIR + p : p;
 /** Resolve an asset or page path relative to the site root (pages live in subfolders too). */
-export const url = (p) => (!p ? '' : /^(https?:|data:|blob:|mailto:|tel:|#|\/)/.test(p) ? p : root() + p);
+export const url = (p) => (!p ? '' : /^(https?:|data:|blob:|mailto:|tel:|#|\/)/.test(p) ? p : root() + inPages(p));
 /** Smaller variant of a bundled image when one exists (…-sm.jpg). */
 export const thumb = (p) => (p && /^assets\/images\/.+\.jpg$/.test(p) && !p.endsWith('-sm.jpg') ? url(p.replace(/\.jpg$/, '-sm.jpg')) : url(p));
 

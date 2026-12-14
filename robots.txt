@@ -1,7 +1,7 @@
 User-agent: *
 Disallow: /admin/
 Disallow: /customer/
-Disallow: /checkout.html
-Disallow: /cart.html
+Disallow: /pages/checkout.html
+Disallow: /pages/cart.html
 
 Sitemap: https://crdc.co.in/sitemap.xml

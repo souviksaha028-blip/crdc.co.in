@@ -124,8 +124,9 @@ def head(title, desc, root, extra_css=(), robots=None):
 </head>"""
 
 
-def hero_html(h):
+def hero_html(h, root=""):
     img = h.get("image")
+    img = root + img if img else img
     cls = "page-hero has-image" if img else "page-hero"
     media = f'\n    <div class="hero-img"><img src="{img}" alt="" fetchpriority="high"></div>' if img else ""
     lede = f'\n      <p class="lede reveal" style="--d:.1s" data-hero-lede>{escape(h["lede"])}</p>' if h.get("lede") else ""
@@ -151,9 +152,9 @@ def write(path, text):
 def main():
     for file, page, title, desc, hero in PUBLIC:
         dark = bool(hero and hero.get("image")) or hero is None
-        hero_block = hero_html(hero) if hero else ""
+        hero_block = hero_html(hero, "../") if hero else ""
         body = f"""
-<body data-page="{page}"{' data-hero="dark"' if dark else ''}>
+<body data-page="{page}" data-root="../"{' data-hero="dark"' if dark else ''}>
   <div id="site-header"></div>
   <main id="main">
 {hero_block}    <div data-page-error class="wrap"></div>
@@ -163,11 +164,11 @@ def main():
 </body>
 </html>
 """
-        write(ROOT / file, head(title, desc, "", ("pages.css",)) + body)
+        write(ROOT / "pages" / file, head(title, desc, "../", ("pages.css",)) + body)
 
     # Alias kept for the suggested file name in the brief
-    write(ROOT / "artwork-details.html", head("Artwork", "An original artwork from CRDC.", "") .replace(
-        '<script type="module" src="js/main.js"></script>',
+    write(ROOT / "pages" / "artwork-details.html", head("Artwork", "An original artwork from CRDC.", "../") .replace(
+        '<script type="module" src="../js/main.js"></script>',
         '<script>location.replace("artwork.html" + location.search);</script>') + "\n<body></body>\n</html>\n")
 
     for file, page, title, desc in CUSTOMER:
@@ -205,7 +206,7 @@ def main():
       <p class="eyebrow">Error 404</p>
       <h1>This page is not in the archive.</h1>
       <p class="lede">It may have moved, or the address may be mistyped.</p>
-      <p class="flex mt-2"><a class="btn" href="/">Home</a> <a class="btn ghost" href="/research.html">Research</a> <a class="btn ghost" href="/contact.html">Contact</a></p>
+      <p class="flex mt-2"><a class="btn" href="/">Home</a> <a class="btn ghost" href="/pages/research.html">Research</a> <a class="btn ghost" href="/pages/contact.html">Contact</a></p>
     </div>
   </header>
     <div data-page-error class="wrap"></div>
@@ -217,10 +218,10 @@ def main():
 
     # Search engines: list public pages, keep account and admin areas out.
     detail = {p[0] for p in PUBLIC if p[4] is None}
-    urls = ["/"] + [f"/{p[0]}" for p in PUBLIC if p[0] not in detail and p[0] not in ("cart.html", "checkout.html", "booking.html")]
+    urls = ["/"] + [f"/pages/{p[0]}" for p in PUBLIC if p[0] not in detail and p[0] not in ("cart.html", "checkout.html", "booking.html")]
     write(ROOT / "sitemap.xml", '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
           + "".join(f"  <url><loc>{SITE}{u}</loc></url>\n" for u in urls) + "</urlset>\n")
-    write(ROOT / "robots.txt", f"User-agent: *\nDisallow: /admin/\nDisallow: /customer/\nDisallow: /checkout.html\nDisallow: /cart.html\n\nSitemap: {SITE}/sitemap.xml\n")
+    write(ROOT / "robots.txt", f"User-agent: *\nDisallow: /admin/\nDisallow: /customer/\nDisallow: /pages/checkout.html\nDisallow: /pages/cart.html\n\nSitemap: {SITE}/sitemap.xml\n")
     print("pages written")
 
 
