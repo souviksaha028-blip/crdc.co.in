@@ -37,7 +37,7 @@ Every file of the website has a **number**. Source files (HTML, CSS, JS…) also
 | 600–699 | Public page code | `js/pages/` |
 | 700–799 | Admin portal code | `js/admin/` |
 | 800–899 | Pictures, logos, fonts, video | `assets/` |
-| 900–929 | Backend (database, server functions) | `supabase/` |
+| 900–929 | Backend (database, server functions) | `supabase/`, `database/` |
 | 930–999 | Tools, guides, site files | `tools/`, `docs/`, top folder |
 
 ## 1 · PUBLIC WEBSITE PAGES (100–199)
@@ -312,6 +312,11 @@ Runs on Supabase, not on the website host. Change only if you know SQL/Deno.
 | **916** | [`supabase/tests/run.sh`](../supabase/tests/run.sh) | Database test runner |  | 1.2 KB |
 | **917** | [`supabase/tests/00_stub_supabase.sql`](../supabase/tests/00_stub_supabase.sql) | Test setup |  | 1.0 KB |
 | **918** | [`supabase/tests/10_tests.sql`](../supabase/tests/10_tests.sql) | Database tests |  | 32.5 KB |
+| **919** | [`database/mysql/schema.sql`](../database/mysql/schema.sql) | Hostinger database tables (MySQL / MariaDB) |  | 33.8 KB |
+| **920** | [`database/migrate/supabase_to_mysql.py`](../database/migrate/supabase_to_mysql.py) | Copy Supabase data into the Hostinger database |  | 12.4 KB |
+| **921** | [`database/tests/run.sh`](../database/tests/run.sh) | MySQL schema and data-copy test runner |  | 3.2 KB |
+| **922** | [`database/tests/fixtures.sql`](../database/tests/fixtures.sql) | Test data for the MySQL copy test |  | 3.1 KB |
+| **923** | [`database/README.md`](../database/README.md) | Hostinger database guide |  | 2.0 KB |
 
 ## 10 · TOOLS, GUIDES, SITE FILES (930–999)
 

@@ -1,0 +1,4 @@
+# Data exported from Supabase for the Hostinger move: customer data, never commit
+crdc-data*.sql
+database/migrate/*.sql
+storage/
