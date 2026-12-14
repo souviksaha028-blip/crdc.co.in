@@ -219,12 +219,28 @@ async function importer() {
   };
 }
 
+/** Change the signed-in staff member's own password. */
+function myPassword() {
+  $('[data-pane]').innerHTML = `<p class="muted">Set a new password for your own account. You will still be asked for an emailed code when you sign in.</p>
+    <form class="form" style="max-width:26rem" data-mypw novalidate>
+      <div class="field"><label for="np1">New password (at least 10 characters)</label><input id="np1" name="password" type="password" minlength="10" required autocomplete="new-password"></div>
+      <div class="field"><label for="np2">Repeat password</label><input id="np2" name="password2" type="password" minlength="10" required autocomplete="new-password"></div>
+      <button class="btn small" type="submit">Save password</button></form>`;
+  const f = $('[data-mypw]');
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    if (f.password.value.length < 10) return toast('Use at least 10 characters.', 'error');
+    if (f.password.value !== f.password2.value) return toast('The two passwords do not match.', 'error');
+    try { must(await ctx.db.auth.updateUser({ password: f.password.value })); f.reset(); toast('Password changed.', 'success'); } catch (err) { showError(err); }
+  };
+}
+
 export async function render() {
-  const tabs = [...PAGES, ...(ctx.isAdmin() ? [['__roles', 'Roles & permissions'], ['__import', 'Import starter content']] : [])];
+  const tabs = [...PAGES, ...(ctx.isAdmin() ? [['__roles', 'Roles & permissions'], ['__import', 'Import starter content']] : []), ['__password', 'My password']];
   area().innerHTML = `<div class="settings-layout"><nav class="settings-nav">${tabs.map(([k, l], i) => `<button class="${i === 0 ? 'is-active' : ''}" data-set="${esc(k)}">${esc(l)}</button>`).join('')}
     <a class="small mt-1" href="${url('index.html')}" target="_blank">Open website ↗</a></nav><div data-pane></div></div>`;
   wireForm(area());
-  const show = (k) => (k === '__roles' ? roles() : k === '__import' ? importer() : editSetting(k));
+  const show = (k) => (k === '__roles' ? roles() : k === '__import' ? importer() : k === '__password' ? myPassword() : editSetting(k));
   area().addEventListener('click', (e) => { const b = e.target.closest('[data-set]'); if (!b) return; $$('[data-set]').forEach((x) => x.classList.toggle('is-active', x === b)); show(b.dataset.set); });
   show(tabs[0][0]);
 }

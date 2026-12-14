@@ -153,7 +153,13 @@ async function register() {
 
 /* ---------------------------------------------------------------- reset -- */
 async function reset() {
-  const recovery = /type=recovery/.test(location.hash) || /type=recovery/.test(location.search);
+  // The reset link signs the person in and lands here. The database client may already have
+  // read and cleared the address (#...type=recovery), so a signed-in visitor also gets the form.
+  const linkError = /error_code=|error=access_denied/.test(location.hash);
+  let recovery = /type=recovery/.test(location.hash) || /type=recovery/.test(location.search);
+  if (!recovery && isConfigured()) {
+    try { const db = await supabase(); recovery = !!(await db.auth.getSession()).data?.session; } catch { /* stay on the request form */ }
+  }
   view().innerHTML = card(recovery ? 'Choose a new password' : 'Reset your password', recovery ? '' : 'We will email you a secure link to choose a new password.', recovery ? `
     <form class="form" novalidate data-newpw>${pw('password', 'New password (at least 10 characters)', 'new-password')}${pw('password2', 'Repeat password', 'new-password')}
       <div data-status aria-live="polite"></div><button class="btn full-w" type="submit">Save password</button></form>` : `
@@ -162,6 +168,7 @@ async function reset() {
       <div data-status aria-live="polite"></div><button class="btn full-w" type="submit" ${isConfigured() ? '' : 'disabled'}>Send reset link</button>
       <p class="small"><a href="${url('customer/login.html')}">Back to sign in</a></p></form>`);
   wireShow();
+  if (linkError && !recovery) $('[data-request] [data-status]').innerHTML = notice('error', 'That link has expired or was already used. ', 'Ask for a new one below.');
   const req = $('[data-request]');
   req?.addEventListener('submit', async (e) => {
     e.preventDefault(); if (!validate(req)) return;
