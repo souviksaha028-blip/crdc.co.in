@@ -7,7 +7,8 @@
 //    (two folders above api/), where index.php reads it.
 // 2. Creates the upload folder (storage_dir).
 // 3. Creates the database tables from database/mysql/schema.sql if they do not exist yet.
-// 4. Calls the site's own API once to check that it answers.
+// 4. With --seed: loads the starter content (database/mysql/seed.sql) if the site has no services yet.
+// 5. Calls the site's own API once to check that it answers.
 // Safe to run again: it never deletes data.
 declare(strict_types=1);
 
@@ -50,6 +51,16 @@ try {
     } else {
         $pdo->exec((string) file_get_contents(dirname(__DIR__) . '/database/mysql/schema.sql'));
         $say('database tables created');
+    }
+    if (in_array('--seed', $argv ?? [], true)) {
+        $services = (int) $pdo->query('SELECT COUNT(*) FROM services')->fetchColumn();
+        $users = (int) $pdo->query('SELECT COUNT(*) FROM users')->fetchColumn();
+        if ($services === 0 && $users === 0) {
+            $pdo->exec((string) file_get_contents(dirname(__DIR__) . '/database/mysql/seed.sql'));
+            $say('starter content loaded: ' . (int) $pdo->query('SELECT COUNT(*) FROM services')->fetchColumn() . ' services');
+        } else {
+            $say('starter content skipped: the database already has content');
+        }
     }
     $n = (int) $pdo->query('SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE()')->fetchColumn();
     $say("tables: $n; server: " . $pdo->query('SELECT VERSION()')->fetchColumn() . '; php: ' . PHP_VERSION);

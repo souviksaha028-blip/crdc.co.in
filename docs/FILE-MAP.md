@@ -317,6 +317,7 @@ Runs on Supabase, not on the website host. Change only if you know SQL/Deno.
 | **920** | [`database/migrate/supabase_to_mysql.py`](../database/migrate/supabase_to_mysql.py) | Copy Supabase data into the Hostinger database |  | 12.4 KB |
 | **921** | [`database/tests/run.sh`](../database/tests/run.sh) | MySQL schema and data-copy test runner |  | 3.2 KB |
 | **922** | [`database/tests/fixtures.sql`](../database/tests/fixtures.sql) | Test data for the MySQL copy test |  | 3.1 KB |
+| **924** | [`database/mysql/seed.sql`](../database/mysql/seed.sql) | Starter content for a fresh MySQL test database (no customer data) | Made from supabase/seed.sql | 88.7 KB |
 | **923** | [`database/README.md`](../database/README.md) | Hostinger database guide |  | 2.0 KB |
 
 ## 10 · TOOLS, GUIDES, SITE FILES (930–999)
@@ -372,6 +373,7 @@ Runs on Hostinger beside the pages and replaces Supabase. Secrets are never in t
 | **1021** | [`api/tests/e2e.mjs`](../api/tests/e2e.mjs) | API end-to-end test using the site's own Supabase library |  | 14.0 KB |
 | **1022** | [`api/setup.php`](../api/setup.php) | API one-time setup on Hostinger (settings file, tables, self-check) | Command line / cron only | 3.3 KB |
 | **1023** | [`api/private/.htaccess`](../api/private/.htaccess) | Blocks the uploaded settings file until setup moves it |  | 131 B |
+| **1024** | [`api/check.php`](../api/check.php) | API health check on the server (never prints secrets) | Command line / cron only | 2.5 KB |
 
 ## Uploading changes to GitHub
 
