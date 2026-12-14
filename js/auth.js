@@ -12,6 +12,7 @@ import { supabase, must } from './database.js';
 import { isConfigured } from './config.js';
 import { captchaToken } from './captcha.js';
 import { currentProfile, nextUrl } from './session.js';
+import { passkeysAvailable, signInWithPasskey } from './passkey.js';
 
 const view = () => $('[data-view]');
 const card = (title, lede, inner, admin = false) => `
@@ -42,6 +43,7 @@ async function login(admin) {
       ${pw('password', 'Password', 'current-password').replace('minlength="10"', '')}
       <div data-status aria-live="polite"></div>
       <button class="btn ${admin ? 'gold' : ''} full-w" type="submit" ${isConfigured() ? '' : 'disabled'}>Sign in</button>
+      ${passkeysAvailable() ? `<button class="btn ghost full-w mt-1" type="button" data-passkey ${isConfigured() ? '' : 'disabled'}>Sign in with Face ID / fingerprint</button>` : ''}
       <div class="field" data-mfa-field hidden><label for="mfa_code">6-digit code from the email</label><input id="mfa_code" name="mfa_code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6"></div>
       <p class="small"><a href="${url('customer/reset.html')}">Forgotten your password?</a>${admin ? '' : ' · <a href="#" data-use-code>Email me a sign-in code instead</a>'}</p>
       ${admin ? '<p class="small muted">Staff sign in with their password and a code we email to them.</p>' : ''}
@@ -74,6 +76,15 @@ async function login(admin) {
       location.replace(nextUrl(url('customer/dashboard.html')));
     }
   };
+  $('[data-passkey]', form)?.addEventListener('click', async (e) => {
+    const btn = e.currentTarget; const status = $('[data-status]', form);
+    setBusy(btn, true, 'Waiting for Face ID / fingerprint…');
+    try {
+      const db = await supabase();
+      await signInWithPasskey(db);
+      await afterSignIn(db);
+    } catch (err) { showError(err, status); setBusy(btn, false); }
+  });
   otp.addEventListener('submit', async (e) => {
     e.preventDefault();
     const codeField = $('[data-code-field]', otp);

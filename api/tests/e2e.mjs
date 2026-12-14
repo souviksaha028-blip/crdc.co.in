@@ -257,4 +257,73 @@ await step('staff cannot sign in with a code alone', async () => {
   assert.equal(wrongPw.error?.code, 'invalid_credentials', 'a wrong password sends no code');
 });
 
+await step('Face ID / fingerprint: add a passkey, sign in with it, replays and other sites refused', async () => {
+  const ORIGIN = new URL(BASE).origin, RP = new URL(BASE).hostname;
+  const sha = (b) => crypto.createHash('sha256').update(b).digest();
+  const b64u = (b) => Buffer.from(b).toString('base64url');
+  // Tiny CBOR encoder: enough for a "none" attestation and a COSE key
+  const head = (mt, n) => n < 24 ? Buffer.from([mt << 5 | n]) : n < 256 ? Buffer.from([mt << 5 | 24, n]) : Buffer.from([mt << 5 | 25, n >> 8, n & 255]);
+  const cbor = (v) => {
+    if (Buffer.isBuffer(v)) return Buffer.concat([head(2, v.length), v]);
+    if (typeof v === 'string') { const b = Buffer.from(v); return Buffer.concat([head(3, b.length), b]); }
+    if (typeof v === 'number') return v >= 0 ? head(0, v) : head(1, -1 - v);
+    if (v instanceof Map) return Buffer.concat([head(5, v.size), ...[...v].flatMap(([k, x]) => [cbor(k), cbor(x)])]);
+    throw new Error('cbor');
+  };
+  const { privateKey, publicKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  const jwk = publicKey.export({ format: 'jwk' });
+  const credId = crypto.randomBytes(16);
+  const api = async (path, body, token, origin = ORIGIN) => {
+    const r = await fetch(`${BASE}/auth/v1/passkey/${path}`, { method: body === undefined ? 'GET' : 'POST',
+      headers: { 'Content-Type': 'application/json', apikey: 'x', Origin: origin, ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      body: body === undefined ? undefined : JSON.stringify(body) });
+    return { status: r.status, data: await r.json() };
+  };
+  const dave = client();
+  const s = ok(await dave.auth.signUp({ email: 'dave@example.com', password: pw }));
+  const token = s.session.access_token;
+
+  assert.equal((await api('register/options', {})).status, 401, 'adding a passkey needs a signed-in account');
+  const o = (await api('register/options', {}, token)).data;
+  assert.equal(o.rp.id, RP);
+  const cose = new Map([[1, 2], [3, -7], [-1, 1], [-2, Buffer.from(jwk.x, 'base64url')], [-3, Buffer.from(jwk.y, 'base64url')]]);
+  const regAuth = Buffer.concat([sha(RP), Buffer.from([0x45, 0, 0, 0, 0]), Buffer.alloc(16), Buffer.from([0, credId.length]), credId, cbor(cose)]);
+  const regClient = Buffer.from(JSON.stringify({ type: 'webauthn.create', challenge: o.challenge, origin: ORIGIN }));
+  const added = await api('register/verify', { id: b64u(credId), name: 'Test phone', clientDataJSON: b64u(regClient),
+    attestationObject: b64u(cbor(new Map([['fmt', 'none'], ['attStmt', new Map()], ['authData', regAuth]]))) }, token);
+  assert.equal(added.status, 200, JSON.stringify(added.data));
+  assert.equal((await api('list', undefined, token)).data.length, 1);
+  assert.equal((await alice.from('passkeys').select('*')).error != null || (await alice.from('passkeys').select('*')).data.length === 0, true, 'passkeys are not readable through the REST API');
+
+  // Dave becomes staff: a passkey sign-in needs no emailed code (the device checked face/finger)
+  await mysql("UPDATE profiles SET role = 'admin' WHERE email = 'dave@example.com'");
+  let count = 0;
+  const assertion = async (origin = ORIGIN, flags = 0x05) => {
+    const lo = (await api('login/options', {}, null, origin)).data;
+    const cd = Buffer.from(JSON.stringify({ type: 'webauthn.get', challenge: lo.challenge, origin }));
+    const ad = Buffer.concat([sha(RP), Buffer.from([flags]), Buffer.from([0, 0, 0, ++count])]);
+    const sig = crypto.sign('sha256', Buffer.concat([ad, sha(cd)]), privateKey);
+    return { id: b64u(credId), clientDataJSON: b64u(cd), authenticatorData: b64u(ad), signature: b64u(sig) };
+  };
+  const a1 = await assertion();
+  const r1 = await api('login/verify', a1);
+  assert.equal(r1.status, 200, JSON.stringify(r1.data));
+  const viaKey = client();
+  ok(await viaKey.auth.setSession({ access_token: r1.data.access_token, refresh_token: r1.data.refresh_token }));
+  assert.equal(ok(await viaKey.auth.getUser()).user.email, 'dave@example.com');
+  assert.equal(ok(await viaKey.rpc('is_admin')), true);
+
+  assert.notEqual((await api('login/verify', a1)).status, 200, 'the same signed answer cannot be used twice');
+  assert.equal((await api('login/options', {}, null, 'https://evil.example')).status, 400, 'other websites are refused');
+  assert.notEqual((await api('login/verify', await assertion(ORIGIN, 0x01))).status, 200, 'no face/finger/PIN check = refused');
+  const forged = await assertion(); forged.signature = b64u(crypto.sign('sha256', Buffer.from('x'), crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey));
+  assert.notEqual((await api('login/verify', forged)).status, 200, 'a signature from another key is refused');
+
+  const bobKeys = (await api('list', undefined, (await bob.auth.getSession()).data.session?.access_token)).data;
+  assert.ok(!Array.isArray(bobKeys) || bobKeys.length === 0, 'others cannot see the passkey');
+  const id = (await api('list', undefined, r1.data.access_token)).data[0].id;
+  await api('delete', { id }, r1.data.access_token);
+  assert.equal((await api('list', undefined, r1.data.access_token)).data.length, 0);
+});
+
 console.log(`${passed} checks passed`);

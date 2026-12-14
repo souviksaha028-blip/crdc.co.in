@@ -75,6 +75,9 @@ try {
         $pdo->exec("ALTER TABLE auth_tokens ADD CONSTRAINT auth_tokens_purpose_chk CHECK (purpose IN ('confirm_email', 'reset_password', 'login_otp'))");
         $say('database upgraded: sign-in codes allowed');
     }
+    $hadPasskeys = (int) $pdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'passkeys'")->fetchColumn();
+    $pdo->exec((string) file_get_contents(dirname(__DIR__) . '/database/mysql/passkeys.sql'));
+    if (!$hadPasskeys) $say('database upgraded: passkey (Face ID) tables added');
     if (in_array('--seed', $argv ?? [], true)) {
         $services = (int) $pdo->query('SELECT COUNT(*) FROM services')->fetchColumn();
         $users = (int) $pdo->query('SELECT COUNT(*) FROM users')->fetchColumn();

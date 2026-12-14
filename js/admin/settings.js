@@ -10,6 +10,7 @@
 import { $, $$, esc, url, toast, showError, confirmDialog } from '../components.js';
 import { must, saveSetting, getSetting, SEED } from '../database.js';
 import { ctx, area } from './shell.js';
+import { passkeysAvailable, addPasskey, listPasskeys, removePasskey } from '../passkey.js';
 import { formHTML, readForm, wireForm } from './ui.js';
 import { STATES, GSTIN_RE, PAN_RE, UPI_RE, stateCode } from '../hsn.js';
 
@@ -233,10 +234,32 @@ function myPassword() {
     if (f.password.value !== f.password2.value) return toast('The two passwords do not match.', 'error');
     try { must(await ctx.db.auth.updateUser({ password: f.password.value })); f.reset(); toast('Password changed.', 'success'); } catch (err) { showError(err); }
   };
+  if (!passkeysAvailable()) return;
+  $('[data-pane]').insertAdjacentHTML('beforeend', `<h3 class="mt-2">Face ID / fingerprint</h3>
+    <p class="muted">Save a passkey on this phone or computer, then sign in with your face, fingerprint or device PIN instead of a password and emailed code. Your face or fingerprint never leaves the device.</p>
+    <ul class="file-list" data-pk-list></ul>
+    <p class="mt-1"><button class="btn small" data-pk-add>Add Face ID / fingerprint on this device</button></p>`);
+  const fmt = (d) => (d ? new Date(d.replace(' ', 'T') + 'Z').toLocaleString() : 'never');
+  const refresh = async () => {
+    const keys = await listPasskeys(ctx.db);
+    $('[data-pk-list]').innerHTML = keys.map((k) => `<li><span>${esc(k.name)} · added ${esc(fmt(k.created_at))} · last used ${esc(fmt(k.last_used_at))}</span> <button class="chip" data-pk-del="${esc(k.id)}">Remove</button></li>`).join('') || '<li class="muted small">No passkeys yet.</li>';
+  };
+  $('[data-pk-add]').onclick = async (e) => {
+    const guess = /iPhone|iPad/.test(navigator.userAgent) ? 'iPhone / iPad' : /Mac/.test(navigator.userAgent) ? 'Mac' : /Android/.test(navigator.userAgent) ? 'Android phone' : /Windows/.test(navigator.userAgent) ? 'Windows PC' : 'This device';
+    e.currentTarget.disabled = true;
+    try { await addPasskey(ctx.db, guess); toast('Face ID / fingerprint added. Use it next time you sign in.', 'success'); await refresh(); } catch (err) { showError(err); }
+    e.currentTarget.disabled = false;
+  };
+  $('[data-pk-list]').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-pk-del]'); if (!b) return;
+    if (!(await confirmDialog('Remove this passkey?', 'That device will no longer sign in with Face ID / fingerprint.', 'Remove'))) return;
+    try { await removePasskey(ctx.db, b.dataset.pkDel); await refresh(); } catch (err) { showError(err); }
+  });
+  refresh().catch(showError);
 }
 
 export async function render() {
-  const tabs = [...PAGES, ...(ctx.isAdmin() ? [['__roles', 'Roles & permissions'], ['__import', 'Import starter content']] : []), ['__password', 'My password']];
+  const tabs = [...PAGES, ...(ctx.isAdmin() ? [['__roles', 'Roles & permissions'], ['__import', 'Import starter content']] : []), ['__password', 'My password & Face ID']];
   area().innerHTML = `<div class="settings-layout"><nav class="settings-nav">${tabs.map(([k, l], i) => `<button class="${i === 0 ? 'is-active' : ''}" data-set="${esc(k)}">${esc(l)}</button>`).join('')}
     <a class="small mt-1" href="${url('index.html')}" target="_blank">Open website ↗</a></nav><div data-pane></div></div>`;
   wireForm(area());

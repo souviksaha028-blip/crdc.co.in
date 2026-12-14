@@ -115,6 +115,7 @@ final class Auth
             $path === 'user' && $m === 'GET' => Http::send(self::userJson(Ctx::requireUser())),
             $path === 'user' && $m === 'PUT' => self::updateUser($cfg),
             $path === 'logout' && $m === 'POST' => self::logout(),
+            str_starts_with($path, 'passkey/') || $path === 'passkey' => Passkey::route(substr($path, 8), $cfg),
             $path === 'settings' && $m === 'GET' => Http::send(['external' => ['email' => true], 'disable_signup' => false, 'mailer_autoconfirm' => !empty($cfg['auth']['autoconfirm'])]),
             default => throw new HttpError(404, 'Not found', 'not_found'),
         };
@@ -468,6 +469,9 @@ final class Auth
         $n = (int) Db::value('SELECT COUNT(*) FROM login_attempts WHERE bucket = ? AND succeeded = 0 AND created_at > UTC_TIMESTAMP(6) - INTERVAL ? SECOND', [$bucket, $seconds]);
         if ($n >= $max) self::fail(429, 'over_request_rate_limit', 'Too many attempts. Please wait a few minutes and try again.');
     }
+
+    public static function throttlePublic(string $bucket, int $max, int $seconds): void { self::throttle($bucket, $max, $seconds); }
+    public static function attemptPublic(string $bucket, bool $ok): void { self::attempt($bucket, $ok); }
 
     private static function attempt(string $bucket, bool $ok): void
     {
