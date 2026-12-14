@@ -326,4 +326,55 @@ await step('Face ID / fingerprint: add a passkey, sign in with it, replays and o
   assert.equal((await api('list', undefined, r1.data.access_token)).data.length, 0);
 });
 
+await step('admin adds staff by email and picks their sections; staff can do only those', async () => {
+  const boss = client();
+  ok(await boss.auth.signUp({ email: 'erin@example.com', password: pw }));
+  await mysql("UPDATE profiles SET role = 'admin' WHERE email = 'erin@example.com'");
+  const t0 = Date.now() - 2000;
+  assert.equal((await boss.auth.signInWithPassword({ email: 'erin@example.com', password: pw })).error?.code, 'mfa_required');
+  ok(await boss.auth.verifyOtp({ email: 'erin@example.com', token: await codeFor('erin@example.com', t0), type: 'email' }));
+
+  const notAdmin = await alice.functions.invoke('staff-invite', { body: { email: 'x@example.com', permissions: [] } });
+  assert.ok(notAdmin.error, 'only an admin can add staff');
+  const t1 = Date.now() - 1000;
+  const r = ok(await boss.functions.invoke('staff-invite', { body: { email: 'Frank@Example.com', full_name: 'Frank', permissions: ['bookings', 'nonsense'] } }));
+  assert.equal(r.created, true);
+  assert.deepEqual(r.permissions, ['bookings']);
+
+  // Frank opens the emailed link, which signs him in, and chooses a password
+  let html = '';
+  for (let i = 0; i < 20 && !html; i++) {
+    const list = await (await fetch(`${MAIL}/api/v1/search?query=${encodeURIComponent('to:frank@example.com')}`)).json();
+    const m = (list.messages || []).find((x) => Date.parse(x.Created) >= t1 && /staff account/.test(x.Subject));
+    if (m) html = (await (await fetch(`${MAIL}/api/v1/message/${m.ID}`)).json()).HTML; else await new Promise((res) => setTimeout(res, 250));
+  }
+  const link = html.match(/href="([^"]*\/api\/auth\/v1\/verify[^"]*)"/)[1].replace(/&amp;/g, '&');
+  const loc = (await fetch(link, { redirect: 'manual' })).headers.get('location');
+  const h = new URLSearchParams(loc.split('#')[1]);
+  assert.equal(h.get('type'), 'recovery');
+  const frank = client();
+  ok(await frank.auth.setSession({ access_token: h.get('access_token'), refresh_token: h.get('refresh_token') }));
+  ok(await frank.auth.updateUser({ password: 'frank password 1' }));
+  const me = ok(await frank.from('profiles').select('role, permissions').eq('email', 'frank@example.com').single());
+  assert.deepEqual(me, { role: 'staff', permissions: 'bookings' });
+
+  // Bookings: yes. Prices: no, until the admin ticks it.
+  ok(await frank.from('availability_rules').select('id'));
+  const before = ok(await frank.from('services').update({ title: 'Changed by Frank' }).eq('id', serviceId).select());
+  assert.equal(before.length, 0, 'no pricing access yet');
+  const self = await frank.from('profiles').update({ permissions: 'bookings,pricing,settings' }).eq('email', 'frank@example.com');
+  assert.ok(self.error, 'staff cannot give themselves more access');
+  ok(await boss.from('profiles').update({ permissions: 'bookings,pricing' }).eq('email', 'frank@example.com'));
+  const after = ok(await frank.from('services').update({ title: 'Consultation' }).eq('id', serviceId).select());
+  assert.equal(after.length, 1, 'pricing access works once given');
+
+  // Remove access: back to a customer
+  ok(await boss.from('profiles').update({ role: 'customer', permissions: null }).eq('email', 'frank@example.com'));
+  assert.equal(ok(await frank.from('services').update({ title: 'x' }).eq('id', serviceId).select()).length, 0);
+  // Inviting someone who already has an account keeps their password
+  const again = ok(await boss.functions.invoke('staff-invite', { body: { email: 'frank@example.com', permissions: ['content'] } }));
+  assert.equal(again.created, false);
+  assert.equal(await mysql("SELECT CONCAT(role, ':', permissions) FROM profiles WHERE email = 'frank@example.com'"), 'staff:content');
+});
+
 console.log(`${passed} checks passed`);

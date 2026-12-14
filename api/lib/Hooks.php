@@ -112,6 +112,9 @@ final class Hooks
                 if (($new['role'] ?? null) !== ($old['role'] ?? null) && !Ctx::$service && !Ctx::isAdmin()) {
                     self::raise('Only an administrator can change roles');
                 }
+                if (($new['permissions'] ?? null) !== ($old['permissions'] ?? null) && !Ctx::$service && !Ctx::isAdmin()) {
+                    self::raise('Only an administrator can change staff access');
+                }
                 break;
             case 'requests':        // requests_stage_notify
                 if (($new['stage'] ?? null) !== ($old['stage'] ?? null)) {

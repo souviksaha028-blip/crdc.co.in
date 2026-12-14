@@ -75,6 +75,11 @@ try {
         $pdo->exec("ALTER TABLE auth_tokens ADD CONSTRAINT auth_tokens_purpose_chk CHECK (purpose IN ('confirm_email', 'reset_password', 'login_otp'))");
         $say('database upgraded: sign-in codes allowed');
     }
+    $hasPermCol = (int) $pdo->query("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'profiles' AND column_name = 'permissions'")->fetchColumn();
+    if (!$hasPermCol) {
+        $pdo->exec('ALTER TABLE profiles ADD COLUMN permissions VARCHAR(255) NULL AFTER role');
+        $say('database upgraded: per-person staff access added');
+    }
     $hadPasskeys = (int) $pdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'passkeys'")->fetchColumn();
     $pdo->exec((string) file_get_contents(dirname(__DIR__) . '/database/mysql/passkeys.sql'));
     if (!$hadPasskeys) $say('database upgraded: passkey (Face ID) tables added');

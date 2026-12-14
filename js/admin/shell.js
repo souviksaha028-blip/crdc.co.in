@@ -71,11 +71,16 @@ export async function boot(page) {
     ctx.db = await supabase();
     ctx.profile = await currentProfile();
     if (!ctx.profile || ctx.profile.role === 'customer') { location.replace(loginUrl('admin')); return; }
-    const { data } = await ctx.db.from('role_permissions').select('perm').eq('role', ctx.profile.role);
-    ctx.perms = new Set((data || []).map((r) => r.perm));
+    // Admins: everything. Other staff: the sections an admin picked for them, else their role's defaults.
+    if (ctx.profile.role !== 'admin' && ctx.profile.permissions != null) {
+      ctx.perms = new Set(String(ctx.profile.permissions).split(',').filter(Boolean));
+    } else {
+      const { data } = await ctx.db.from('role_permissions').select('perm').eq('role', ctx.profile.role);
+      ctx.perms = new Set((data || []).map((r) => r.perm));
+    }
     const need = NAV.find(([p]) => p === page)?.[3];
     frame(page, title, '<p class="muted">Loading…</p>');
-    if (need && !ctx.can(need)) { area().innerHTML = `<p class="notice error">Your role (${esc(ctx.profile.role)}) does not have access to ${esc(title)}.</p>`; return; }
+    if (need && !ctx.can(need)) { area().innerHTML = `<p class="notice error">You do not have access to ${esc(title)}. Ask an administrator to give you access in Settings → Staff & access.</p>`; return; }
     const mod = await import(MODULE[page]);
     await mod.render(page);
   } catch (err) { showError(err, $('[data-admin-error]') || document.querySelector('[data-page-error]')); }

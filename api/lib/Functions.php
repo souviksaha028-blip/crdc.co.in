@@ -25,6 +25,7 @@ final class Functions
             'booking-cancel' => self::bookingCancel(),
             'notify' => self::notify(),
             'submit-form' => self::submitForm($cfg),
+            'staff-invite' => self::staffInvite($cfg),
             default => throw new HttpError(404, 'Function not found'),
         };
     }
@@ -192,6 +193,38 @@ final class Functions
     }
 
     // -------------------------------------------------------- admin-refund --
+    /** Admin adds a staff member by email and picks the sections they may manage. */
+    public const STAFF_SECTIONS = ['content', 'bookings', 'requests', 'shop', 'pricing', 'education', 'customers', 'analytics', 'settings'];
+
+    private static function staffInvite(array $cfg): never
+    {
+        Ctx::requireUser();
+        if (!Ctx::isAdmin()) throw new HttpError(403, 'Only an administrator can add staff');
+        $b = Http::json();
+        $email = strtolower(trim((string) ($b['email'] ?? '')));
+        if (!filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($email) > 255) throw new HttpError(400, 'Please enter a valid email address');
+        $perms = array_values(array_intersect(self::STAFF_SECTIONS, is_array($b['permissions'] ?? null) ? $b['permissions'] : []));
+        $name = self::text($b['full_name'] ?? null, 200);
+        $u = Db::one('SELECT * FROM users WHERE email = ?', [$email]);
+        $created = false;
+        if (!$u) {
+            $id = Db::uuid();
+            Db::tx(function () use ($id, $email, $name) {
+                Db::run('INSERT INTO users (id, email, password_hash, user_metadata, email_confirmed_at) VALUES (?, ?, NULL, ?, UTC_TIMESTAMP(6))',
+                    [$id, $email, json_encode((object) ($name ? ['full_name' => $name] : []), JSON_UNESCAPED_UNICODE)]);
+                Db::run('INSERT INTO profiles (id, email, full_name, address) VALUES (?, ?, ?, ?)', [$id, $email, $name, '{}']);
+            });
+            $u = Db::find('users', 'id', $id);
+            $created = true;
+        }
+        $p = Db::find('profiles', 'id', $u['id']);
+        if ($p && $p['role'] === 'admin') throw new HttpError(400, 'This person is already an administrator and has full access');
+        Ctx::asService(fn () => Db::run('UPDATE profiles SET role = ?, permissions = ?, full_name = COALESCE(full_name, ?) WHERE id = ?',
+            [$p && $p['role'] !== 'customer' ? $p['role'] : 'staff', implode(',', $perms), $name, $u['id']]));
+        Auth::sendStaffInvite($cfg, $u['id'], $email, empty($u['password_hash']));
+        Http::send(['user_id' => $u['id'], 'created' => $created, 'permissions' => $perms]);
+    }
+
     private static function adminRefund(): never
     {
         $user = Ctx::requireUser();

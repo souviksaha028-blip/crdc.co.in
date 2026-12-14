@@ -108,6 +108,7 @@ CREATE TABLE IF NOT EXISTS profiles (
   timezone         VARCHAR(64)  NULL DEFAULT 'Asia/Kolkata',
   address          JSON         NOT NULL,
   role             VARCHAR(20)  NOT NULL DEFAULT 'customer',
+  permissions      VARCHAR(255) NULL,           -- staff only: sections this person may manage (comma list); NULL = their role's defaults
   marketing_opt_in TINYINT(1)   NOT NULL DEFAULT 0,
   created_at       DATETIME(6)  NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
   updated_at       DATETIME(6)  NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),

@@ -57,7 +57,13 @@ final class Ctx
     {
         if (!self::$user) return false;
         if (self::$perms === null) {
-            self::$perms = array_column(Db::all('SELECT perm FROM role_permissions WHERE role = ?', [self::role()]), 'perm');
+            // Admins have everything their role allows. Other staff: the sections an admin picked
+            // for this person (profiles.permissions), or their role's defaults when none were picked.
+            $own = self::role() === 'admin' ? null : Db::value('SELECT permissions FROM profiles WHERE id = ?', [self::uid()]);
+            self::$perms = $own !== null
+                ? array_values(array_filter(explode(',', (string) $own)))
+                : array_column(Db::all('SELECT perm FROM role_permissions WHERE role = ?', [self::role()]), 'perm');
+            if (!self::isStaff()) self::$perms = [];
         }
         return in_array($p, self::$perms, true);
     }
@@ -260,6 +266,24 @@ final class Auth
             'confirmation_sent_at' => $now, 'app_metadata' => ['provider' => 'email', 'providers' => ['email']],
             'user_metadata' => $meta ?: new \stdClass(), 'identities' => [], 'created_at' => $now, 'updated_at' => $now, 'is_anonymous' => false,
         ];
+    }
+
+    /** Email a new staff member: a link to set their password (or a note if they already have one). */
+    public static function sendStaffInvite(array $cfg, string $userId, string $email, bool $needsPassword): void
+    {
+        $site = rtrim($cfg['site_url'], '/');
+        if (!$needsPassword) {
+            Mail::send($email, 'You now have CRDC staff access', '<p>An administrator has given you access to the CRDC administration area.</p>'
+                . Mail::button($site . '/admin/login.html', 'Open staff sign in') . '<p>Sign in with your usual password and the code we email you.</p>');
+            return;
+        }
+        $token = self::randomToken();
+        Db::run('INSERT INTO auth_tokens (id, user_id, purpose, token_hash, expires_at) VALUES (?, ?, ?, ?, ?)', [
+            Db::uuid(), $userId, 'reset_password', hash('sha256', $token), Db::utc(new \DateTimeImmutable('+72 hours')),
+        ]);
+        $link = $site . '/api/auth/v1/verify?' . http_build_query(['token' => $token, 'type' => 'recovery', 'redirect_to' => $site . '/customer/reset.html']);
+        Mail::send($email, 'Set up your CRDC staff account', '<p>An administrator has added you as CRDC staff. Choose a password to finish setting up your account. The link works for 3 days.</p>'
+            . Mail::button($link, 'Choose my password') . '<p>Afterwards, sign in at ' . htmlspecialchars($site) . '/admin/login.html with your password and the code we email you.</p>');
     }
 
     // ------------------------------------------------- links in emails --

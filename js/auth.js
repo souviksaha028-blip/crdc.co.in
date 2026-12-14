@@ -218,7 +218,9 @@ async function reset() {
     try {
       const db = await supabase();
       must(await db.auth.updateUser({ password: np.password.value }));
-      np.innerHTML = notice('success', 'Password updated. ', 'You are signed in.') + `<p class="mt-1"><a class="btn" href="${url('customer/dashboard.html')}">Go to my account</a></p>`;
+      const me = await currentProfile();
+      const staff = me && me.role !== 'customer';
+      np.innerHTML = notice('success', 'Password updated. ', 'You are signed in.') + `<p class="mt-1"><a class="btn" href="${url(staff ? 'admin/dashboard.html' : 'customer/dashboard.html')}">${staff ? 'Open the administration area' : 'Go to my account'}</a></p>`;
     } catch (err) { showError(err, $('[data-status]', np)); setBusy(btn, false); }
   });
 }
