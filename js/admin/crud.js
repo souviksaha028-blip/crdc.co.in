@@ -1,4 +1,4 @@
-// FILE #714 · Generic list + edit panel (helper) · see FILE-MAP.md
+// FILE #714 · Generic list + edit panel (helper) · see docs/FILE-MAP.md
 /* CRDC Admin — generic list + edit panel for simple tables */
 import { $, esc, toast, showError, confirmDialog } from '../components.js';
 import { must } from '../database.js';

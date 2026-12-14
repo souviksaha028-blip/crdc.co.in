@@ -1,4 +1,4 @@
-// FILE #914 · Server helper: confirmation emails · see FILE-MAP.md
+// FILE #914 · Server helper: confirmation emails · see docs/FILE-MAP.md
 // Sends the confirmation email for a paid payment exactly once, and performs an
 // automatic refund when a late payment could not be honoured.
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2.120.0';

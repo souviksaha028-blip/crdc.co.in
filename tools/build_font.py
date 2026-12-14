@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# FILE #931 · Builds the CRDC Matra font · see FILE-MAP.md
+# FILE #931 · Builds the CRDC Matra font · see docs/FILE-MAP.md
 """
 CRDC Matra — original display typeface for CRDC.
 

@@ -1,4 +1,4 @@
-// FILE #913 · Server helper: email (Resend) — email wording · see FILE-MAP.md
+// FILE #913 · Server helper: email (Resend) — email wording · see docs/FILE-MAP.md
 // Transactional email through Resend (https://resend.com). If RESEND_API_KEY is
 // not set, emails are skipped and logged — bookings and payments still work.
 import { esc } from './util.ts';

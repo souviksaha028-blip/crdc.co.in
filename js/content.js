@@ -1,4 +1,4 @@
-// FILE #507 · STARTER CONTENT: texts of services, artworks, research, journal… · see FILE-MAP.md
+// FILE #507 · STARTER CONTENT: texts of services, artworks, research, journal… · see docs/FILE-MAP.md
 /* ==========================================================================
    CRDC — Starter content
    --------------------------------------------------------------------------

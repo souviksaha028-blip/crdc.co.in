@@ -1,4 +1,4 @@
-// FILE #509 · Bot protection on forms (Cloudflare Turnstile) · see FILE-MAP.md
+// FILE #509 · Bot protection on forms (Cloudflare Turnstile) · see docs/FILE-MAP.md
 /* ==========================================================================
    CRDC — Bot protection (Cloudflare Turnstile)
    --------------------------------------------------------------------------

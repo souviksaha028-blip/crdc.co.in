@@ -1,4 +1,4 @@
-// FILE #712 · Customers & staff · see FILE-MAP.md
+// FILE #712 · Customers & staff · see docs/FILE-MAP.md
 /* CRDC Admin — Customers & staff
    Profiles, their bookings / orders / requests, newsletter subscribers and,
    for administrators, staff roles. */

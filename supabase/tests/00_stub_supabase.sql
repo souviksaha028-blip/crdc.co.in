@@ -1,4 +1,4 @@
--- FILE #917 · Test setup · see FILE-MAP.md
+-- FILE #917 · Test setup · see docs/FILE-MAP.md
 -- Minimal stand-in for Supabase's auth schema and roles, so schema.sql and its
 -- RLS policies can be tested on plain PostgreSQL (see supabase/tests/run.sh).
 do $$ begin

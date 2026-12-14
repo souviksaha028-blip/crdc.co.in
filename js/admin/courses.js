@@ -1,4 +1,4 @@
-// FILE #711 · Courses · see FILE-MAP.md
+// FILE #711 · Courses · see docs/FILE-MAP.md
 /* CRDC Admin — Courses, workshops and registrations */
 import { esc, money, fmtDate, statusBadge, statusLabel, toast, showError } from '../components.js';
 import { must } from '../database.js';

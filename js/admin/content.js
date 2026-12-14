@@ -1,4 +1,4 @@
-// FILE #704 · Content + Research editor · see FILE-MAP.md
+// FILE #704 · Content + Research editor · see docs/FILE-MAP.md
 /* ==========================================================================
    CRDC Admin — Content (journal, research, concepts, gallery, publications,
    exhibitions, timeline, encyclopedia, library, FAQs, interviews)

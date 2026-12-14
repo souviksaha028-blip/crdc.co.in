@@ -1,4 +1,4 @@
-// FILE #501 · SETTINGS: Supabase URL & key, Razorpay key, currency, time zone · see FILE-MAP.md
+// FILE #501 · SETTINGS: Supabase URL & key, Razorpay key, currency, time zone · see docs/FILE-MAP.md
 /* ==========================================================================
    CRDC — Public configuration
    --------------------------------------------------------------------------

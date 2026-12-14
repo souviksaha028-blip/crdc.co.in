@@ -1,4 +1,4 @@
-// FILE #710 · Services & pricing · see FILE-MAP.md
+// FILE #710 · Services & pricing · see docs/FILE-MAP.md
 /* CRDC Admin — Consultancy categories, services and pricing
    Fixed price, hourly rate, or quotation; special price, percentage discount
    and deposit; per-service duration, buffer, daily limit and approval. */

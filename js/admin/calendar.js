@@ -1,4 +1,4 @@
-// FILE #706 · Calendar & availability · see FILE-MAP.md
+// FILE #706 · Calendar & availability · see docs/FILE-MAP.md
 /* CRDC Admin — Calendar & availability
    Booking settings (time zone, slot interval, buffer, session limits, notice,
    holds, cancellation windows, daily breaks), weekly working hours, blocked

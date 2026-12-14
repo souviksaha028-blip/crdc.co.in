@@ -1,4 +1,4 @@
-// FILE #702 · Admin form/editor toolkit · see FILE-MAP.md
+// FILE #702 · Admin form/editor toolkit · see docs/FILE-MAP.md
 /* ==========================================================================
    CRDC Admin — UI toolkit
    Schema-driven record forms (with nested repeaters), a rich-text editor,

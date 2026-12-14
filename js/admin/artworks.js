@@ -1,4 +1,4 @@
-// FILE #708 · Artworks · see FILE-MAP.md
+// FILE #708 · Artworks · see docs/FILE-MAP.md
 /* CRDC Admin — Artworks (marketplace catalogue) */
 import { esc, url, money, statusBadge } from '../components.js';
 import { SEED } from '../database.js';

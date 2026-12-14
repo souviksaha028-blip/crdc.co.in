@@ -1,4 +1,4 @@
-// FILE #511 · Razorpay payment checkout · see FILE-MAP.md
+// FILE #511 · Razorpay payment checkout · see docs/FILE-MAP.md
 /* ==========================================================================
    CRDC — Payments (Razorpay Checkout)
    --------------------------------------------------------------------------

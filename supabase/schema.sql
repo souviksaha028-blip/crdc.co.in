@@ -1,4 +1,4 @@
--- FILE #901 · Database tables, security rules, booking slots · see FILE-MAP.md
+-- FILE #901 · Database tables, security rules, booking slots · see docs/FILE-MAP.md
 -- ============================================================================
 -- CRDC — Database schema (Supabase / PostgreSQL 15+)
 -- ----------------------------------------------------------------------------

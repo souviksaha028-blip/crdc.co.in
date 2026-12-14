@@ -1,4 +1,4 @@
-// FILE #713 · Settings · see FILE-MAP.md
+// FILE #713 · Settings · see docs/FILE-MAP.md
 /* ==========================================================================
    CRDC Admin — Settings
    Website text and structure (site details, theme colours, logo, navigation,

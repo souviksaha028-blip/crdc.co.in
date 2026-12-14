@@ -1,4 +1,4 @@
-// FILE #701 · Admin frame: login check, left menu, permissions · see FILE-MAP.md
+// FILE #701 · Admin frame: login check, left menu, permissions · see docs/FILE-MAP.md
 /* ==========================================================================
    CRDC Admin — Shell
    Protects every admin page: only signed-in staff with the right permission

@@ -1,4 +1,4 @@
-// FILE #503 · HEADER, MENU, FOOTER (links, footer text), pop-ups, helpers · see FILE-MAP.md
+// FILE #503 · HEADER, MENU, FOOTER (links, footer text), pop-ups, helpers · see docs/FILE-MAP.md
 /* ==========================================================================
    CRDC — Shared components and utilities
    Header, navigation, footer, reveal animations, lightbox, toasts, dialogs,
@@ -24,8 +24,26 @@ export const safeHTML = (html) => DOMPurify.sanitize(String(html ?? ''), {
   FORBID_TAGS: ['style', 'form', 'input', 'script'],
 }).replace(/<iframe(?![^>]*src="https:\/\/(www\.youtube(-nocookie)?\.com|player\.vimeo\.com)\/)[^>]*><\/iframe>/g, '');
 
+/** Each public page has its own folder: pages/<name>/<name>.html. A bare page name such as 'about.html'
+ *  (menus, saved links, text written in the admin editor) is found there. Keep in step with PUBLIC in tools/build_pages.py. */
+const PUBLIC_PAGES = new Set([
+  'about', 'artwork', 'artwork-details', 'artworks', 'booking', 'cart',
+  'checkout', 'collaborations', 'commissions', 'concept', 'concepts', 'consultancy',
+  'contact', 'education', 'encyclopedia', 'exhibitions', 'faq', 'fellowship',
+  'founder', 'founding-story', 'gallery', 'interviews', 'journal', 'library',
+  'materials', 'payment-process', 'post', 'privacy', 'publications', 'research',
+  'research-project', 'service', 'timeline',
+]);
+const BARE_PAGE = /^([a-z0-9-]+)\.html(?:[?#]|$)/i;
+const isPublicPage = (p) => PUBLIC_PAGES.has(BARE_PAGE.exec(p)?.[1]);
+const inPages = (p) => (isPublicPage(p) ? `pages/${BARE_PAGE.exec(p)[1]}/${p}` : p);
+/** Point bare page links inside rendered content (e.g. rich text from the database) at their real folder. */
+export const fixPageLinks = (el = document) => el.querySelectorAll?.('a[href]').forEach((a) => {
+  const h = a.getAttribute('href');
+  if (isPublicPage(h) && !a.closest('[contenteditable]')) a.setAttribute('href', url(h));
+});
 /** Resolve an asset or page path relative to the site root (pages live in subfolders too). */
-export const url = (p) => (!p ? '' : /^(https?:|data:|blob:|mailto:|tel:|#|\/)/.test(p) ? p : root() + p);
+export const url = (p) => (!p ? '' : /^(https?:|data:|blob:|mailto:|tel:|#|\/)/.test(p) ? p : root() + inPages(p));
 /** Smaller variant of a bundled image when one exists (…-sm.jpg). */
 export const thumb = (p) => (p && /^assets\/images\/.+\.jpg$/.test(p) && !p.endsWith('-sm.jpg') ? url(p.replace(/\.jpg$/, '-sm.jpg')) : url(p));
 

@@ -1,4 +1,4 @@
-// FILE #514 · Customer portal logic · see FILE-MAP.md
+// FILE #514 · Customer portal logic · see docs/FILE-MAP.md
 /* ==========================================================================
    CRDC — Customer account
    Dashboard, bookings (reschedule / cancel), artwork orders and tracking,

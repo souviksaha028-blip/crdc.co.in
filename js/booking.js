@@ -1,4 +1,4 @@
-// FILE #510 · Booking flow (service → date → time → pay) · see FILE-MAP.md
+// FILE #510 · Booking flow (service → date → time → pay) · see docs/FILE-MAP.md
 /* ==========================================================================
    CRDC — Booking flow
    Category → service → online / in person → date → time → details →

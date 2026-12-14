@@ -1,4 +1,4 @@
-// FILE #508 · Shared form builder for enquiry forms · see FILE-MAP.md
+// FILE #508 · Shared form builder for enquiry forms · see docs/FILE-MAP.md
 /* ==========================================================================
    CRDC — Form kit
    Declarative form fields + a submit binder that stores the submission via

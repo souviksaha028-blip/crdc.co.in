@@ -1,4 +1,4 @@
-// FILE #906 · Server: Razorpay webhook · see FILE-MAP.md
+// FILE #906 · Server: Razorpay webhook · see docs/FILE-MAP.md
 // POST /functions/v1/razorpay-webhook   (deploy with --no-verify-jwt)
 // Razorpay calls this for payment.captured / order.paid / payment.failed.
 // It makes confirmation reliable even if the customer closes the browser.
