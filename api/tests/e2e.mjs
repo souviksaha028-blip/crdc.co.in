@@ -213,4 +213,33 @@ await step('sign out ends the session everywhere; refresh token rotates', async 
   assert.deepEqual(await res.json(), []);
 });
 
+await step('sign in with a one-time email code', async () => {
+  const MAIL = process.env.MAIL_API;
+  const codeFor = async (to) => {
+    for (let i = 0; i < 20; i++) {
+      const list = await (await fetch(`${MAIL}/api/v1/search?query=${encodeURIComponent('to:' + to)}`)).json();
+      if (list.messages?.length) {
+        const m = await (await fetch(`${MAIL}/api/v1/message/${list.messages[0].ID}`)).json();
+        return m.Subject.match(/(\d{6})$/)[1];
+      }
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    throw new Error('no code email arrived');
+  };
+  const carol = client();
+  ok(await carol.auth.signInWithOtp({ email: 'carol@example.com', options: { data: { full_name: 'Carol' } } }));
+  const code = await codeFor('carol@example.com');
+  const wrong = await carol.auth.verifyOtp({ email: 'carol@example.com', token: code === '000000' ? '111111' : '000000', type: 'email' });
+  assert.equal(wrong.error?.code, 'otp_expired', 'a wrong code is refused');
+  const s = ok(await carol.auth.verifyOtp({ email: 'carol@example.com', token: code, type: 'email' }));
+  assert.equal(s.user.email, 'carol@example.com');
+  const me = ok(await carol.from('profiles').select('full_name, role').single());
+  assert.deepEqual(me, { full_name: 'Carol', role: 'customer' });
+  const again = await client().auth.verifyOtp({ email: 'carol@example.com', token: code, type: 'email' });
+  assert.ok(again.error, 'a code works only once');
+  const noAccount = await anon.auth.signInWithOtp({ email: 'nobody@example.com', options: { shouldCreateUser: false } });
+  assert.equal(noAccount.error, null);   // same answer, no account made, no email sent
+  assert.equal(await mysql("SELECT COUNT(*) FROM users WHERE email = 'nobody@example.com'"), '0');
+});
+
 console.log(`${passed} checks passed`);

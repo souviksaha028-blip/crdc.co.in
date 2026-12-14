@@ -71,7 +71,7 @@ CREATE TABLE IF NOT EXISTS auth_tokens (
   created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
   UNIQUE KEY auth_tokens_token_uq (token_hash),
   KEY auth_tokens_user_idx (user_id, purpose),
-  CONSTRAINT auth_tokens_purpose_chk CHECK (purpose IN ('confirm_email', 'reset_password')),
+  CONSTRAINT auth_tokens_purpose_chk CHECK (purpose IN ('confirm_email', 'reset_password', 'login_otp')),
   CONSTRAINT auth_tokens_user_fk FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 

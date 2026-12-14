@@ -42,15 +42,60 @@ async function login(admin) {
       ${pw('password', 'Password', 'current-password').replace('minlength="10"', '')}
       <div data-status aria-live="polite"></div>
       <button class="btn ${admin ? 'gold' : ''} full-w" type="submit" ${isConfigured() ? '' : 'disabled'}>Sign in</button>
-      <p class="small"><a href="${url('customer/reset.html')}">Forgotten your password?</a></p>
+      <p class="small"><a href="${url('customer/reset.html')}">Forgotten your password?</a> · <a href="#" data-use-code>Email me a sign-in code instead</a></p>
       ${admin ? '' : `<p class="small">New to CRDC? <a href="${url('customer/register.html')}${location.search}">Create an account</a></p>
       <p class="small muted">CRDC staff? <a href="${url('admin/login.html')}">Staff sign in</a></p>`}
+    </form>
+    <form class="form" novalidate data-otp hidden>
+      <div class="field"><label for="otp_email">Email</label><input id="otp_email" name="email" type="email" required autocomplete="email"></div>
+      <div class="field" data-code-field hidden><label for="otp_code">6-digit code from the email</label><input id="otp_code" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6"></div>
+      <div data-status aria-live="polite"></div>
+      <button class="btn ${admin ? 'gold' : ''} full-w" type="submit" ${isConfigured() ? '' : 'disabled'}>Email me a code</button>
+      <p class="small"><a href="#" data-use-password>Sign in with a password instead</a></p>
     </form>`, admin);
   wireShow();
   if (!isConfigured()) return;
   const already = await currentProfile();
   if (already && !admin) { location.replace(nextUrl(url('customer/dashboard.html'))); return; }
   const form = $('[data-login]');
+  const otp = $('[data-otp]');
+  const swap = (toCode) => { form.hidden = toCode; otp.hidden = !toCode; (toCode ? otp.email : form.email).value = (toCode ? form.email : otp.email).value; (toCode ? otp.email : form.email).focus(); };
+  $('[data-use-code]', form).addEventListener('click', (e) => { e.preventDefault(); swap(true); });
+  $('[data-use-password]', otp).addEventListener('click', (e) => { e.preventDefault(); swap(false); });
+  const afterSignIn = async (db) => {
+    const profile = await currentProfile();
+    if (admin) {
+      if (!profile || profile.role === 'customer') { await db.auth.signOut(); throw new Error('This account does not have staff access.'); }
+      location.replace(nextUrl(url('admin/dashboard.html')));
+    } else {
+      await db.rpc('claim_requests'); // link earlier form submissions made with this email
+      location.replace(nextUrl(url('customer/dashboard.html')));
+    }
+  };
+  otp.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const codeField = $('[data-code-field]', otp);
+    const sending = codeField.hidden;
+    otp.code.required = !sending;
+    if (!validate(otp)) return;
+    const btn = $('button[type=submit]', otp); const status = $('[data-status]', otp);
+    setBusy(btn, true, sending ? 'Sending…' : 'Signing in…');
+    try {
+      const db = await supabase();
+      const email = otp.email.value.trim();
+      if (sending) {
+        const { error } = await db.auth.signInWithOtp({ email, options: { shouldCreateUser: !admin, captchaToken: await captchaToken(otp) } });
+        if (error) throw new Error(/rate|many/i.test(error.message) ? 'Too many codes requested. Please wait a few minutes.' : error.message);
+        codeField.hidden = false; otp.email.readOnly = true;
+        status.innerHTML = notice('success', 'Check your email. ', `If ${email} can sign in, a 6-digit code is on its way. It works for 10 minutes.`);
+        setBusy(btn, false); btn.textContent = 'Sign in'; otp.code.focus();
+        return;
+      }
+      const { error } = await db.auth.verifyOtp({ email, token: otp.code.value.trim(), type: 'email' });
+      if (error) throw new Error(/expired|invalid/i.test(error.message) ? 'That code is wrong or has expired. Check the email, or ask for a new code.' : error.message);
+      await afterSignIn(db);
+    } catch (err) { showError(err, status); setBusy(btn, false); if (!codeField.hidden) btn.textContent = 'Sign in'; }
+  });
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     if (!validate(form)) return;
@@ -60,14 +105,7 @@ async function login(admin) {
       const db = await supabase();
       const { error } = await db.auth.signInWithPassword({ email: form.email.value.trim(), password: form.password.value, options: { captchaToken: await captchaToken(form) } });
       if (error) throw new Error(/invalid/i.test(error.message) ? 'Email or password is incorrect.' : /confirm/i.test(error.message) ? 'Please confirm your email address first — check your inbox.' : error.message);
-      const profile = await currentProfile();
-      if (admin) {
-        if (!profile || profile.role === 'customer') { await db.auth.signOut(); throw new Error('This account does not have staff access.'); }
-        location.replace(nextUrl(url('admin/dashboard.html')));
-      } else {
-        await db.rpc('claim_requests'); // link earlier form submissions made with this email
-        location.replace(nextUrl(url('customer/dashboard.html')));
-      }
+      await afterSignIn(db);
     } catch (err) { showError(err, status); setBusy(btn, false); }
   });
 }

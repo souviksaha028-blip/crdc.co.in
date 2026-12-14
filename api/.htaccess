@@ -7,7 +7,7 @@ Options -Indexes
   RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
   # Server code, tests and the cron script are never served
   RewriteRule ^(lib|tests|private)(/|$) - [R=404,L]
-  RewriteRule ^(cron|setup|check|config\.sample)\.php$ - [R=404,L]
+  RewriteRule ^(cron|setup|check|make-admin|config\.sample)\.php$ - [R=404,L]
   # Everything else goes to the front controller
   RewriteCond %{REQUEST_URI} !/api/index\.php$
   RewriteRule ^ index.php [L,QSA]

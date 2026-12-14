@@ -36,7 +36,8 @@ return [
     'forms_captcha' => true,             // false only on a test site that has no Turnstile key
 
     'mail' => [
-        'driver' => 'resend',            // 'resend', 'mail' (Hostinger mailbox via PHP mail()), or 'log' (tests)
+        'driver' => 'smtp',              // 'smtp' (a Hostinger mailbox), 'resend', 'mail' (PHP mail()), or 'log' (tests)
+        'smtp' => ['host' => 'smtp.hostinger.com', 'port' => 465, 'secure' => 'ssl', 'user' => 'no-reply@crdc.co.in', 'pass' => 'CHANGE-ME'],
         'resend_api_key' => '',
         'from' => 'CRDC <no-reply@crdc.co.in>',
     ],

@@ -109,6 +109,8 @@ final class Auth
             $path === 'token' && $m === 'POST' && $grant === 'refresh_token' => self::refresh($cfg),
             $path === 'signup' && $m === 'POST' => self::signUp($cfg),
             $path === 'verify' && $m === 'GET' => self::verifyLink($cfg),
+            $path === 'verify' && $m === 'POST' => self::verifyCode($cfg),
+            $path === 'otp' && $m === 'POST' => self::sendCode($cfg),
             $path === 'recover' && $m === 'POST' => self::recover($cfg),
             $path === 'user' && $m === 'GET' => Http::send(self::userJson(Ctx::requireUser())),
             $path === 'user' && $m === 'PUT' => self::updateUser($cfg),
@@ -296,6 +298,82 @@ final class Auth
             'access_token' => $s['access_token'], 'expires_at' => $s['expires_at'], 'expires_in' => $s['expires_in'],
             'refresh_token' => $s['refresh_token'], 'token_type' => 'bearer', 'type' => $type === 'recovery' ? 'recovery' : 'signup',
         ], '', '&', PHP_QUERY_RFC3986)]);
+    }
+
+    // ------------------------------------------- one-time sign-in codes --
+    private const OTP_MINUTES = 10;
+
+    private static function otpHash(array $cfg, string $email, string $code): string
+    {
+        return hash_hmac('sha256', $email . '|' . $code, (string) $cfg['jwt_secret']);
+    }
+
+    /** POST /otp (signInWithOtp): email a 6-digit code. Same answer whether or not the address has an account. */
+    private static function sendCode(array $cfg): never
+    {
+        $b = Http::json();
+        $email = strtolower(trim((string) ($b['email'] ?? '')));
+        if (!filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($email) > 255) self::fail(400, 'email_address_invalid', 'Please enter a valid email address');
+        self::captcha($cfg, $b);
+        self::throttle('otp-send:ip:' . (Http::clientIp() ?? '-'), 20, 3600);
+        self::throttle('otp-send:email:' . $email, 5, 900);
+        self::attempt('otp-send:ip:' . (Http::clientIp() ?? '-'), false);
+        self::attempt('otp-send:email:' . $email, false);
+
+        $u = Db::one('SELECT id FROM users WHERE email = ?', [$email]);
+        if (!$u && ($b['create_user'] ?? true) !== false) {
+            $meta = [];
+            $data = is_array($b['data'] ?? null) ? $b['data'] : [];
+            foreach (['full_name' => 200, 'phone' => 40] as $k => $max) {
+                if (isset($data[$k]) && is_scalar($data[$k])) $meta[$k] = mb_substr(trim((string) $data[$k]), 0, $max);
+            }
+            $id = Db::uuid();
+            Db::tx(function () use ($id, $email, $meta) {
+                Db::run('INSERT INTO users (id, email, password_hash, user_metadata) VALUES (?, ?, NULL, ?)', [$id, $email, json_encode((object) $meta, JSON_UNESCAPED_UNICODE)]);
+                Db::run('INSERT INTO profiles (id, email, full_name, phone, address) VALUES (?, ?, ?, ?, ?)', [$id, $email, $meta['full_name'] ?? null, $meta['phone'] ?? null, '{}']);
+            });
+            $u = ['id' => $id];
+        }
+        if ($u) {
+            // One new code per minute; a new code replaces the earlier ones.
+            $recent = (int) Db::value("SELECT COUNT(*) FROM auth_tokens WHERE user_id = ? AND purpose = 'login_otp' AND created_at > UTC_TIMESTAMP(6) - INTERVAL 60 SECOND", [$u['id']]);
+            if ($recent === 0) {
+                $code = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
+                Db::run("UPDATE auth_tokens SET used_at = UTC_TIMESTAMP(6) WHERE user_id = ? AND purpose = 'login_otp' AND used_at IS NULL", [$u['id']]);
+                Db::run('INSERT INTO auth_tokens (id, user_id, purpose, token_hash, expires_at) VALUES (?, ?, ?, ?, ?)', [
+                    Db::uuid(), $u['id'], 'login_otp', self::otpHash($cfg, $email, $code), Db::utc(new \DateTimeImmutable('+' . self::OTP_MINUTES . ' minutes')),
+                ]);
+                Mail::send($email, 'Your CRDC sign-in code: ' . $code,
+                    '<p>Use this code to sign in to CRDC. It works once, for ' . self::OTP_MINUTES . ' minutes.</p>'
+                    . '<p style="font-size:28px;letter-spacing:6px;font-weight:bold;margin:20px 0">' . $code . '</p>'
+                    . '<p>If you did not ask for this code, you can ignore this email. Never share it with anyone.</p>');
+            }
+        }
+        Http::send(new \stdClass());
+    }
+
+    /** POST /verify (verifyOtp with type 'email'): check the code and start a session. */
+    private static function verifyCode(array $cfg): never
+    {
+        $b = Http::json();
+        $type = (string) ($b['type'] ?? '');
+        if (!in_array($type, ['email', 'magiclink', 'signup'], true)) self::fail(400, 'validation_failed', 'Unsupported verification type');
+        $email = strtolower(trim((string) ($b['email'] ?? '')));
+        $code = preg_replace('/\D/', '', (string) ($b['token'] ?? ''));
+        if ($email === '' || strlen($code) !== 6) self::fail(400, 'validation_failed', 'Please enter the 6-digit code from the email');
+        self::throttle('otp-verify:email:' . $email, 5, 900);
+        self::throttle('otp-verify:ip:' . (Http::clientIp() ?? '-'), 30, 900);
+
+        $u = Db::one('SELECT id FROM users WHERE email = ?', [$email]);
+        $row = $u ? Db::one("SELECT * FROM auth_tokens WHERE user_id = ? AND purpose = 'login_otp' AND used_at IS NULL AND expires_at > UTC_TIMESTAMP(6) ORDER BY created_at DESC LIMIT 1", [$u['id']]) : null;
+        $ok = $row && hash_equals((string) $row['token_hash'], self::otpHash($cfg, $email, $code));
+        self::attempt('otp-verify:email:' . $email, $ok);
+        self::attempt('otp-verify:ip:' . (Http::clientIp() ?? '-'), $ok);
+        if (!$ok) self::fail(403, 'otp_expired', 'Token has expired or is invalid');
+
+        Db::run('UPDATE auth_tokens SET used_at = UTC_TIMESTAMP(6) WHERE id = ?', [$row['id']]);
+        Db::run('UPDATE users SET email_confirmed_at = COALESCE(email_confirmed_at, UTC_TIMESTAMP(6)) WHERE id = ?', [$u['id']]);
+        Http::send(self::startSession($cfg, $u['id']));
     }
 
     private static function recover(array $cfg): never

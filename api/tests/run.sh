@@ -5,13 +5,14 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 TMP="$(mktemp -d)"; PIDS=()
-cleanup() { for p in "${PIDS[@]:-}"; do kill "$p" 2>/dev/null || true; done; docker rm -f crdc-api-test-mariadb crdc-api-test-mysql >/dev/null 2>&1 || true; rm -rf "$TMP"; }
+cleanup() { for p in "${PIDS[@]:-}"; do kill "$p" 2>/dev/null || true; done; docker rm -f crdc-api-test-mariadb crdc-api-test-mysql crdc-api-test-mail >/dev/null 2>&1 || true; rm -rf "$TMP"; }
 trap cleanup EXIT
 
 for f in "$ROOT"/api/*.php "$ROOT"/api/lib/*.php "$ROOT"/api/tests/*.php; do php -l "$f" >/dev/null; done
 echo "PHP syntax ok"
 
 docker run -d --name crdc-api-test-mariadb -e MARIADB_ROOT_PASSWORD=pw -e MARIADB_DATABASE=crdc -p 33091:3306 mariadb:11.4 >/dev/null
+docker run -d --name crdc-api-test-mail -p 33025:1025 -p 33026:8025 axllent/mailpit:latest >/dev/null   # catches the emails
 docker run -d --name crdc-api-test-mysql   -e MYSQL_ROOT_PASSWORD=pw   -e MYSQL_DATABASE=crdc   -p 33092:3306 mysql:8.0 >/dev/null
 
 { cat "$ROOT/js/vendor/supabase.js"; echo; echo "export const createClient = supabase.createClient;"; } > "$TMP/supabase.mjs"   # the page script, as a module
@@ -28,7 +29,8 @@ for spec in "crdc-api-test-mariadb mariadb 33091" "crdc-api-test-mysql mysql 330
   'site_url' => 'http://127.0.0.1:$PORT', 'allowed_origins' => [],
   'auth' => ['autoconfirm' => true, 'captcha' => false],
   'turnstile_secret' => 'test',
-  'mail' => ['driver' => 'log'], 'admin_email' => 'studio@example.com',
+  'mail' => ['driver' => 'smtp', 'from' => 'CRDC <no-reply@example.com>', 'smtp' => ['host' => '127.0.0.1', 'port' => 33025, 'secure' => 'none', 'user' => '', 'pass' => '']],
+  'admin_email' => 'studio@example.com',
   'razorpay' => ['key_id' => 'rzp_test_fake', 'key_secret' => 'ks-test', 'webhook_secret' => 'wh-test'],
   'online_payment_purposes' => ['booking', 'course'],
   'storage_dir' => '$W/storage',
@@ -39,10 +41,13 @@ PHP
   PIDS+=($!)
   for i in $(seq 1 30); do curl -s -o /dev/null "http://127.0.0.1:$PORT/api/auth/v1/settings" && break; sleep 0.3; done
   echo "== $2"
-  if ! API_URL="http://127.0.0.1:$PORT/api" RZP_SECRET=ks-test RZP_WEBHOOK_SECRET=wh-test SUPABASE_JS="$TMP/supabase.mjs" \
+  if ! API_URL="http://127.0.0.1:$PORT/api" RZP_SECRET=ks-test RZP_WEBHOOK_SECRET=wh-test SUPABASE_JS="$TMP/supabase.mjs" MAIL_API="http://127.0.0.1:33026" \
        MYSQL_EXEC="docker exec -e MYSQL_PWD=pw -e MARIADB_PWD=pw $1 $2 -uroot crdc" node "$ROOT/api/tests/e2e.mjs"; then
     echo "--- server log"; grep -v "Accepted\|Closing\|\[200\]\|\[201\]\|\[204\]" "$W/server.log" | tail -40; exit 1
   fi
+  CRDC_CONFIG="$W/config.php" php "$ROOT/api/make-admin.php" bob@example.com manager | grep -q 'customer -> manager' && echo "  ok   make-admin tool changes a role"
+  CRDC_CONFIG="$W/config.php" php "$ROOT/api/setup.php" > "$W/setup.out" || true; grep -q "already exist" "$W/setup.out" && echo "  ok   setup is safe to run again" || { echo "setup output:"; cat "$W/setup.out"; }
+  curl -s -X DELETE "http://127.0.0.1:33026/api/v1/messages" >/dev/null
   CRDC_CONFIG="$W/config.php" php "$ROOT/api/cron.php" | grep -q '^ok ' && echo "  ok   cron housekeeping runs"
   kill "${PIDS[-1]}"; wait "${PIDS[-1]}" 2>/dev/null || true; PORT=$((PORT + 1))
 done

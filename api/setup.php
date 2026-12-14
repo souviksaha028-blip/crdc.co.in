@@ -4,7 +4,8 @@
 // Run from the command line only (a one-off Hostinger cron job, or SSH):
 //   php /home/<user>/domains/<domain>/public_html/api/setup.php
 // 1. If the settings file was uploaded to api/private/, moves it OUTSIDE public_html
-//    (two folders above api/), where index.php reads it.
+//    (two folders above api/), where index.php reads it. api/private/crdc-config-extra.php,
+//    if present, is merged into it and deleted.
 // 2. Creates the upload folder (storage_dir).
 // 3. Creates the database tables from database/mysql/schema.sql if they do not exist yet.
 // 4. With --seed: loads the starter content (database/mysql/seed.sql) if the site has no services yet.
@@ -33,6 +34,21 @@ try {
         }
     }
     if (!is_file($target)) throw new \RuntimeException("no settings file at $target");
+    // Extra settings (e.g. the mailbox password) uploaded to api/private/ are merged into the
+    // settings file and the uploaded copy is deleted. Values already there are replaced.
+    $extra = __DIR__ . '/private/crdc-config-extra.php';
+    if (is_file($extra)) {
+        $add = require $extra;
+        $cur = require $target;
+        if (!is_array($add) || !is_array($cur)) throw new \RuntimeException('settings files must return an array');
+        $merged = array_replace_recursive($cur, $add);
+        copy($target, $target . '.bak');
+        @chmod($target . '.bak', 0600);
+        $php = "<?php\n// CRDC settings. Lives OUTSIDE public_html. Never copy into GitHub. Updated by api/setup.php " . gmdate('Y-m-d H:i') . " UTC.\nreturn " . var_export($merged, true) . ";\n";
+        if (file_put_contents($target, $php) === false) throw new \RuntimeException('could not write the settings file');
+        unlink($extra);
+        $say('extra settings merged: ' . implode(', ', array_keys($add)) . ' (previous file kept as crdc-config.php.bak)');
+    }
     @chmod($target, 0600);
     $cfg = config();
 
@@ -51,6 +67,13 @@ try {
     } else {
         $pdo->exec((string) file_get_contents(dirname(__DIR__) . '/database/mysql/schema.sql'));
         $say('database tables created');
+    }
+    // Upgrades for databases made by an earlier version of schema.sql
+    $chk = (string) $pdo->query("SELECT CHECK_CLAUSE FROM information_schema.CHECK_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE() AND CONSTRAINT_NAME = 'auth_tokens_purpose_chk'")->fetchColumn();
+    if ($chk !== '' && !str_contains($chk, 'login_otp')) {
+        $pdo->exec('ALTER TABLE auth_tokens DROP CONSTRAINT auth_tokens_purpose_chk');
+        $pdo->exec("ALTER TABLE auth_tokens ADD CONSTRAINT auth_tokens_purpose_chk CHECK (purpose IN ('confirm_email', 'reset_password', 'login_otp'))");
+        $say('database upgraded: sign-in codes allowed');
     }
     if (in_array('--seed', $argv ?? [], true)) {
         $services = (int) $pdo->query('SELECT COUNT(*) FROM services')->fetchColumn();

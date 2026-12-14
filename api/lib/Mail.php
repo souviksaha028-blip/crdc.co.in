@@ -42,6 +42,10 @@ final class Mail
                 case 'log':
                     self::$sent[] = ['to' => $to, 'subject' => $subject, 'html' => $body];
                     return true;
+                case 'smtp':   // a mailbox, e.g. no-reply@crdc.co.in on smtp.hostinger.com:465
+                    $ok = true;
+                    foreach ($to as $addr) $ok = Smtp::send($mail, $from, $addr, $replyTo, $subject, $body) && $ok;
+                    return $ok;
                 case 'mail':   // PHP mail(): sends through the Hostinger mail server
                     $headers = ['MIME-Version: 1.0', 'Content-Type: text/html; charset=UTF-8', 'From: ' . $from];
                     if ($replyTo) $headers[] = 'Reply-To: ' . $replyTo;
@@ -127,6 +131,73 @@ final class Mail
             return (string) $iso;
         }
         return $d->format('l, j F Y \a\t g:i a');
+    }
+}
+
+/**
+ * Minimal SMTP client: one message per connection, AUTH LOGIN, SSL (465) or STARTTLS (587).
+ * Settings: mail.smtp = [host, port, secure ('ssl'|'tls'|'none'), user, pass]
+ */
+final class Smtp
+{
+    public static function send(array $mail, string $from, string $to, ?string $replyTo, string $subject, string $html): bool
+    {
+        $c = $mail['smtp'] ?? [];
+        $host = (string) ($c['host'] ?? 'smtp.hostinger.com');
+        $port = (int) ($c['port'] ?? 465);
+        $secure = (string) ($c['secure'] ?? 'ssl');
+        $fromAddr = preg_match('/<([^>]+)>/', $from, $m) ? $m[1] : $from;
+        if (!filter_var($to, FILTER_VALIDATE_EMAIL)) return false;
+        $errno = 0; $errstr = '';
+        $sock = @stream_socket_client(($secure === 'ssl' ? 'ssl://' : 'tcp://') . $host . ':' . $port, $errno, $errstr, 15);
+        if (!$sock) { error_log("[crdc] smtp connect failed: $errstr"); return false; }
+        stream_set_timeout($sock, 20);
+        $read = function () use ($sock): string {
+            $out = '';
+            while (($line = fgets($sock, 1024)) !== false) { $out .= $line; if (strlen($line) < 4 || $line[3] === ' ') break; }
+            return $out;
+        };
+        $cmd = function (string $line, array $want) use ($sock, $read): string {
+            if ($line !== '') fwrite($sock, $line . "\r\n");
+            $r = $read();
+            if (!in_array((int) substr($r, 0, 3), $want, true)) throw new \RuntimeException('smtp: ' . trim(explode("\n", $r)[0]));
+            return $r;
+        };
+        try {
+            $cmd('', [220]);
+            $ehlo = 'EHLO ' . (gethostname() ?: 'crdc');
+            $cmd($ehlo, [250]);
+            if ($secure === 'tls') {
+                $cmd('STARTTLS', [220]);
+                if (!stream_socket_enable_crypto($sock, true, STREAM_CRYPTO_METHOD_TLS_CLIENT)) throw new \RuntimeException('smtp: STARTTLS failed');
+                $cmd($ehlo, [250]);
+            }
+            if (($c['user'] ?? '') !== '') {
+                $cmd('AUTH LOGIN', [334]);
+                $cmd(base64_encode((string) $c['user']), [334]);
+                $cmd(base64_encode((string) ($c['pass'] ?? '')), [235]);
+            }
+            $cmd('MAIL FROM:<' . $fromAddr . '>', [250]);
+            $cmd('RCPT TO:<' . $to . '>', [250, 251]);
+            $cmd('DATA', [354]);
+            $headers = [
+                'Date: ' . gmdate('D, d M Y H:i:s') . ' +0000',
+                'From: ' . $from, 'To: <' . $to . '>',
+                'Subject: =?UTF-8?B?' . base64_encode($subject) . '?=',
+                'Message-ID: <' . bin2hex(random_bytes(12)) . '@' . (explode('@', $fromAddr)[1] ?? 'crdc.co.in') . '>',
+                'MIME-Version: 1.0', 'Content-Type: text/html; charset=UTF-8', 'Content-Transfer-Encoding: base64',
+            ];
+            if ($replyTo) $headers[] = 'Reply-To: ' . $replyTo;
+            $data = implode("\r\n", $headers) . "\r\n\r\n" . chunk_split(base64_encode($html), 76, "\r\n");
+            $cmd($data . '.', [250]);
+            $cmd('QUIT', [221, 250]);
+            return true;
+        } catch (\Throwable $e) {
+            error_log('[crdc] email failed: ' . $e->getMessage());
+            return false;
+        } finally {
+            fclose($sock);
+        }
     }
 }
 

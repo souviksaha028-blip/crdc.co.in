@@ -374,6 +374,7 @@ Runs on Hostinger beside the pages and replaces Supabase. Secrets are never in t
 | **1022** | [`api/setup.php`](../api/setup.php) | API one-time setup on Hostinger (settings file, tables, self-check) | Command line / cron only | 3.3 KB |
 | **1023** | [`api/private/.htaccess`](../api/private/.htaccess) | Blocks the uploaded settings file until setup moves it |  | 131 B |
 | **1024** | [`api/check.php`](../api/check.php) | API health check on the server (never prints secrets) | Command line / cron only | 2.5 KB |
+| **1025** | [`api/make-admin.php`](../api/make-admin.php) | Give an account a staff role | Command line / cron only | 1.3 KB |
 
 ## Uploading changes to GitHub
 

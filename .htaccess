@@ -15,7 +15,7 @@ RedirectMatch 301 ^/sitemap\.(xml|txt)$ /sitemap/sitemap.$1
 RedirectMatch 404 /\.(git|github)(/|$)
 RedirectMatch 404 ^/(supabase|tools|docs|archive|database)(/|$)
 RedirectMatch 404 ^/api/(lib|tests|private)(/|$)
-RedirectMatch 404 ^/api/(cron|setup|check|config\.sample)\.php$
+RedirectMatch 404 ^/api/(cron|setup|check|make-admin|config\.sample)\.php$
 RedirectMatch 404 /\.htaccess$
 
 # HTTPS redirect: turned on in hPanel (Websites → Security → SSL → Force HTTPS)
