@@ -1,4 +1,4 @@
-// FILE #904 · Server: create payment · see FILE-MAP.md
+// FILE #904 · Server: create payment · see docs/FILE-MAP.md
 // POST /functions/v1/payments-create
 // Creates a server-priced hold (booking, artwork order, quotation or course)
 // and a matching Razorpay order. The browser never sets the amount.

@@ -1,4 +1,4 @@
-// FILE #909 · Server: email notifications · see FILE-MAP.md
+// FILE #909 · Server: email notifications · see docs/FILE-MAP.md
 // POST /functions/v1/notify  { type, id }
 // Email notifications that are not tied to a payment:
 //   request             – a form was submitted (anyone; only once, only when fresh)

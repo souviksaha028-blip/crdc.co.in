@@ -1,4 +1,4 @@
-// FILE #911 · Server helper: common · see FILE-MAP.md
+// FILE #911 · Server helper: common · see docs/FILE-MAP.md
 // Shared helpers for CRDC Edge Functions (Deno).
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2.120.0';
 

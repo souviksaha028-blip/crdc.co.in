@@ -1,4 +1,4 @@
-// FILE #512 · Sign in / register / reset password · see FILE-MAP.md
+// FILE #512 · Sign in / register / reset password · see docs/FILE-MAP.md
 /* ==========================================================================
    CRDC — Sign in, registration and password reset
    (customer/login.html, customer/register.html, customer/reset.html,

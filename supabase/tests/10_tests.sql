@@ -1,4 +1,4 @@
--- FILE #918 · Database tests · see FILE-MAP.md
+-- FILE #918 · Database tests · see docs/FILE-MAP.md
 -- ============================================================================
 -- CRDC database tests: slot engine, double-booking prevention, payment
 -- finalisation, refunds on late payments, quotations, orders and RLS.

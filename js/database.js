@@ -1,4 +1,4 @@
-// FILE #504 · All reading/writing of data (Supabase) · see FILE-MAP.md
+// FILE #504 · All reading/writing of data (Supabase) · see docs/FILE-MAP.md
 /* ==========================================================================
    CRDC — Data layer
    --------------------------------------------------------------------------

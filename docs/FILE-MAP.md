@@ -1,0 +1,343 @@
+# CRDC website — FILE MAP (every file has a number)
+
+Every file of the website has a **number**. Source files (HTML, CSS, JS…) also carry that number in their **first lines**, e.g. `<!-- FILE #102 · About CRDC · see docs/FILE-MAP.md -->`. On GitHub press `T` (or use search) and type the file name; or search the code for `FILE #102`.
+
+> **Why the numbers are not in the file names:** a website links its pages by file name (`pages/about/about.html`, `css/style.css`…) and Google already knows these addresses. Renaming to `102-about.html` would break every link, the menu, and the address `crdc.co.in/pages/about/about.html`. So the number lives in this map and inside the file instead.
+
+**Total: 229 files, 25.8 MB.** Biggest: the video #803 (8.7 MB) and the docs screenshot #946 (5.7 MB, not part of the live site).
+
+## Quick guide — "I want to change…"
+
+| I want to change… | Go to |
+|---|---|
+| Text, pictures, artworks, journal, prices, courses (normal content) | **Admin portal** → crdc.co.in/admin/login.html (no code needed) |
+| Page title / description / big heading at top of a page (hero) | **#932** `tools/build_pages.py`, then run it |
+| Home page layout | **#101** `index.html`, **#601** `js/pages/home.js`, **#403** `css/home.css` |
+| Header menu or footer links | **#503** `js/components.js` (or Admin → Settings) |
+| Colours, fonts, buttons, overall look | **#401** `css/style.css` |
+| Mobile view problems | **#404** `css/responsive.css` |
+| Supabase / Razorpay keys (public) | **#501** `js/config.js` |
+| Starter texts (when database is empty) | **#507** `js/content.js` |
+| A form (contact, commission…) | **#607** `js/pages/forms.js` |
+| Booking steps | **#510** `js/booking.js` |
+| Customer portal | 200s + **#514** `js/customer.js` + **#405** `css/customer.css` |
+| Admin portal | 300s + 700s + **#406** `css/admin.css` |
+| Email wording | **#913** `supabase/functions/_shared/email.ts` |
+| Replace a photo / logo | 800s — upload new file with the **same name** (and the `-sm` version too) |
+
+## Number ranges
+
+| Range | What | Folder |
+|---|---|---|
+| 100–199 | Public website pages | (top folder) |
+| 200–299 | Customer portal pages | `customer/` |
+| 300–399 | Admin portal pages | `admin/` |
+| 400–499 | Design (CSS) | `css/` |
+| 500–599 | Shared JavaScript | `js/` |
+| 600–699 | Public page code | `js/pages/` |
+| 700–799 | Admin portal code | `js/admin/` |
+| 800–899 | Pictures, logos, fonts, video | `assets/` |
+| 900–929 | Backend (database, server functions) | `supabase/` |
+| 930–999 | Tools, guides, site files | `tools/`, `docs/`, top folder |
+
+## 1 · PUBLIC WEBSITE PAGES (100–199)
+
+What every visitor sees at crdc.co.in. Page body text/pictures come from the Admin portal (or js/content.js #507 in preview mode).
+
+| # | File | What it is | Edit / notes | Size |
+|---|---|---|---|---|
+| **101** | [`index.html`](../index.html) | HOME page (crdc.co.in) | Hand-written. Code: js/pages/home.js (#601), style: css/home.css (#403) | 15.3 KB |
+| **102** | [`pages/about/about.html`](../pages/about/about.html) | About CRDC | Code: js/pages/institution.js (#602). Hero text: tools/build_pages.py (#932) | 1.7 KB |
+| **103** | [`pages/founding-story/founding-story.html`](../pages/founding-story/founding-story.html) | The Founding Story | Code: #602. Hero text: tools/build_pages.py (#932) | 1.6 KB |
+| **104** | [`pages/founder/founder.html`](../pages/founder/founder.html) | Founder — Souvik Saha | Code: #602. Hero text: tools/build_pages.py (#932) | 1.6 KB |
+| **105** | [`pages/timeline/timeline.html`](../pages/timeline/timeline.html) | Institutional Timeline | Code: #602. Hero text: tools/build_pages.py (#932) | 1.4 KB |
+| **106** | [`pages/exhibitions/exhibitions.html`](../pages/exhibitions/exhibitions.html) | Exhibition Archive | Code: #602. Hero text: tools/build_pages.py (#932) | 1.4 KB |
+| **107** | [`pages/publications/publications.html`](../pages/publications/publications.html) | Publications | Code: #602. Hero text: tools/build_pages.py (#932) | 1.4 KB |
+| **108** | [`pages/faq/faq.html`](../pages/faq/faq.html) | FAQ | Code: #602. Hero text: tools/build_pages.py (#932) | 1.4 KB |
+| **109** | [`pages/privacy/privacy.html`](../pages/privacy/privacy.html) | Privacy & Terms | Code: #602. Hero text: tools/build_pages.py (#932) | 1.4 KB |
+| **110** | [`pages/concepts/concepts.html`](../pages/concepts/concepts.html) | Concepts & Philosophy (list) | Code: js/pages/archive.js (#603). Hero text: tools/build_pages.py (#932) | 1.5 KB |
+| **111** | [`pages/concept/concept.html`](../pages/concept/concept.html) | One concept (detail page) | Code: #603. Hero text: tools/build_pages.py (#932) | 1.0 KB |
+| **112** | [`pages/research/research.html`](../pages/research/research.html) | Research & Material Laboratory (list) | Code: #603. Hero text: tools/build_pages.py (#932) | 1.7 KB |
+| **113** | [`pages/research-project/research-project.html`](../pages/research-project/research-project.html) | One research project (detail page) | Code: #603. Hero text: tools/build_pages.py (#932) | 1.1 KB |
+| **114** | [`pages/journal/journal.html`](../pages/journal/journal.html) | Journal (blog list) | Code: #603. Hero text: tools/build_pages.py (#932) | 1.5 KB |
+| **115** | [`pages/post/post.html`](../pages/post/post.html) | One journal post (detail page) | Code: #603. Hero text: tools/build_pages.py (#932) | 1.0 KB |
+| **116** | [`pages/gallery/gallery.html`](../pages/gallery/gallery.html) | Gallery | Code: #603. Hero text: tools/build_pages.py (#932) | 1.4 KB |
+| **117** | [`pages/encyclopedia/encyclopedia.html`](../pages/encyclopedia/encyclopedia.html) | Material Encyclopedia | Code: #603. Hero text: tools/build_pages.py (#932) | 1.5 KB |
+| **118** | [`pages/library/library.html`](../pages/library/library.html) | Research Library | Code: #603. Hero text: tools/build_pages.py (#932) | 1.4 KB |
+| **119** | [`pages/interviews/interviews.html`](../pages/interviews/interviews.html) | Artist Interviews | Code: #603. Hero text: tools/build_pages.py (#932) | 1.5 KB |
+| **120** | [`pages/consultancy/consultancy.html`](../pages/consultancy/consultancy.html) | Consultancy (service categories) | Code: js/pages/consultancy.js (#604). Hero text: tools/build_pages.py (#932) | 1.7 KB |
+| **121** | [`pages/service/service.html`](../pages/service/service.html) | One consultation service (detail page) | Code: #604. Hero text: tools/build_pages.py (#932) | 1.0 KB |
+| **122** | [`pages/booking/booking.html`](../pages/booking/booking.html) | Book a Consultation (booking flow) | Code: js/booking.js (#510). Hero text: tools/build_pages.py (#932) | 1.5 KB |
+| **123** | [`pages/payment-process/payment-process.html`](../pages/payment-process/payment-process.html) | How booking & payment work (info page) | Static text inside this file. Linked from footer | 5.5 KB |
+| **124** | [`pages/artworks/artworks.html`](../pages/artworks/artworks.html) | Artworks shop (list) | Code: js/pages/shop.js (#605). Hero text: tools/build_pages.py (#932) | 1.5 KB |
+| **125** | [`pages/artwork/artwork.html`](../pages/artwork/artwork.html) | One artwork (detail page) | Code: #605. Hero text: tools/build_pages.py (#932) | 1.0 KB |
+| **126** | [`pages/artwork-details/artwork-details.html`](../pages/artwork-details/artwork-details.html) | Old address → redirects to artwork/artwork.html | Do not edit | 803 B |
+| **127** | [`pages/cart/cart.html`](../pages/cart/cart.html) | Shopping cart | Code: #605. Hero text: tools/build_pages.py (#932) | 1.2 KB |
+| **128** | [`pages/checkout/checkout.html`](../pages/checkout/checkout.html) | Checkout | Code: #605 + js/payment.js (#511). Hero text: tools/build_pages.py (#932) | 1.3 KB |
+| **129** | [`pages/education/education.html`](../pages/education/education.html) | Education & Workshops | Code: js/pages/education.js (#606). Hero text: tools/build_pages.py (#932) | 1.6 KB |
+| **130** | [`pages/contact/contact.html`](../pages/contact/contact.html) | Contact form | Code: js/pages/forms.js (#607). Hero text: tools/build_pages.py (#932) | 1.4 KB |
+| **131** | [`pages/collaborations/collaborations.html`](../pages/collaborations/collaborations.html) | Collaborations form | Code: #607. Hero text: tools/build_pages.py (#932) | 1.6 KB |
+| **132** | [`pages/fellowship/fellowship.html`](../pages/fellowship/fellowship.html) | Research Fellowship / Open Submissions form | Code: #607. Hero text: tools/build_pages.py (#932) | 1.5 KB |
+| **133** | [`pages/commissions/commissions.html`](../pages/commissions/commissions.html) | Commissioned Artworks form | Code: #607. Hero text: tools/build_pages.py (#932) | 1.7 KB |
+| **134** | [`pages/materials/materials.html`](../pages/materials/materials.html) | Custom Material Development form | Code: #607. Hero text: tools/build_pages.py (#932) | 1.7 KB |
+| **135** | [`404/404.html`](../404/404.html) | Page not found (error page) | Generated by #932 | 1.4 KB |
+
+## 2 · CUSTOMER PORTAL (200–299) — folder customer/
+
+Customer's own account: crdc.co.in/customer/… All use js/customer.js (#514) or js/auth.js (#512), style css/customer.css (#405).
+
+| # | File | What it is | Edit / notes | Size |
+|---|---|---|---|---|
+| **201** | [`customer/login.html`](../customer/login.html) | Customer sign in | Code: js/auth.js (#512) | 1.2 KB |
+| **202** | [`customer/register.html`](../customer/register.html) | Create an account | Code: #512 | 1.2 KB |
+| **203** | [`customer/reset.html`](../customer/reset.html) | Reset password | Code: #512 | 1.2 KB |
+| **204** | [`customer/dashboard.html`](../customer/dashboard.html) | My account (customer home) | Code: js/customer.js (#514) | 1.1 KB |
+| **205** | [`customer/bookings.html`](../customer/bookings.html) | My bookings (reschedule / cancel) | Code: #514 | 1.1 KB |
+| **206** | [`customer/orders.html`](../customer/orders.html) | My artwork orders & tracking | Code: #514 + js/fulfil.js (#517) | 1.1 KB |
+| **207** | [`customer/requests.html`](../customer/requests.html) | My requests & quotes | Code: #514 | 1.2 KB |
+| **208** | [`customer/quotation.html`](../customer/quotation.html) | One quotation (view / pay) | Code: #514 + #511 | 1.2 KB |
+| **209** | [`customer/invoice.html`](../customer/invoice.html) | Printable invoice / bill | Code: #514 + js/hsn.js (#518) | 1.1 KB |
+| **210** | [`customer/profile.html`](../customer/profile.html) | My profile | Code: #514 | 1.1 KB |
+
+## 3 · ADMIN PORTAL (300–399) — folder admin/
+
+Staff only: crdc.co.in/admin/… Each page's code is in js/admin/ (700s), style css/admin.css (#406).
+
+| # | File | What it is | Edit / notes | Size |
+|---|---|---|---|---|
+| **301** | [`admin/login.html`](../admin/login.html) | Staff sign in | Code: js/auth.js (#512) | 1.1 KB |
+| **302** | [`admin/dashboard.html`](../admin/dashboard.html) | Dashboard & analytics | Code: js/admin/dashboard.js (#703) | 1.1 KB |
+| **303** | [`admin/content.html`](../admin/content.html) | Content (journal, gallery, publications, timeline…) | Code: js/admin/content.js (#704) | 1.1 KB |
+| **304** | [`admin/research.html`](../admin/research.html) | Research entries | Code: #704 | 1.1 KB |
+| **305** | [`admin/bookings.html`](../admin/bookings.html) | Bookings (approve, links, refunds) | Code: js/admin/bookings.js (#705) | 1.1 KB |
+| **306** | [`admin/calendar.html`](../admin/calendar.html) | Calendar & availability (hours, holidays) | Code: js/admin/calendar.js (#706) | 1.1 KB |
+| **307** | [`admin/requests.html`](../admin/requests.html) | Requests & quotations | Code: js/admin/requests.js (#707) | 1.1 KB |
+| **308** | [`admin/artworks.html`](../admin/artworks.html) | Artworks catalogue (shop) | Code: js/admin/artworks.js (#708) | 1.1 KB |
+| **309** | [`admin/orders.html`](../admin/orders.html) | Artwork orders, shipping, invoices | Code: js/admin/orders.js (#709) | 1.1 KB |
+| **310** | [`admin/pricing.html`](../admin/pricing.html) | Services & pricing | Code: js/admin/pricing.js (#710) | 1.1 KB |
+| **311** | [`admin/courses.html`](../admin/courses.html) | Courses & workshop registrations | Code: js/admin/courses.js (#711) | 1.1 KB |
+| **312** | [`admin/customers.html`](../admin/customers.html) | Customers & staff roles | Code: js/admin/customers.js (#712) | 1.1 KB |
+| **313** | [`admin/settings.html`](../admin/settings.html) | Settings (site text, colours, logo, menu, contact) | Code: js/admin/settings.js (#713) | 1.1 KB |
+
+## 4 · DESIGN / STYLE — CSS (400–499) — folder css/
+
+Colours, fonts, spacing, layout.
+
+| # | File | What it is | Edit / notes | Size |
+|---|---|---|---|---|
+| **401** | [`css/style.css`](../css/style.css) | MAIN design: colours, fonts, header, menu, footer, buttons, cards | Used by every page | 44.3 KB |
+| **402** | [`css/pages.css`](../css/pages.css) | Inner pages (all pages except home) |  | 15.2 KB |
+| **403** | [`css/home.css`](../css/home.css) | Home page only | Used by #101 | 1.7 KB |
+| **404** | [`css/responsive.css`](../css/responsive.css) | Mobile / tablet sizes and printing | Used by every page | 2.7 KB |
+| **405** | [`css/customer.css`](../css/customer.css) | Sign-in screens, customer portal, printed invoices | 200s | 11.1 KB |
+| **406** | [`css/admin.css`](../css/admin.css) | Admin portal | 300s | 12.8 KB |
+
+## 5 · JAVASCRIPT — SHARED / CORE (500–599) — folder js/
+
+Logic used by many pages.
+
+| # | File | What it is | Edit / notes | Size |
+|---|---|---|---|---|
+| **501** | [`js/config.js`](../js/config.js) | SETTINGS: Supabase URL & key, Razorpay key, currency, time zone | Public keys only — never put secret keys here | 1.9 KB |
+| **502** | [`js/main.js`](../js/main.js) | Starts every page; decides which code file a page loads |  | 3.0 KB |
+| **503** | [`js/components.js`](../js/components.js) | HEADER, MENU, FOOTER (links, footer text), pop-ups, helpers | Change menu/footer here | 20.0 KB |
+| **504** | [`js/database.js`](../js/database.js) | All reading/writing of data (Supabase) |  | 12.5 KB |
+| **505** | [`js/session.js`](../js/session.js) | Login session helpers |  | 1.9 KB |
+| **506** | [`js/fileopen.js`](../js/fileopen.js) | Opens private files (receipts, references) |  | 1.1 KB |
+| **507** | [`js/content.js`](../js/content.js) | STARTER CONTENT: texts of services, artworks, research, journal… | Used when no database data; also source for supabase/seed.sql | 62.3 KB |
+| **508** | [`js/formkit.js`](../js/formkit.js) | Shared form builder for enquiry forms |  | 6.8 KB |
+| **509** | [`js/captcha.js`](../js/captcha.js) | Bot protection on forms (Cloudflare Turnstile) |  | 2.5 KB |
+| **510** | [`js/booking.js`](../js/booking.js) | Booking flow (service → date → time → pay) | Page #122 | 20.7 KB |
+| **511** | [`js/payment.js`](../js/payment.js) | Razorpay payment checkout |  | 4.0 KB |
+| **512** | [`js/auth.js`](../js/auth.js) | Sign in / register / reset password | Pages #201–203, #301 | 9.9 KB |
+| **513** | [`js/vendor-qr.js`](../js/vendor-qr.js) | QR-code generator (3rd-party, do not edit) |  | 10.6 KB |
+| **514** | [`js/customer.js`](../js/customer.js) | Customer portal logic | Pages #204–210 | 36.3 KB |
+| **515** | [`js/vendor/supabase.js`](../js/vendor/supabase.js) | Supabase library (3rd-party, do not edit) |  | 217.6 KB |
+| **516** | [`js/vendor/purify.es.mjs`](../js/vendor/purify.es.mjs) | DOMPurify safety library (3rd-party, do not edit) |  | 87.0 KB |
+| **517** | [`js/fulfil.js`](../js/fulfil.js) | Commission & artwork order progress (customer + admin) |  | 4.1 KB |
+| **518** | [`js/hsn.js`](../js/hsn.js) | HSN/SAC codes, GST and printed bill |  | 27.7 KB |
+| **519** | [`js/vendor/LICENSE-supabase.txt`](../js/vendor/LICENSE-supabase.txt) | Licence of #515 |  | 1.0 KB |
+| **520** | [`js/vendor/LICENSE-dompurify.txt`](../js/vendor/LICENSE-dompurify.txt) | Licence of #516 |  | 11.1 KB |
+
+## 6 · JAVASCRIPT — PUBLIC PAGE CODE (600–699) — folder js/pages/
+
+One file per group of public pages.
+
+| # | File | What it is | Edit / notes | Size |
+|---|---|---|---|---|
+| **601** | [`js/pages/home.js`](../js/pages/home.js) | Home page | #101 | 8.8 KB |
+| **602** | [`js/pages/institution.js`](../js/pages/institution.js) | About, Founding Story, Founder, Timeline, Exhibitions, Publications, FAQ, Privacy | #102–109 | 12.7 KB |
+| **603** | [`js/pages/archive.js`](../js/pages/archive.js) | Concepts, Research, Journal, Posts, Gallery, Encyclopedia, Library, Interviews | #110–119 | 19.9 KB |
+| **604** | [`js/pages/consultancy.js`](../js/pages/consultancy.js) | Consultancy & service pages | #120–121 | 8.6 KB |
+| **605** | [`js/pages/shop.js`](../js/pages/shop.js) | Artworks shop, artwork page, cart, checkout | #124–128 | 15.7 KB |
+| **606** | [`js/pages/education.js`](../js/pages/education.js) | Education & workshops | #129 | 4.5 KB |
+| **607** | [`js/pages/forms.js`](../js/pages/forms.js) | Contact, Collaborations, Fellowship, Commissions, Materials forms | #130–134 | 19.0 KB |
+
+## 7 · JAVASCRIPT — ADMIN PORTAL CODE (700–799) — folder js/admin/
+
+| # | File | What it is | Edit / notes | Size |
+|---|---|---|---|---|
+| **701** | [`js/admin/shell.js`](../js/admin/shell.js) | Admin frame: login check, left menu, permissions | All 300s | 5.5 KB |
+| **702** | [`js/admin/ui.js`](../js/admin/ui.js) | Admin form/editor toolkit |  | 16.8 KB |
+| **703** | [`js/admin/dashboard.js`](../js/admin/dashboard.js) | Dashboard | #302 | 5.0 KB |
+| **704** | [`js/admin/content.js`](../js/admin/content.js) | Content + Research editor | #303, #304 | 12.6 KB |
+| **705** | [`js/admin/bookings.js`](../js/admin/bookings.js) | Bookings | #305 | 7.6 KB |
+| **706** | [`js/admin/calendar.js`](../js/admin/calendar.js) | Calendar & availability | #306 | 10.2 KB |
+| **707** | [`js/admin/requests.js`](../js/admin/requests.js) | Requests & quotations | #307 | 27.7 KB |
+| **708** | [`js/admin/artworks.js`](../js/admin/artworks.js) | Artworks | #308 | 3.8 KB |
+| **709** | [`js/admin/orders.js`](../js/admin/orders.js) | Orders | #309 | 4.7 KB |
+| **710** | [`js/admin/pricing.js`](../js/admin/pricing.js) | Services & pricing | #310 | 5.5 KB |
+| **711** | [`js/admin/courses.js`](../js/admin/courses.js) | Courses | #311 | 3.9 KB |
+| **712** | [`js/admin/customers.js`](../js/admin/customers.js) | Customers & staff | #312 | 5.4 KB |
+| **713** | [`js/admin/settings.js`](../js/admin/settings.js) | Settings | #313 | 19.9 KB |
+| **714** | [`js/admin/crud.js`](../js/admin/crud.js) | Generic list + edit panel (helper) |  | 3.2 KB |
+
+## 8 · PICTURES, LOGOS, FONTS, VIDEO (800–899) — folder assets/
+
+To replace a picture: upload a new file with the SAME name and folder. Most photos have a big and a small (-sm) version — replace both.
+
+| # | File | What it is | Edit / notes | Size |
+|---|---|---|---|---|
+| **801** | [`assets/logo/crdc-mark-gold.svg`](../assets/logo/crdc-mark-gold.svg) | Logo |  | 232 B |
+| **802** | [`assets/logo/crdc-mark-ivory.svg`](../assets/logo/crdc-mark-ivory.svg) | Logo |  | 232 B |
+| **803** | [`assets/logo/crdc-mark-midnight.svg`](../assets/logo/crdc-mark-midnight.svg) | Logo |  | 232 B |
+| **804** | [`assets/logo/crdc-seal-gold.svg`](../assets/logo/crdc-seal-gold.svg) | Logo |  | 7.8 KB |
+| **805** | [`assets/logo/crdc-seal-ivory.svg`](../assets/logo/crdc-seal-ivory.svg) | Logo |  | 7.8 KB |
+| **806** | [`assets/logo/crdc-seal-midnight.svg`](../assets/logo/crdc-seal-midnight.svg) | Logo |  | 7.8 KB |
+| **807** | [`assets/logo/crdc-wordmark-gold.svg`](../assets/logo/crdc-wordmark-gold.svg) | Logo |  | 4.1 KB |
+| **808** | [`assets/logo/crdc-wordmark-ivory.svg`](../assets/logo/crdc-wordmark-ivory.svg) | Logo |  | 4.1 KB |
+| **809** | [`assets/logo/crdc-wordmark-midnight.svg`](../assets/logo/crdc-wordmark-midnight.svg) | Logo |  | 4.1 KB |
+| **810** | [`assets/logo/crdc-wordmark-split.svg`](../assets/logo/crdc-wordmark-split.svg) | Logo |  | 3.1 KB |
+| **811** | [`assets/logo/favicon.svg`](../assets/logo/favicon.svg) | Logo |  | 253 B |
+| **812** | [`assets/fonts/OFL-cormorant-garamond.txt`](../assets/fonts/OFL-cormorant-garamond.txt) | Font |  | 4.4 KB |
+| **813** | [`assets/fonts/OFL-hanken-grotesk.txt`](../assets/fonts/OFL-hanken-grotesk.txt) | Font |  | 4.4 KB |
+| **814** | [`assets/fonts/cormorant-garamond-latin-400-italic.woff2`](../assets/fonts/cormorant-garamond-latin-400-italic.woff2) | Font |  | 23.1 KB |
+| **815** | [`assets/fonts/cormorant-garamond-latin-400-normal.woff2`](../assets/fonts/cormorant-garamond-latin-400-normal.woff2) | Font |  | 22.3 KB |
+| **816** | [`assets/fonts/cormorant-garamond-latin-500-italic.woff2`](../assets/fonts/cormorant-garamond-latin-500-italic.woff2) | Font |  | 23.4 KB |
+| **817** | [`assets/fonts/cormorant-garamond-latin-500-normal.woff2`](../assets/fonts/cormorant-garamond-latin-500-normal.woff2) | Font |  | 22.8 KB |
+| **818** | [`assets/fonts/cormorant-garamond-latin-600-italic.woff2`](../assets/fonts/cormorant-garamond-latin-600-italic.woff2) | Font |  | 23.2 KB |
+| **819** | [`assets/fonts/cormorant-garamond-latin-600-normal.woff2`](../assets/fonts/cormorant-garamond-latin-600-normal.woff2) | Font |  | 22.8 KB |
+| **820** | [`assets/fonts/crdc-matra.ttf`](../assets/fonts/crdc-matra.ttf) | Font |  | 8.1 KB |
+| **821** | [`assets/fonts/crdc-matra.woff2`](../assets/fonts/crdc-matra.woff2) | Font |  | 3.8 KB |
+| **822** | [`assets/fonts/hanken-grotesk-latin-300-normal.woff2`](../assets/fonts/hanken-grotesk-latin-300-normal.woff2) | Font |  | 14.2 KB |
+| **823** | [`assets/fonts/hanken-grotesk-latin-400-normal.woff2`](../assets/fonts/hanken-grotesk-latin-400-normal.woff2) | Font |  | 13.1 KB |
+| **824** | [`assets/fonts/hanken-grotesk-latin-500-normal.woff2`](../assets/fonts/hanken-grotesk-latin-500-normal.woff2) | Font |  | 13.5 KB |
+| **825** | [`assets/fonts/hanken-grotesk-latin-600-normal.woff2`](../assets/fonts/hanken-grotesk-latin-600-normal.woff2) | Font |  | 13.5 KB |
+| **826** | [`assets/videos/absorption-research-poster.jpg`](../assets/videos/absorption-research-poster.jpg) | Video |  | 87.0 KB |
+| **827** | [`assets/videos/absorption-research.mp4`](../assets/videos/absorption-research.mp4) | Video |  | 8.7 MB |
+| **828** | [`assets/images/works/elegance-of-decking-i-sm.jpg`](../assets/images/works/elegance-of-decking-i-sm.jpg) | Artwork photo | small version (-sm) for phones/lists | 33.4 KB |
+| **829** | [`assets/images/works/elegance-of-decking-i.jpg`](../assets/images/works/elegance-of-decking-i.jpg) | Artwork photo |  | 152.9 KB |
+| **830** | [`assets/images/works/elegance-of-decking-ii-sm.jpg`](../assets/images/works/elegance-of-decking-ii-sm.jpg) | Artwork photo | small version (-sm) for phones/lists | 40.0 KB |
+| **831** | [`assets/images/works/elegance-of-decking-ii.jpg`](../assets/images/works/elegance-of-decking-ii.jpg) | Artwork photo |  | 152.6 KB |
+| **832** | [`assets/images/works/gram-bangla-sm.jpg`](../assets/images/works/gram-bangla-sm.jpg) | Artwork photo | small version (-sm) for phones/lists | 79.9 KB |
+| **833** | [`assets/images/works/gram-bangla.jpg`](../assets/images/works/gram-bangla.jpg) | Artwork photo |  | 373.6 KB |
+| **834** | [`assets/images/works/green-after-rain-sm.jpg`](../assets/images/works/green-after-rain-sm.jpg) | Artwork photo | small version (-sm) for phones/lists | 53.2 KB |
+| **835** | [`assets/images/works/green-after-rain.jpg`](../assets/images/works/green-after-rain.jpg) | Artwork photo |  | 390.2 KB |
+| **836** | [`assets/images/works/leaf-map-on-lal-mati-sm.jpg`](../assets/images/works/leaf-map-on-lal-mati-sm.jpg) | Artwork photo | small version (-sm) for phones/lists | 44.2 KB |
+| **837** | [`assets/images/works/leaf-map-on-lal-mati.jpg`](../assets/images/works/leaf-map-on-lal-mati.jpg) | Artwork photo |  | 193.5 KB |
+| **838** | [`assets/images/works/marble-column-sm.jpg`](../assets/images/works/marble-column-sm.jpg) | Artwork photo | small version (-sm) for phones/lists | 31.8 KB |
+| **839** | [`assets/images/works/marble-column.jpg`](../assets/images/works/marble-column.jpg) | Artwork photo |  | 183.8 KB |
+| **840** | [`assets/images/works/marble-relief-framed-sm.jpg`](../assets/images/works/marble-relief-framed-sm.jpg) | Artwork photo | small version (-sm) for phones/lists | 69.4 KB |
+| **841** | [`assets/images/works/marble-relief-framed.jpg`](../assets/images/works/marble-relief-framed.jpg) | Artwork photo |  | 435.1 KB |
+| **842** | [`assets/images/works/marble-relief-unframed-sm.jpg`](../assets/images/works/marble-relief-unframed-sm.jpg) | Artwork photo | small version (-sm) for phones/lists | 83.3 KB |
+| **843** | [`assets/images/works/marble-relief-unframed.jpg`](../assets/images/works/marble-relief-unframed.jpg) | Artwork photo |  | 523.1 KB |
+| **844** | [`assets/images/works/recreation-sm.jpg`](../assets/images/works/recreation-sm.jpg) | Artwork photo | small version (-sm) for phones/lists | 39.2 KB |
+| **845** | [`assets/images/works/recreation.jpg`](../assets/images/works/recreation.jpg) | Artwork photo |  | 137.9 KB |
+| **846** | [`assets/images/works/ruin-sm.jpg`](../assets/images/works/ruin-sm.jpg) | Artwork photo | small version (-sm) for phones/lists | 35.4 KB |
+| **847** | [`assets/images/works/ruin.jpg`](../assets/images/works/ruin.jpg) | Artwork photo |  | 72.0 KB |
+| **848** | [`assets/images/works/strata-of-becoming-sm.jpg`](../assets/images/works/strata-of-becoming-sm.jpg) | Artwork photo | small version (-sm) for phones/lists | 48.0 KB |
+| **849** | [`assets/images/works/strata-of-becoming.jpg`](../assets/images/works/strata-of-becoming.jpg) | Artwork photo |  | 203.1 KB |
+| **850** | [`assets/images/works/towards-falls-hope-sm.jpg`](../assets/images/works/towards-falls-hope-sm.jpg) | Artwork photo | small version (-sm) for phones/lists | 83.5 KB |
+| **851** | [`assets/images/works/towards-falls-hope.jpg`](../assets/images/works/towards-falls-hope.jpg) | Artwork photo |  | 270.6 KB |
+| **852** | [`assets/images/works/under-the-fossil-sm.jpg`](../assets/images/works/under-the-fossil-sm.jpg) | Artwork photo | small version (-sm) for phones/lists | 47.5 KB |
+| **853** | [`assets/images/works/under-the-fossil.jpg`](../assets/images/works/under-the-fossil.jpg) | Artwork photo |  | 165.2 KB |
+| **854** | [`assets/images/works/untitled-2024-sm.jpg`](../assets/images/works/untitled-2024-sm.jpg) | Artwork photo | small version (-sm) for phones/lists | 35.3 KB |
+| **855** | [`assets/images/works/untitled-2024.jpg`](../assets/images/works/untitled-2024.jpg) | Artwork photo |  | 117.2 KB |
+| **856** | [`assets/images/works/untitled-framed-2024-sm.jpg`](../assets/images/works/untitled-framed-2024-sm.jpg) | Artwork photo | small version (-sm) for phones/lists | 47.9 KB |
+| **857** | [`assets/images/works/untitled-framed-2024.jpg`](../assets/images/works/untitled-framed-2024.jpg) | Artwork photo |  | 211.5 KB |
+| **858** | [`assets/images/process/marble-closeup-bloom-sm.jpg`](../assets/images/process/marble-closeup-bloom-sm.jpg) | Process close-up photo | small version (-sm) for phones/lists | 63.0 KB |
+| **859** | [`assets/images/process/marble-closeup-bloom.jpg`](../assets/images/process/marble-closeup-bloom.jpg) | Process close-up photo |  | 233.5 KB |
+| **860** | [`assets/images/process/marble-closeup-layers-sm.jpg`](../assets/images/process/marble-closeup-layers-sm.jpg) | Process close-up photo | small version (-sm) for phones/lists | 50.4 KB |
+| **861** | [`assets/images/process/marble-closeup-layers.jpg`](../assets/images/process/marble-closeup-layers.jpg) | Process close-up photo |  | 248.1 KB |
+| **862** | [`assets/images/process/marble-closeup-strata-sm.jpg`](../assets/images/process/marble-closeup-strata-sm.jpg) | Process close-up photo | small version (-sm) for phones/lists | 73.6 KB |
+| **863** | [`assets/images/process/marble-closeup-strata.jpg`](../assets/images/process/marble-closeup-strata.jpg) | Process close-up photo |  | 336.4 KB |
+| **864** | [`assets/images/process/marble-closeup-turquoise-sm.jpg`](../assets/images/process/marble-closeup-turquoise-sm.jpg) | Process close-up photo | small version (-sm) for phones/lists | 76.5 KB |
+| **865** | [`assets/images/process/marble-closeup-turquoise.jpg`](../assets/images/process/marble-closeup-turquoise.jpg) | Process close-up photo |  | 408.2 KB |
+| **866** | [`assets/images/process/relief-closeup-erosion-sm.jpg`](../assets/images/process/relief-closeup-erosion-sm.jpg) | Process close-up photo | small version (-sm) for phones/lists | 80.5 KB |
+| **867** | [`assets/images/process/relief-closeup-erosion.jpg`](../assets/images/process/relief-closeup-erosion.jpg) | Process close-up photo |  | 447.1 KB |
+| **868** | [`assets/images/process/relief-closeup-horizontal-sm.jpg`](../assets/images/process/relief-closeup-horizontal-sm.jpg) | Process close-up photo | small version (-sm) for phones/lists | 78.9 KB |
+| **869** | [`assets/images/process/relief-closeup-horizontal.jpg`](../assets/images/process/relief-closeup-horizontal.jpg) | Process close-up photo |  | 423.9 KB |
+| **870** | [`assets/images/process/relief-closeup-vertical-sm.jpg`](../assets/images/process/relief-closeup-vertical-sm.jpg) | Process close-up photo | small version (-sm) for phones/lists | 78.8 KB |
+| **871** | [`assets/images/process/relief-closeup-vertical.jpg`](../assets/images/process/relief-closeup-vertical.jpg) | Process close-up photo |  | 426.2 KB |
+| **872** | [`assets/images/research/discs-apparatus-sm.jpg`](../assets/images/research/discs-apparatus-sm.jpg) | Research photo | small version (-sm) for phones/lists | 51.0 KB |
+| **873** | [`assets/images/research/discs-apparatus.jpg`](../assets/images/research/discs-apparatus.jpg) | Research photo |  | 142.1 KB |
+| **874** | [`assets/images/research/discs-painted-sm.jpg`](../assets/images/research/discs-painted-sm.jpg) | Research photo | small version (-sm) for phones/lists | 22.6 KB |
+| **875** | [`assets/images/research/discs-painted.jpg`](../assets/images/research/discs-painted.jpg) | Research photo |  | 51.9 KB |
+| **876** | [`assets/images/research/discs-spinning-sm.jpg`](../assets/images/research/discs-spinning-sm.jpg) | Research photo | small version (-sm) for phones/lists | 18.1 KB |
+| **877** | [`assets/images/research/discs-spinning.jpg`](../assets/images/research/discs-spinning.jpg) | Research photo |  | 38.4 KB |
+| **878** | [`assets/images/research/newton-disc-subtraction-sm.jpg`](../assets/images/research/newton-disc-subtraction-sm.jpg) | Research photo | small version (-sm) for phones/lists | 43.0 KB |
+| **879** | [`assets/images/research/newton-disc-subtraction.jpg`](../assets/images/research/newton-disc-subtraction.jpg) | Research photo |  | 134.2 KB |
+| **880** | [`assets/images/research/optical-pattern-i-sm.jpg`](../assets/images/research/optical-pattern-i-sm.jpg) | Research photo | small version (-sm) for phones/lists | 54.2 KB |
+| **881** | [`assets/images/research/optical-pattern-i.jpg`](../assets/images/research/optical-pattern-i.jpg) | Research photo |  | 137.7 KB |
+| **882** | [`assets/images/research/optical-pattern-ii-sm.jpg`](../assets/images/research/optical-pattern-ii-sm.jpg) | Research photo | small version (-sm) for phones/lists | 102.7 KB |
+| **883** | [`assets/images/research/optical-pattern-ii.jpg`](../assets/images/research/optical-pattern-ii.jpg) | Research photo |  | 479.8 KB |
+| **884** | [`assets/images/ui/marble-medallion-sm.jpg`](../assets/images/ui/marble-medallion-sm.jpg) | Decorative photo | small version (-sm) for phones/lists | 105.3 KB |
+| **885** | [`assets/images/ui/marble-medallion.jpg`](../assets/images/ui/marble-medallion.jpg) | Decorative photo |  | 336.4 KB |
+| **886** | [`assets/images/ui/relief-drawing-sm.jpg`](../assets/images/ui/relief-drawing-sm.jpg) | Decorative photo | small version (-sm) for phones/lists | 23.0 KB |
+| **887** | [`assets/images/ui/relief-drawing.jpg`](../assets/images/ui/relief-drawing.jpg) | Decorative photo |  | 88.3 KB |
+| **888** | [`assets/images/ui/thankyou-sketch-sm.jpg`](../assets/images/ui/thankyou-sketch-sm.jpg) | Decorative photo | small version (-sm) for phones/lists | 22.7 KB |
+| **889** | [`assets/images/ui/thankyou-sketch.jpg`](../assets/images/ui/thankyou-sketch.jpg) | Decorative photo |  | 79.2 KB |
+
+## 9 · BACKEND — DATABASE & SERVER (900–929) — folder supabase/
+
+Runs on Supabase, not on the website host. Change only if you know SQL/Deno.
+
+| # | File | What it is | Edit / notes | Size |
+|---|---|---|---|---|
+| **901** | [`supabase/schema.sql`](../supabase/schema.sql) | Database tables, security rules, booking slots | Run in Supabase SQL editor | 82.4 KB |
+| **902** | [`supabase/seed.sql`](../supabase/seed.sql) | Starter content for the database (generated) | Made by tools/build_seed.mjs (#934) — do not edit | 135.8 KB |
+| **903** | [`supabase/config.toml`](../supabase/config.toml) | Supabase function settings |  | 523 B |
+| **904** | [`supabase/functions/payments-create/index.ts`](../supabase/functions/payments-create/index.ts) | Server: create payment |  | 6.1 KB |
+| **905** | [`supabase/functions/payments-verify/index.ts`](../supabase/functions/payments-verify/index.ts) | Server: verify payment |  | 2.0 KB |
+| **906** | [`supabase/functions/razorpay-webhook/index.ts`](../supabase/functions/razorpay-webhook/index.ts) | Server: Razorpay webhook |  | 2.1 KB |
+| **907** | [`supabase/functions/booking-cancel/index.ts`](../supabase/functions/booking-cancel/index.ts) | Server: cancel booking (+refund) |  | 2.1 KB |
+| **908** | [`supabase/functions/admin-refund/index.ts`](../supabase/functions/admin-refund/index.ts) | Server: staff refunds |  | 2.0 KB |
+| **909** | [`supabase/functions/notify/index.ts`](../supabase/functions/notify/index.ts) | Server: email notifications |  | 6.4 KB |
+| **910** | [`supabase/functions/submit-form/index.ts`](../supabase/functions/submit-form/index.ts) | Server: public form submit (with captcha) |  | 3.7 KB |
+| **911** | [`supabase/functions/_shared/util.ts`](../supabase/functions/_shared/util.ts) | Server helper: common |  | 3.9 KB |
+| **912** | [`supabase/functions/_shared/razorpay.ts`](../supabase/functions/_shared/razorpay.ts) | Server helper: Razorpay |  | 2.3 KB |
+| **913** | [`supabase/functions/_shared/email.ts`](../supabase/functions/_shared/email.ts) | Server helper: email (Resend) — email wording |  | 2.7 KB |
+| **914** | [`supabase/functions/_shared/confirm.ts`](../supabase/functions/_shared/confirm.ts) | Server helper: confirmation emails |  | 6.3 KB |
+| **915** | [`supabase/functions/tests/razorpay_test.ts`](../supabase/functions/tests/razorpay_test.ts) | Test |  | 1.8 KB |
+| **916** | [`supabase/tests/run.sh`](../supabase/tests/run.sh) | Database test runner |  | 1.2 KB |
+| **917** | [`supabase/tests/00_stub_supabase.sql`](../supabase/tests/00_stub_supabase.sql) | Test setup |  | 1.0 KB |
+| **918** | [`supabase/tests/10_tests.sql`](../supabase/tests/10_tests.sql) | Database tests |  | 32.5 KB |
+
+## 10 · TOOLS, GUIDES, SITE FILES (930–999)
+
+| # | File | What it is | Edit / notes | Size |
+|---|---|---|---|---|
+| **931** | [`tools/build_font.py`](../tools/build_font.py) | Builds the CRDC Matra font |  | 12.8 KB |
+| **932** | [`tools/build_pages.py`](../tools/build_pages.py) | PAGE TITLES, descriptions, hero text of all pages → regenerates HTML | Run: python3 tools/build_pages.py | 15.6 KB |
+| **933** | [`tools/build_logo.py`](../tools/build_logo.py) | Builds logo SVGs |  | 2.7 KB |
+| **934** | [`tools/build_seed.mjs`](../tools/build_seed.mjs) | Makes supabase/seed.sql from js/content.js |  | 1.4 KB |
+| **941** | [`docs/SETUP.md`](SETUP.md) | Guide: Supabase setup |  | 8.6 KB |
+| **942** | [`docs/ADMIN.md`](ADMIN.md) | Guide: using the Admin portal |  | 5.8 KB |
+| **943** | [`docs/PAYMENTS.md`](PAYMENTS.md) | Guide: Razorpay payments |  | 4.5 KB |
+| **944** | [`docs/DEPLOY.md`](DEPLOY.md) | Guide: going live (GitHub Pages / Hostinger) |  | 3.4 KB |
+| **945** | [`docs/CONFIGURATION-STATUS.md`](CONFIGURATION-STATUS.md) | What is still to configure |  | 4.4 KB |
+| **946** | [`docs/preview/home-opening.png`](preview/home-opening.png) | Screenshot (for docs only) |  | 5.7 MB |
+| **947** | [`docs/preview/home-full.jpg`](preview/home-full.jpg) | Screenshot (for docs only) |  | 784.2 KB |
+| **961** | [`.htaccess`](../.htaccess) | Apache server settings (not used by GitHub Pages) (404 page, cache, security) |  | 1.4 KB |
+| **962** | [`robots/robots.txt`](../robots/robots.txt) | Search-engine rules (generated by #932) |  | 140 B |
+| **963** | [`sitemap/sitemap.xml`](../sitemap/sitemap.xml) | Sitemap for Google (generated by #932) |  | 14.5 KB |
+| **964** | [`sitemap/sitemap.txt`](../sitemap/sitemap.txt) | Sitemap, plain list |  | 4.6 KB |
+| **965** | [`.github/workflows/static.yml`](../.github/workflows/static.yml) | GitHub Pages auto-publish |  | 1.2 KB |
+| **966** | [`docs/README.md`](README.md) | Project overview |  | 5.3 KB |
+| **967** | [`docs/FILE-MAP.md`](FILE-MAP.md) | THIS MAP |  | — |
+
+## Uploading changes to GitHub
+
+1. Open github.com/souviksaha028-blip/crdc.co.in → go to the folder → click the file → pencil icon ✏️ → edit → **Commit changes**.
+2. To replace a picture: open its folder (e.g. `assets/images/works/`) → **Add file → Upload files** → drop the new file with the same name → **Commit**.
+3. GitHub Pages publishes automatically (#965) within a few minutes.

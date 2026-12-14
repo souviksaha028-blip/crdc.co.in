@@ -1,4 +1,4 @@
-// FILE #907 · Server: cancel booking (+refund) · see FILE-MAP.md
+// FILE #907 · Server: cancel booking (+refund) · see docs/FILE-MAP.md
 // POST /functions/v1/booking-cancel  { booking_id, reason }
 // Cancels through the database policy (as the user), then refunds if the
 // studio has enabled automatic refunds; otherwise flags it for the admin.

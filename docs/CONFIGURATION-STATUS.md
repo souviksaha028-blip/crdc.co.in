@@ -12,7 +12,7 @@ What is built, what needs keys or accounts, and what needs content or decisions 
 | **Email (Resend)** | Booking, order, quotation, request, cancellation and reschedule emails built. Without a key they are skipped, not faked. | Resend account, verify domain, `RESEND_API_KEY` and `EMAIL_FROM` secrets |
 | **Auth emails** (sign-up confirmation, password reset) | Use Supabase's test sender until SMTP is set | Supabase → Authentication → SMTP |
 | **Bot protection (Cloudflare Turnstile)** | Built for every public form and for sign-up/sign-in/reset, verified on the server. Off until keys are added. | [SETUP.md §8](SETUP.md#8-turn-on-bot-protection-captcha) |
-| **Domain** | `crdc.co.in` assumed in `sitemap.xml`, `robots.txt` and the docs | [DEPLOY.md](DEPLOY.md#custom-domain-crdccoin) |
+| **Domain** | `crdc.co.in` assumed in `sitemap/sitemap.xml`, `robots/robots.txt` and the docs | [DEPLOY.md](DEPLOY.md#custom-domain-crdccoin) |
 
 ## Needs content or decisions from CRDC
 

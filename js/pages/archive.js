@@ -1,4 +1,4 @@
-// FILE #603 · Concepts, Research, Journal, Posts, Gallery, Encyclopedia, Library, Interviews · see FILE-MAP.md
+// FILE #603 · Concepts, Research, Journal, Posts, Gallery, Encyclopedia, Library, Interviews · see docs/FILE-MAP.md
 /* ==========================================================================
    CRDC — Archive pages
    Research laboratory, research projects, concepts, journal, posts,

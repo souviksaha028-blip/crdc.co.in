@@ -1,4 +1,4 @@
-/* FILE #403 · Home page only · see FILE-MAP.md */
+/* FILE #403 · Home page only · see docs/FILE-MAP.md */
 /* CRDC — Homepage-specific styles */
 .opening-word svg .glyph { transition-property: transform, opacity; }
 .home-gallery { display: grid; grid-template-columns: repeat(6, 1fr); grid-auto-rows: 15vw; gap: 1rem; }

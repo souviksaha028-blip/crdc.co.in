@@ -1,4 +1,4 @@
-// FILE #606 · Education & workshops · see FILE-MAP.md
+// FILE #606 · Education & workshops · see docs/FILE-MAP.md
 /* ==========================================================================
    CRDC — Education & workshops
    Courses are created in Admin → Courses (dates, fees, seats, mode).

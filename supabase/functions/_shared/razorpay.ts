@@ -1,4 +1,4 @@
-// FILE #912 · Server helper: Razorpay · see FILE-MAP.md
+// FILE #912 · Server helper: Razorpay · see docs/FILE-MAP.md
 // Razorpay REST helpers. The key secret never leaves the server.
 import { env, HttpError } from './util.ts';
 

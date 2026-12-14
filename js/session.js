@@ -1,4 +1,4 @@
-// FILE #505 · Login session helpers · see FILE-MAP.md
+// FILE #505 · Login session helpers · see docs/FILE-MAP.md
 /* ==========================================================================
    CRDC — Session helpers
    Thin wrappers around Supabase Auth. Passwords are never handled or stored

@@ -1,4 +1,4 @@
-// FILE #705 · Bookings · see FILE-MAP.md
+// FILE #705 · Bookings · see docs/FILE-MAP.md
 /* CRDC Admin — Bookings: approve / reject, meeting links, notes, status,
    cancellations and refunds. Customers are emailed via the notify function. */
 import { $, esc, url, money, fmtDateTime, statusBadge, statusLabel, toast, showError, confirmDialog } from '../components.js';

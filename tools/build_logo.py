@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# FILE #933 · Builds logo SVGs · see FILE-MAP.md
+# FILE #933 · Builds logo SVGs · see docs/FILE-MAP.md
 """Generate CRDC logo SVGs from the CRDC Matra font outlines (no font needed to display)."""
 import os
 from fontTools.ttLib import TTFont

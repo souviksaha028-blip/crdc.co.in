@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# FILE #916 · Database test runner · see FILE-MAP.md
+# FILE #916 · Database test runner · see docs/FILE-MAP.md
 # Runs schema.sql and the test suite against a throwaway local PostgreSQL cluster.
 # Usage: supabase/tests/run.sh   (requires PostgreSQL 15+ server binaries)
 set -euo pipefail

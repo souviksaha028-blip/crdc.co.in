@@ -1,4 +1,4 @@
-// FILE #709 · Orders · see FILE-MAP.md
+// FILE #709 · Orders · see docs/FILE-MAP.md
 /* CRDC Admin — Artwork orders: status, shipping & tracking, refunds, invoices */
 import { $, esc, money, fmtDate, statusBadge, statusLabel, toast, showError, confirmDialog } from '../components.js';
 import { must, invoke } from '../database.js';

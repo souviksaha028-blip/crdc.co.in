@@ -1,4 +1,4 @@
-// FILE #908 · Server: staff refunds · see FILE-MAP.md
+// FILE #908 · Server: staff refunds · see docs/FILE-MAP.md
 // POST /functions/v1/admin-refund  { payment_id, amount_paise? }
 // Staff-initiated refunds (bookings, rejected approvals, cancelled orders).
 import { handle, json, admin, requireUser, asUser, HttpError, rupees } from '../_shared/util.ts';

@@ -26,13 +26,13 @@ The repository contains `.github/workflows/static.yml`. Every push to the **main
 3. When the domain check passes, tick **Enforce HTTPS**.
 4. Update the Supabase **Site URL** and **Redirect URLs** ([SETUP.md](SETUP.md#3-configure-authentication)) and the `SITE_URL` and `ALLOWED_ORIGINS` secrets to the final address.
 
-The custom 404 page (`404.html`) uses links from the site root, so it is designed for the custom domain. Every other page uses relative links and also works under `github.io/<repository>/`.
+The custom 404 page (`404/404.html`) uses links from the site root, so it is designed for the custom domain. Every other page uses relative links and also works under `github.io/<repository>/`.
 
 ## Option B — any other host
 
 Upload every file and folder **except** `.git`, `.github`, `supabase`, `tools` and `docs` (they are not needed by visitors, though nothing in them is secret). This works on Netlify, Cloudflare Pages, Vercel (as a static site), or shared hosting such as Hostinger via the file manager or FTP into `public_html`.
 
-Configure the host to serve `404.html` for missing pages if it does not do so by default.
+Configure the host to serve `404/404.html` for missing pages (`.htaccess` already does this on Apache/Hostinger; GitHub Pages only uses a `404.html` at the top, so it shows its own default page) if it does not do so by default.
 
 ## Before going live — checklist
 
@@ -43,8 +43,8 @@ Configure the host to serve `404.html` for missing pages if it does not do so by
 - [ ] First administrator created; starter content imported; prices, services, working hours and holidays checked
 - [ ] Contact email, phone and address set in *Admin → Settings → Site & contact*
 - [ ] Privacy & terms reviewed (*Admin → Settings → Privacy & terms*)
-- [ ] `SITE` in `tools/build_pages.py` matches the domain (used by `sitemap.xml`); run `python3 tools/build_pages.py` if changed
-- [ ] Sitemap submitted in Google Search Console: `https://crdc.co.in/sitemap.xml`
+- [ ] `SITE` in `tools/build_pages.py` matches the domain (used by `sitemap/sitemap.xml`); run `python3 tools/build_pages.py` if changed
+- [ ] Sitemap submitted in Google Search Console: `https://crdc.co.in/sitemap/sitemap.xml`
 
 ## Updating the site
 

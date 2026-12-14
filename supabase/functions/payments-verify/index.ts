@@ -1,4 +1,4 @@
-// FILE #905 · Server: verify payment · see FILE-MAP.md
+// FILE #905 · Server: verify payment · see docs/FILE-MAP.md
 // POST /functions/v1/payments-verify
 // Verifies the Razorpay checkout signature AND re-fetches the payment from
 // Razorpay before confirming anything. Only then is the booking/order paid.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# FILE #932 · PAGE TITLES, descriptions, hero text of all pages → regenerates HTML · see FILE-MAP.md
+# FILE #932 · PAGE TITLES, descriptions, hero text of all pages → regenerates HTML · see docs/FILE-MAP.md
 """
 Generate the HTML shell of every CRDC page (except index.html, which is
 hand-written). Each shell carries its own <title>, description and a static
@@ -13,7 +13,7 @@ from html import escape
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-# Public address used in sitemap.xml and robots.txt. Change if the domain differs.
+# Public address used in sitemap/sitemap.xml and robots/robots.txt. Change if the domain differs.
 SITE = "https://crdc.co.in"
 
 
@@ -147,7 +147,7 @@ def hero_html(h, root=""):
 
 def write(path, text):
     path.parent.mkdir(parents=True, exist_ok=True)
-    # Keep the "<!-- FILE #nnn ... -->" tag (see FILE-MAP.md) on line 2 when regenerating.
+    # Keep the "<!-- FILE #nnn ... -->" tag (see docs/FILE-MAP.md) on line 2 when regenerating.
     if path.exists() and text.startswith("<!DOCTYPE html>\n"):
         old = path.read_text(encoding="utf-8").split("\n")
         if len(old) > 1 and old[1].startswith("<!-- FILE #"):
@@ -203,7 +203,7 @@ def main():
 """
         write(ROOT / "admin" / file, head(title, "CRDC administration", "../", ("pages.css", "admin.css"), "noindex, nofollow") + body)
     # Not-found page. Served for any missing address, so links use the site root.
-    write(ROOT / "404.html", head("Page not found", "This page could not be found.", "/", ("pages.css",), "noindex") + """
+    write(ROOT / "404" / "404.html", head("Page not found", "This page could not be found.", "/", ("pages.css",), "noindex") + """
 <body data-page="notfound" data-root="/">
   <div id="site-header"></div>
   <main id="main">
@@ -225,9 +225,9 @@ def main():
     # Search engines: list public pages, keep account and admin areas out.
     detail = {p[0] for p in PUBLIC if p[4] is None}
     urls = ["/"] + [f"/{page_path(p[0])}" for p in PUBLIC if p[0] not in detail and p[0] not in ("cart.html", "checkout.html", "booking.html")]
-    write(ROOT / "sitemap.xml", '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+    write(ROOT / "sitemap" / "sitemap.xml", '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
           + "".join(f"  <url><loc>{SITE}{u}</loc></url>\n" for u in urls) + "</urlset>\n")
-    write(ROOT / "robots.txt", f"User-agent: *\nDisallow: /admin/\nDisallow: /customer/\nDisallow: /pages/checkout/\nDisallow: /pages/cart/\n\nSitemap: {SITE}/sitemap.xml\n")
+    write(ROOT / "robots" / "robots.txt", f"User-agent: *\nDisallow: /admin/\nDisallow: /customer/\nDisallow: /pages/checkout/\nDisallow: /pages/cart/\n\nSitemap: {SITE}/sitemap/sitemap.xml\n")
     print("pages written")
 
 

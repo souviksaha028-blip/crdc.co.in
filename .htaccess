@@ -1,15 +1,19 @@
-# FILE #961 · Hostinger/Apache server settings (404 page, cache, security) · see FILE-MAP.md
+# FILE #961 · Hostinger/Apache server settings (404 page, cache, security) · see docs/FILE-MAP.md
 # CRDC — Apache settings for Hostinger and other Apache hosts
 
 # Pages that do not exist
-ErrorDocument 404 /404.html
+ErrorDocument 404 /404/404.html
 
 # Each public page moved into its own folder /pages/<name>/ — send old addresses (and Google) there
 RedirectMatch 301 ^/(?:pages/)?(about|artwork|artwork-details|artworks|booking|cart|checkout|collaborations|commissions|concept|concepts|consultancy|contact|education|encyclopedia|exhibitions|faq|fellowship|founder|founding-story|gallery|interviews|journal|library|materials|payment-process|post|privacy|publications|research|research-project|service|timeline)\.html$ /pages/$1/$1.html
 
+# robots.txt and the sitemaps live in their own folders; search engines ask for them at the top
+RedirectMatch 301 ^/robots\.txt$ /robots/robots.txt
+RedirectMatch 301 ^/sitemap\.(xml|txt)$ /sitemap/sitemap.$1
+
 # Never serve Git metadata, server-side source, tools or docs to visitors
 RedirectMatch 404 /\.(git|github)(/|$)
-RedirectMatch 404 ^/(supabase|tools|docs)(/|$)
+RedirectMatch 404 ^/(supabase|tools|docs|archive)(/|$)
 RedirectMatch 404 /\.htaccess$
 
 # HTTPS redirect: turned on in hPanel (Websites → Security → SSL → Force HTTPS)

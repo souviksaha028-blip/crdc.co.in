@@ -4,4 +4,4 @@ Disallow: /customer/
 Disallow: /pages/checkout/
 Disallow: /pages/cart/
 
-Sitemap: https://crdc.co.in/sitemap.xml
+Sitemap: https://crdc.co.in/sitemap/sitemap.xml

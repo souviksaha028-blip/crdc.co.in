@@ -1,4 +1,4 @@
-// FILE #502 · Starts every page; decides which code file a page loads · see FILE-MAP.md
+// FILE #502 · Starts every page; decides which code file a page loads · see docs/FILE-MAP.md
 /* ==========================================================================
    CRDC — Entry point
    Renders the shared layout, then loads only the module the page needs

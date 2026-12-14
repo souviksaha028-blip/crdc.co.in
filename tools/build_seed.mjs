@@ -1,4 +1,4 @@
-// FILE #934 · Makes supabase/seed.sql from js/content.js · see FILE-MAP.md
+// FILE #934 · Makes supabase/seed.sql from js/content.js · see docs/FILE-MAP.md
 // Generates supabase/seed.sql from js/content.js (the starter content).
 // Usage: node tools/build_seed.mjs > supabase/seed.sql
 // Safe to run repeatedly against a database: existing rows are never overwritten.

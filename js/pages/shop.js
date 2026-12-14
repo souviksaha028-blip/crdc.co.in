@@ -1,4 +1,4 @@
-// FILE #605 · Artworks shop, artwork page, cart, checkout · see FILE-MAP.md
+// FILE #605 · Artworks shop, artwork page, cart, checkout · see docs/FILE-MAP.md
 /* ==========================================================================
    CRDC — Artworks marketplace: listing, artwork page, cart and checkout
    Price modes: fixed (buy online) · on_request · contact.

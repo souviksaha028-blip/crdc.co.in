@@ -1,4 +1,4 @@
-// FILE #707 · Requests & quotations · see FILE-MAP.md
+// FILE #707 · Requests & quotations · see docs/FILE-MAP.md
 /* CRDC Admin — Requests & quotations
    Commission, custom-material, collaboration, fellowship, research and
    general enquiries. Staff review each request and build a quotation by

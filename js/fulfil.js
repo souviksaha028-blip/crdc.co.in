@@ -1,4 +1,4 @@
-// FILE #517 · Commission & artwork order progress (customer + admin) · see FILE-MAP.md
+// FILE #517 · Commission & artwork order progress (customer + admin) · see docs/FILE-MAP.md
 /* ==========================================================================
    CRDC — Commission & artwork fulfilment (shared by customer and admin)
    Commissions and artwork purchases are paid outside the website: the studio

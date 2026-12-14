@@ -1,4 +1,4 @@
-// FILE #518 · HSN/SAC codes, GST and printed bill · see FILE-MAP.md
+// FILE #518 · HSN/SAC codes, GST and printed bill · see docs/FILE-MAP.md
 /* ==========================================================================
    CRDC — HSN / SAC codes, GST and the printed bill
    - A list of the codes CRDC is likely to bill under (art, materials,

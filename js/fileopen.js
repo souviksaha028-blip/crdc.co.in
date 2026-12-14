@@ -1,4 +1,4 @@
-// FILE #506 · Opens private files (receipts, references) · see FILE-MAP.md
+// FILE #506 · Opens private files (receipts, references) · see docs/FILE-MAP.md
 /* CRDC — Open private files (receipts, references, progress photos)
    Buttons with data-file="<path>" (or data-open="<path>" in the documents
    list) open a short-lived signed link in a new tab. The tab is opened

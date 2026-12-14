@@ -1,4 +1,4 @@
-// FILE #910 · Server: public form submit (with captcha) · see FILE-MAP.md
+// FILE #910 · Server: public form submit (with captcha) · see docs/FILE-MAP.md
 // POST /functions/v1/submit-form   (deploy with --no-verify-jwt)
 // Public form submissions protected by Cloudflare Turnstile (CAPTCHA).
 //   { type: 'request', captcha_token, kind, name, email, phone?, subject?, data?, attachments? }

@@ -1,4 +1,4 @@
-# FILE #903 · Supabase function settings · see FILE-MAP.md
+# FILE #903 · Supabase function settings · see docs/FILE-MAP.md
 # Supabase CLI configuration for CRDC Edge Functions.
 # The webhook is called by Razorpay (no user JWT), so JWT verification is off;
 # it authenticates with the X-Razorpay-Signature HMAC instead.

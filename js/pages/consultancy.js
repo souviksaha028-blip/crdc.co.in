@@ -1,4 +1,4 @@
-// FILE #604 · Consultancy & service pages · see FILE-MAP.md
+// FILE #604 · Consultancy & service pages · see docs/FILE-MAP.md
 /* ==========================================================================
    CRDC — Consultancy: category overview and individual service pages
    Prices, durations, modes and availability are managed in

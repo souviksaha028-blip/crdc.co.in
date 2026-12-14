@@ -1,4 +1,4 @@
-// FILE #602 · About, Founding Story, Founder, Timeline, Exhibitions, Publications, FAQ, Privacy · see FILE-MAP.md
+// FILE #602 · About, Founding Story, Founder, Timeline, Exhibitions, Publications, FAQ, Privacy · see docs/FILE-MAP.md
 /* ==========================================================================
    CRDC — Institution pages
    About, Founding Story, Founder, Timeline, Exhibitions, Publications, FAQ,

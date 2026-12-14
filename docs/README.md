@@ -10,7 +10,7 @@ The website of **CRDC**, an artist-founded institution for visual art, material 
 - **Email:** Resend (transactional email from Edge Functions).
 - **Typeface:** *CRDC Matra*, an original display face drawn for CRDC (`tools/build_font.py`), with self-hosted Cormorant Garamond and Hanken Grotesk (SIL Open Font Licence) for text.
 
-> 📁 **Where is which file?** See **[FILE-MAP.md](FILE-MAP.md)** — every file has a number (100s public pages, 200s customer portal, 300s admin portal, 400s design, 500–700s code, 800s pictures, 900s backend) and a "I want to change…" guide.
+> 📁 **Where is which file?** See **[docs/FILE-MAP.md](FILE-MAP.md)** — every file has a number (100s public pages, 200s customer portal, 300s admin portal, 400s design, 500–700s code, 800s pictures, 900s backend) and a "I want to change…" guide.
 
 ## Try it now
 
@@ -24,11 +24,11 @@ Open <http://localhost:8000>. Without Supabase keys the site runs in **preview m
 
 | Guide | What it covers |
 | --- | --- |
-| [docs/SETUP.md](docs/SETUP.md) | Creating the Supabase project, database, storage, auth and Edge Functions |
-| [docs/ADMIN.md](docs/ADMIN.md) | Creating the first administrator, roles, and day-to-day use of the dashboard |
-| [docs/PAYMENTS.md](docs/PAYMENTS.md) | Razorpay keys, webhook, test mode, refunds and how verification works |
-| [docs/DEPLOY.md](docs/DEPLOY.md) | Hosting on GitHub Pages or any static host, the custom domain, going live |
-| [docs/CONFIGURATION-STATUS.md](docs/CONFIGURATION-STATUS.md) | What still needs keys, content or decisions before launch |
+| [docs/SETUP.md](SETUP.md) | Creating the Supabase project, database, storage, auth and Edge Functions |
+| [docs/ADMIN.md](ADMIN.md) | Creating the first administrator, roles, and day-to-day use of the dashboard |
+| [docs/PAYMENTS.md](PAYMENTS.md) | Razorpay keys, webhook, test mode, refunds and how verification works |
+| [docs/DEPLOY.md](DEPLOY.md) | Hosting on GitHub Pages or any static host, the custom domain, going live |
+| [docs/CONFIGURATION-STATUS.md](CONFIGURATION-STATUS.md) | What still needs keys, content or decisions before launch |
 
 ## Project structure
 
@@ -72,7 +72,7 @@ Page titles, descriptions and hero text for the static pages live in `tools/buil
 python3 tools/build_pages.py
 ```
 
-This rewrites the HTML shells, `sitemap.xml` and `robots.txt`. Page content itself comes from the database (or `js/content.js` in preview mode) and is edited in the admin dashboard.
+This rewrites the HTML shells, `sitemap/sitemap.xml` and `robots/robots.txt`. Page content itself comes from the database (or `js/content.js` in preview mode) and is edited in the admin dashboard.
 
 ## Tests
 

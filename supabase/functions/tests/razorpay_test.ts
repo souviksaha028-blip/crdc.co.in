@@ -1,4 +1,4 @@
-// FILE #915 · Test · see FILE-MAP.md
+// FILE #915 · Test · see docs/FILE-MAP.md
 // Signature checks that protect every payment confirmation.
 // Run: deno test --allow-env supabase/functions/tests/
 import { assert, assertFalse } from 'jsr:@std/assert@1';

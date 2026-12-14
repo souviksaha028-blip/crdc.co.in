@@ -1,4 +1,4 @@
-// FILE #503 · HEADER, MENU, FOOTER (links, footer text), pop-ups, helpers · see FILE-MAP.md
+// FILE #503 · HEADER, MENU, FOOTER (links, footer text), pop-ups, helpers · see docs/FILE-MAP.md
 /* ==========================================================================
    CRDC — Shared components and utilities
    Header, navigation, footer, reveal animations, lightbox, toasts, dialogs,

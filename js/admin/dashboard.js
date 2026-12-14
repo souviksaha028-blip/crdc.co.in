@@ -1,4 +1,4 @@
-// FILE #703 · Dashboard · see FILE-MAP.md
+// FILE #703 · Dashboard · see docs/FILE-MAP.md
 /* CRDC Admin — Dashboard & analytics (admin_stats RPC, needs "analytics") */
 import { esc, url, money, fmtDate, fmtDateTime, statusBadge, statusLabel } from '../components.js';
 import { ctx, area, setActions } from './shell.js';
