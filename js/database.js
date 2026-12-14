@@ -187,7 +187,7 @@ export async function uploadFiles(files, { bucket = CONFIG.UPLOADS_BUCKET } = {}
     if (f.size > CONFIG.MAX_UPLOAD_MB * 1024 * 1024) throw new Error(`${f.name} is larger than ${CONFIG.MAX_UPLOAD_MB} MB`);
     const safe = f.name.toLowerCase().replace(/[^a-z0-9._-]+/g, '-').slice(-80);
     const path = `${folder}/${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}-${safe}`;
-    must(await db.storage.from(bucket).upload(path, f, { contentType: f.type, upsert: false }));
+    must(await db.storage.from(bucket).upload(path, await f.arrayBuffer(), { contentType: f.type || 'application/octet-stream', upsert: false }));
     out.push({ path, name: f.name, size: f.size, type: f.type, url: bucket === CONFIG.MEDIA_BUCKET ? db.storage.from(bucket).getPublicUrl(path).data.publicUrl : undefined });
   }
   return out;

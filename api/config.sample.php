@@ -33,6 +33,7 @@ return [
         'password_min_length' => 8,
     ],
     'turnstile_secret' => '',            // Cloudflare Turnstile secret key (server side)
+    'forms_captcha' => true,             // false only on a test site that has no Turnstile key
 
     'mail' => [
         'driver' => 'resend',            // 'resend', 'mail' (Hostinger mailbox via PHP mail()), or 'log' (tests)

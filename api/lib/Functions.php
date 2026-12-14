@@ -321,7 +321,8 @@ final class Functions
     private static function submitForm(array $cfg): never
     {
         $b = Http::json();
-        if (!Turnstile::verify($cfg, (string) ($b['captcha_token'] ?? ''))) {
+        // forms_captcha => false only on a test site without a Turnstile key
+        if (($cfg['forms_captcha'] ?? true) && !Turnstile::verify($cfg, (string) ($b['captcha_token'] ?? ''))) {
             throw new HttpError(($b['captcha_token'] ?? '') === '' ? 400 : 403, ($b['captcha_token'] ?? '') === '' ? 'Please complete the security check.' : 'The security check failed or expired. Please try again.');
         }
         $type = (string) ($b['type'] ?? '');

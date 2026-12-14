@@ -14,8 +14,8 @@ RedirectMatch 301 ^/sitemap\.(xml|txt)$ /sitemap/sitemap.$1
 # Never serve Git metadata, server-side source, tools or docs to visitors
 RedirectMatch 404 /\.(git|github)(/|$)
 RedirectMatch 404 ^/(supabase|tools|docs|archive|database)(/|$)
-RedirectMatch 404 ^/api/(lib|tests)(/|$)
-RedirectMatch 404 ^/api/(cron|config\.sample)\.php$
+RedirectMatch 404 ^/api/(lib|tests|private)(/|$)
+RedirectMatch 404 ^/api/(cron|setup|config\.sample)\.php$
 RedirectMatch 404 /\.htaccess$
 
 # HTTPS redirect: turned on in hPanel (Websites → Security → SSL → Force HTTPS)

@@ -370,6 +370,8 @@ Runs on Hostinger beside the pages and replaces Supabase. Secrets are never in t
 | **1019** | [`api/tests/run.sh`](../api/tests/run.sh) | API test runner (MariaDB + MySQL) | Run: bash api/tests/run.sh | 3.0 KB |
 | **1020** | [`api/tests/server.php`](../api/tests/server.php) | API test server with fake Razorpay |  | 2.5 KB |
 | **1021** | [`api/tests/e2e.mjs`](../api/tests/e2e.mjs) | API end-to-end test using the site's own Supabase library |  | 14.0 KB |
+| **1022** | [`api/setup.php`](../api/setup.php) | API one-time setup on Hostinger (settings file, tables, self-check) | Command line / cron only | 3.3 KB |
+| **1023** | [`api/private/.htaccess`](../api/private/.htaccess) | Blocks the uploaded settings file until setup moves it |  | 131 B |
 
 ## Uploading changes to GitHub
 

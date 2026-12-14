@@ -284,7 +284,7 @@ async function fulfilmentClick(e, d, r, q) {
       for (const f of files) {
         if (f.size > CONFIG.MAX_UPLOAD_MB * 1048576) throw new Error(`${f.name} is larger than ${CONFIG.MAX_UPLOAD_MB} MB`);
         const path = `${r.user_id}/progress/${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}-${f.name.toLowerCase().replace(/[^a-z0-9._-]+/g, '-').slice(-60)}`;
-        must(await ctx.db.storage.from(CONFIG.UPLOADS_BUCKET).upload(path, f, { contentType: f.type, upsert: false }));
+        must(await ctx.db.storage.from(CONFIG.UPLOADS_BUCKET).upload(path, await f.arrayBuffer(), { contentType: f.type || 'application/octet-stream', upsert: false }));
         images.push({ path, name: f.name });
       }
       must(await ctx.db.from('request_updates').insert({ request_id: r.id, title: title || null, body: body || null, images }));

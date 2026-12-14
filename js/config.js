@@ -12,9 +12,14 @@
    feature explains that the backend is not yet configured.
    ========================================================================== */
 
+// On the Hostinger sites the backend is the site's own PHP API in /api (same address,
+// same requests as Supabase). GitHub Pages keeps using Supabase until the switch-over.
+const HOSTINGER_API_HOSTS = ['test.crdc.co.in'];
+const ON_HOSTINGER = HOSTINGER_API_HOSTS.includes(globalThis.location?.hostname);
+
 export const CONFIG = {
-  SUPABASE_URL: 'https://uqnfkazvvkdewbgftnig.supabase.co',
-  SUPABASE_ANON_KEY: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InVxbmZrYXp2dmtkZXdiZ2Z0bmlnIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY5NTk5ODAsImV4cCI6MjExMjUzNTk4MH0.JvSf0COft0CA2Xg_8cDKUJOviDwikPO8Dsgm15Sv-Fg', // public anon key (safe: RLS enforces access)
+  SUPABASE_URL: ON_HOSTINGER ? `${globalThis.location.origin}/api` : 'https://uqnfkazvvkdewbgftnig.supabase.co',
+  SUPABASE_ANON_KEY: ON_HOSTINGER ? 'php-api' : 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InVxbmZrYXp2dmtkZXdiZ2Z0bmlnIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY5NTk5ODAsImV4cCI6MjExMjUzNTk4MH0.JvSf0COft0CA2Xg_8cDKUJOviDwikPO8Dsgm15Sv-Fg', // public anon key (safe: RLS enforces access)
   RAZORPAY_KEY_ID: 'rzp_test_UAFUdCv3GcQoRS',       // e.g. 'rzp_live_xxxxxxxx' (public key id only). Empty = payment buttons stay disabled.
   TURNSTILE_SITE_KEY: '',      // Cloudflare Turnstile SITE key (public) — bot check on forms. See docs/SETUP.md.
 
