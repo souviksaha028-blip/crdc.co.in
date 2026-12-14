@@ -1,0 +1,134 @@
+// FILE #601 · Home page · see FILE-MAP.md
+/* ==========================================================================
+   CRDC — Homepage
+   ========================================================================== */
+import { $, $$, esc, url, thumb, money, fmtDate, reveal, arrowLink, validate, formData, setBusy, notice, showError, icon } from '../components.js';
+import { getSetting, listArtworks, listEntries, listServiceCategories, submitRequest } from '../database.js';
+import { captchaToken } from '../captcha.js';
+
+/** Fill [data-bind] elements with editable text from Admin → Website → Homepage */
+export function bindText(data, scope = document) {
+  $$('[data-bind]', scope).forEach((el) => { const v = data[el.dataset.bind]; if (v) el.textContent = v; });
+}
+
+export function workCard(a) {
+  const img = a.images?.[0];
+  const price = a.availability === 'sold' ? '<span class="badge sold">Sold</span>'
+    : a.availability === 'not_for_sale' ? '<span class="muted">Collection of the artist</span>'
+    : a.price_mode === 'fixed' ? money(a.price_paise) : a.price_mode === 'contact' ? 'Contact for purchase' : 'Price on request';
+  return `<a class="work-card" href="${url('artwork.html?slug=' + encodeURIComponent(a.slug))}">
+    <div class="frame ratio-4x5 contain"><img src="${esc(thumb(img))}" alt="${esc(a.title)}, ${esc(a.medium || '')}" loading="lazy"></div>
+    <h3>${esc(a.title)}</h3>
+    <div class="meta">${esc([a.medium, a.dimensions, a.year].filter(Boolean).join(' · '))}</div>
+    <span class="price">${price}</span></a>`;
+}
+
+export function leafCard(e, href, dark = false) {
+  return `<a class="leaf ${dark ? 'dark' : ''}" href="${esc(href)}">
+    <div class="leaf-top"><span>${esc(e.category || e.collection)}</span><span>${esc(e.publish_at ? fmtDate(e.publish_at) : e.data?.year || '')}</span></div>
+    <h3>${esc(e.title)}</h3><p>${esc(e.summary || e.subtitle || '')}</p>
+    <div class="leaf-foot"><span class="muted">Read</span>${icon.arrow.replace('<svg', '<svg width="22"')}</div></a>`;
+}
+
+// Spectrum used by the subtraction-disc diagram, and the tint observed when
+// each colour is removed (from the absorbed-colour research).
+const SPECTRUM = [['Red', '#d42a2b'], ['Orange', '#ef7f1e'], ['Yellow', '#f4d11e'], ['Green', '#2ea64f'], ['Blue', '#24b2e4'], ['Indigo', '#3a3fa5'], ['Violet', '#7b2f9e']];
+const OBSERVED = { Red: ['greyish green', '#7d9a84'], Orange: ['greyish blue', '#7f93ad'], Yellow: ['greyish purple', '#8e7f9d'], Green: ['greyish red', '#a8817c'], Blue: ['greyish magenta', '#a07f97'], Indigo: ['greyish orange', '#b09479'], Violet: ['greyish yellow', '#aea37c'] };
+
+export function discs() {
+  return SPECTRUM.map(([name]) => {
+    const rest = SPECTRUM.filter(([n]) => n !== name);
+    const step = 360 / rest.length;
+    const grad = rest.map(([, c], i) => `${c} ${i * step}deg ${(i + 1) * step}deg`).join(',');
+    const [label, tint] = OBSERVED[name];
+    return `<div class="disc-wrap reveal"><div class="disc" style="background:conic-gradient(${grad})" role="img" aria-label="Disc without ${name.toLowerCase()}"></div>
+      <div class="disc-label">${name} off</div><div class="disc-result" style="background:${tint}" title="Observed: ${label}"></div><div class="disc-label" style="text-transform:none;letter-spacing:0">${label}</div></div>`;
+  }).join('');
+}
+
+async function heroSlideshow(home) {
+  const box = $('[data-hero-media]'); const cap = $('[data-hero-caption]');
+  const imgs = home.hero_images || [];
+  if (imgs.length < 2) return;
+  box.innerHTML = imgs.map((src, i) => `<figure class="${i === 0 ? 'is-active' : ''}"><img src="${esc(url(src))}" alt="" ${i ? 'loading="lazy"' : 'fetchpriority="high"'}></figure>`).join('');
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  let i = 0; const figs = $$('figure', box);
+  setInterval(() => {
+    figs[i].classList.remove('is-active'); i = (i + 1) % figs.length; figs[i].classList.add('is-active');
+    cap.style.opacity = 0; setTimeout(() => { cap.textContent = home.hero_captions?.[i] || ''; cap.style.opacity = 1; }, 700);
+  }, 6500);
+}
+
+async function wordmark() {
+  const box = $('[data-wordmark]');
+  try {
+    box.innerHTML = await (await fetch(url('assets/logo/crdc-wordmark-split.svg'))).text();
+  } catch { box.innerHTML = `<img src="${url('assets/logo/crdc-wordmark-ivory.svg')}" alt="">`; }
+  requestAnimationFrame(() => requestAnimationFrame(() => $('.opening').classList.add('is-revealed')));
+}
+
+export async function render() {
+  wordmark();
+  const [home, about, site] = await Promise.all([getSetting('page:home'), getSetting('page:about'), getSetting('site')]);
+  bindText(home);
+  heroSlideshow(home);
+  $('[data-about-text]').textContent = about.intro;
+
+  $('[data-pillars]').innerHTML = (home.pillars || []).map((p, i) => `
+    <div class="pillar reveal" style="--d:${i * 0.08}s"><span class="num">0${i + 1}</span><h3>${esc(p.title)}</h3><p>${esc(p.text)}</p></div>`).join('');
+
+  const [concepts, works, categories, journal, gallery, pubs, materials] = await Promise.all([
+    listEntries('concepts'), listArtworks({ featured: true, limit: 10 }), listServiceCategories(),
+    listEntries('journal', { order: 'date', limit: 3 }), listEntries('gallery', { limit: 8 }), listEntries('publications', { limit: 3 }),
+    listEntries('encyclopedia', { limit: 6 }),
+  ]);
+
+  $('[data-ideas]').innerHTML = concepts.map((c) => `<li class="reveal"><a href="${url('concept.html?slug=' + c.slug)}">${esc(c.title)}</a><span>${esc(c.subtitle || '')}</span></li>`).join('');
+
+  const rail = $('[data-featured]');
+  rail.innerHTML = works.map(workCard).join('');
+  $('[data-rail-prev]').onclick = () => rail.scrollBy({ left: -rail.clientWidth * 0.8, behavior: 'smooth' });
+  $('[data-rail-next]').onclick = () => rail.scrollBy({ left: rail.clientWidth * 0.8, behavior: 'smooth' });
+
+  $('[data-discs]').innerHTML = discs();
+  $('[data-swatches]').innerHTML = materials.map((m) => `<a class="swatch reveal" href="${url('encyclopedia.html#' + m.slug)}"><div class="chipc" style="background:${esc(m.data?.color || '#999')}"></div><strong>${esc(m.title)}</strong><span>${esc(m.category)}</span></a>`).join('');
+  const video = $('[data-autoplay]');
+  new IntersectionObserver(([e]) => { if (e.isIntersecting) video.play().catch(() => {}); else video.pause(); }, { threshold: 0.4 }).observe(video);
+
+  // Consultancy rows with a floating image preview that follows the pointer
+  $('[data-services]').innerHTML = categories.map((c, i) => `
+    <a class="service-row reveal" href="${url('consultancy.html#' + c.slug)}" data-preview="${esc(thumb(c.image))}">
+      <span class="num">${String(i + 1).padStart(2, '0')}</span><h3>${esc(c.title)}</h3><p>${esc(c.summary)}</p><span class="arrow">${icon.arrow}</span></a>`).join('');
+  const prev = $('.hover-preview'); const pimg = $('img', prev);
+  $$('[data-preview]').forEach((row) => {
+    row.addEventListener('mouseenter', () => { pimg.src = row.dataset.preview; prev.classList.add('is-on'); });
+    row.addEventListener('mouseleave', () => prev.classList.remove('is-on'));
+    row.addEventListener('mousemove', (e) => { prev.style.left = e.clientX + 'px'; prev.style.top = e.clientY + 'px'; });
+  });
+
+  $('[data-journal]').innerHTML = journal.length ? journal.map((p) => leafCard(p, url('post.html?slug=' + p.slug))).join('') : '<p class="empty">The first entries are being written.</p>';
+
+  $('[data-gallery]').innerHTML = gallery.slice(0, 8).map((g) => `
+    <button class="tile" data-lightbox="home" data-src="${esc(url(g.cover))}" data-title="${esc(g.title)}" data-caption="${esc(g.summary || '')}">
+      <img src="${esc(thumb(g.cover))}" alt="${esc(g.title)}" loading="lazy"><span class="tile-cap"><strong>${esc(g.title)}</strong><span>${esc(g.summary || '')}</span></span></button>`).join('');
+
+  $('[data-publications]').innerHTML = pubs.length ? pubs.map((p) => leafCard({ ...p, category: p.category, publish_at: null }, url('publications.html#' + p.slug))).join('') : '<p class="empty">Forthcoming.</p>';
+
+  $('[data-contact]').innerHTML = [['Email', `<a href="mailto:${esc(site.email)}">${esc(site.email)}</a>`], site.phone && ['Telephone', esc(site.phone)], ['Studio', esc(site.address)], ['Hours', esc(site.hours)]]
+    .filter(Boolean).map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
+
+  const form = $('[data-quick-enquiry]');
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const status = $('[data-form-status]', form);
+    if (form.website.value || !validate(form)) return;
+    const d = formData(form); const btn = $('button[type=submit]', form);
+    setBusy(btn, true, 'Sending…');
+    try {
+      await submitRequest('enquiry', { name: d.name, email: d.email, subject: 'Website enquiry', data: { message: d.message }, captcha_token: await captchaToken(form) });
+      form.reset(); status.innerHTML = notice('success', 'Thank you.', ' Your message has been received. A confirmation has been sent to your email.');
+    } catch (err) { showError(err, status); }
+    setBusy(btn, false);
+  });
+  reveal();
+}
