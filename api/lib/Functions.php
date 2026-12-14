@@ -203,8 +203,10 @@ final class Functions
         $b = Http::json();
         $email = strtolower(trim((string) ($b['email'] ?? '')));
         if (!filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($email) > 255) throw new HttpError(400, 'Please enter a valid email address');
-        $perms = array_values(array_intersect(self::STAFF_SECTIONS, is_array($b['permissions'] ?? null) ? $b['permissions'] : []));
+        $perms = self::staffPerms($b['permissions'] ?? null);
         $name = self::text($b['full_name'] ?? null, 200);
+        $designation = self::text($b['designation'] ?? null, 120);
+        $type = in_array($b['staff_type'] ?? null, ['employee', 'collaborator'], true) ? $b['staff_type'] : 'employee';
         $u = Db::one('SELECT * FROM users WHERE email = ?', [$email]);
         $created = false;
         if (!$u) {
@@ -219,10 +221,22 @@ final class Functions
         }
         $p = Db::find('profiles', 'id', $u['id']);
         if ($p && $p['role'] === 'admin') throw new HttpError(400, 'This person is already an administrator and has full access');
-        Ctx::asService(fn () => Db::run('UPDATE profiles SET role = ?, permissions = ?, full_name = COALESCE(full_name, ?) WHERE id = ?',
-            [$p && $p['role'] !== 'customer' ? $p['role'] : 'staff', implode(',', $perms), $name, $u['id']]));
+        Ctx::asService(fn () => Db::run('UPDATE profiles SET role = ?, permissions = ?, designation = ?, staff_type = ?, full_name = COALESCE(?, full_name) WHERE id = ?',
+            [$p && $p['role'] !== 'customer' ? $p['role'] : 'staff', implode(',', $perms), $designation, $type, $name, $u['id']]));
         Auth::sendStaffInvite($cfg, $u['id'], $email, empty($u['password_hash']));
         Http::send(['user_id' => $u['id'], 'created' => $created, 'permissions' => $perms]);
+    }
+
+    /** Clean a list like ['content:own', 'bookings'] down to known sections; only Content has an "own posts" level. */
+    public static function staffPerms(mixed $list): array
+    {
+        $out = [];
+        foreach (is_array($list) ? $list : [] as $tok) {
+            [$sec, $lvl] = array_pad(explode(':', (string) $tok, 2), 2, 'all');
+            if (!in_array($sec, self::STAFF_SECTIONS, true) || isset($out[$sec])) continue;
+            $out[$sec] = $sec === 'content' && $lvl === 'own' ? 'content:own' : $sec;
+        }
+        return array_values($out);
     }
 
     private static function adminRefund(): never

@@ -112,8 +112,13 @@ final class Hooks
                 if (($new['role'] ?? null) !== ($old['role'] ?? null) && !Ctx::$service && !Ctx::isAdmin()) {
                     self::raise('Only an administrator can change roles');
                 }
-                if (($new['permissions'] ?? null) !== ($old['permissions'] ?? null) && !Ctx::$service && !Ctx::isAdmin()) {
-                    self::raise('Only an administrator can change staff access');
+                foreach (['permissions', 'designation', 'staff_type'] as $col) {
+                    if (($new[$col] ?? null) !== ($old[$col] ?? null) && !Ctx::$service && !Ctx::isAdmin()) self::raise('Only an administrator can change staff details');
+                }
+                break;
+            case 'entries':         // authors with "own posts" access cannot hand a post to someone else
+                if (($new['author_id'] ?? null) !== ($old['author_id'] ?? null) && !Ctx::$service && !Ctx::hasPerm('content')) {
+                    self::raise('You can only edit your own posts');
                 }
                 break;
             case 'requests':        // requests_stage_notify

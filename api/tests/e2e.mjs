@@ -372,9 +372,27 @@ await step('admin adds staff by email and picks their sections; staff can do onl
   ok(await boss.from('profiles').update({ role: 'customer', permissions: null }).eq('email', 'frank@example.com'));
   assert.equal(ok(await frank.from('services').update({ title: 'x' }).eq('id', serviceId).select()).length, 0);
   // Inviting someone who already has an account keeps their password
-  const again = ok(await boss.functions.invoke('staff-invite', { body: { email: 'frank@example.com', permissions: ['content'] } }));
+  const again = ok(await boss.functions.invoke('staff-invite', { body: { email: 'frank@example.com', designation: 'Writer', staff_type: 'collaborator', permissions: ['content:own'] } }));
   assert.equal(again.created, false);
-  assert.equal(await mysql("SELECT CONCAT(role, ':', permissions) FROM profiles WHERE email = 'frank@example.com'"), 'staff:content');
+  assert.equal(await mysql("SELECT CONCAT_WS('|', role, permissions, designation, staff_type) FROM profiles WHERE email = 'frank@example.com'"), 'staff|content:own|Writer|collaborator');
+  assert.ok((await frank.from('profiles').update({ designation: 'Director' }).eq('email', 'frank@example.com')).error, 'staff cannot change their own designation');
+
+  // "Own posts only": Frank adds, edits and deletes his posts, but cannot touch or see others' drafts
+  const theirs = ok(await boss.from('entries').insert({ collection: 'journal', slug: 'boss-draft', title: 'Boss draft', status: 'draft' }).select().single());
+  const frankId = await mysql("SELECT id FROM profiles WHERE email = 'frank@example.com'");
+  const mine = ok(await frank.from('entries').insert({ collection: 'journal', slug: 'frank-post', title: 'Frank post', status: 'draft', author_id: frankId }).select().single());
+  assert.equal((await frank.from('entries').insert({ collection: 'journal', slug: 'fake', title: 'x', status: 'draft', author_id: theirs.author_id || 'x' })).error != null, true, 'cannot post as someone else');
+  assert.equal(ok(await frank.from('entries').update({ title: 'Frank post 2' }).eq('id', mine.id).select()).length, 1);
+  assert.equal(ok(await frank.from('entries').update({ title: 'Hacked' }).eq('id', theirs.id).select()).length, 0, 'cannot edit others\' posts');
+  assert.equal(ok(await frank.from('entries').select('id').eq('id', theirs.id)).length, 0, 'cannot see others\' drafts');
+  assert.ok((await frank.from('entries').update({ author_id: theirs.author_id }).eq('id', mine.id)).error, 'cannot hand a post to someone else');
+  ok(await frank.from('entries').delete().eq('id', theirs.id));
+  assert.equal(await mysql(`SELECT COUNT(*) FROM entries WHERE id = '${theirs.id}'`), '1', 'cannot delete others\' posts');
+  ok(await frank.from('entries').delete().eq('id', mine.id));
+  assert.equal(await mysql(`SELECT COUNT(*) FROM entries WHERE id = '${mine.id}'`), '0');
+  // "All posts": now he can edit the boss's draft
+  ok(await boss.from('profiles').update({ permissions: 'content' }).eq('email', 'frank@example.com'));
+  assert.equal(ok(await frank.from('entries').update({ title: 'Edited by Frank' }).eq('id', theirs.id).select()).length, 1);
 });
 
 console.log(`${passed} checks passed`);

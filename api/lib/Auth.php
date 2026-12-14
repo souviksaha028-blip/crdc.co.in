@@ -53,19 +53,34 @@ final class Ctx
         return self::role() === 'admin';
     }
 
+    /** Full access to a section (edit everything in it). */
     public static function hasPerm(string $p): bool
     {
-        if (!self::$user) return false;
+        return self::level($p) === 'all';
+    }
+
+    /**
+     * Access to a section: 'all', 'own' (add, edit and delete only their own posts; Content only) or null.
+     * Admins have everything their role allows. Other staff: what an admin picked for this person
+     * (profiles.permissions, e.g. "content:own,bookings"), or their role's defaults when nothing was picked.
+     */
+    public static function level(string $p): ?string
+    {
+        if (!self::$user) return null;
         if (self::$perms === null) {
-            // Admins have everything their role allows. Other staff: the sections an admin picked
-            // for this person (profiles.permissions), or their role's defaults when none were picked.
             $own = self::role() === 'admin' ? null : Db::value('SELECT permissions FROM profiles WHERE id = ?', [self::uid()]);
-            self::$perms = $own !== null
-                ? array_values(array_filter(explode(',', (string) $own)))
-                : array_column(Db::all('SELECT perm FROM role_permissions WHERE role = ?', [self::role()]), 'perm');
-            if (!self::isStaff()) self::$perms = [];
+            $map = [];
+            if ($own !== null) {
+                foreach (array_filter(explode(',', (string) $own)) as $tok) {
+                    [$sec, $lvl] = array_pad(explode(':', trim($tok), 2), 2, 'all');
+                    $map[$sec] = $lvl === 'own' ? 'own' : 'all';
+                }
+            } else {
+                foreach (Db::all('SELECT perm FROM role_permissions WHERE role = ?', [self::role()]) as $r) $map[$r['perm']] = 'all';
+            }
+            self::$perms = self::isStaff() ? $map : [];
         }
-        return in_array($p, self::$perms, true);
+        return self::$perms[$p] ?? null;
     }
 
     /** Run $fn with full rights (what the Supabase service_role key did), then restore. */

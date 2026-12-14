@@ -80,6 +80,10 @@ try {
         $pdo->exec('ALTER TABLE profiles ADD COLUMN permissions VARCHAR(255) NULL AFTER role');
         $say('database upgraded: per-person staff access added');
     }
+    foreach (['designation' => 'VARCHAR(120) NULL AFTER permissions', 'staff_type' => 'VARCHAR(20) NULL AFTER designation'] as $col => $def) {
+        $has = (int) $pdo->query("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'profiles' AND column_name = '$col'")->fetchColumn();
+        if (!$has) { $pdo->exec("ALTER TABLE profiles ADD COLUMN $col $def"); $say("database upgraded: staff $col added"); }
+    }
     $hadPasskeys = (int) $pdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'passkeys'")->fetchColumn();
     $pdo->exec((string) file_get_contents(dirname(__DIR__) . '/database/mysql/passkeys.sql'));
     if (!$hadPasskeys) $say('database upgraded: passkey (Face ID) tables added');

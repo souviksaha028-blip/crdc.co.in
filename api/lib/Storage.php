@@ -102,7 +102,7 @@ final class Storage
     private static function canWrite(string $b, string $name): bool
     {
         if (Ctx::$service) return true;
-        if ($b === 'media') return Ctx::hasPerm('content') || Ctx::hasPerm('shop');
+        if ($b === 'media') return Ctx::level('content') !== null || Ctx::hasPerm('shop');
         $folder = explode('/', $name)[0];
         if (Ctx::uid() === null) return $folder === 'anon';
         return $folder === Ctx::uid() || Ctx::hasPerm('requests');
@@ -112,7 +112,7 @@ final class Storage
     private static function canChange(string $b, string $name): bool
     {
         if (Ctx::$service) return true;
-        if ($b === 'media') return Ctx::hasPerm('content') || Ctx::hasPerm('shop');
+        if ($b === 'media') return Ctx::level('content') !== null || Ctx::hasPerm('shop');
         return Ctx::uid() !== null && Ctx::hasPerm('requests');
     }
 

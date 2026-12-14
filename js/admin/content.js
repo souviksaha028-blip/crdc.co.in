@@ -74,7 +74,9 @@ const PUBLISH = [{ section: 'Publishing' },
 let coll; let rows = [];
 
 async function load() {
-  rows = must(await ctx.db.from('entries').select('id,slug,title,category,status,publish_at,sort,updated_at').eq('collection', coll).order('sort').order('publish_at', { ascending: false, nullsFirst: false }));
+  let q = ctx.db.from('entries').select('id,slug,title,category,status,publish_at,sort,updated_at').eq('collection', coll);
+  if (ctx.level('content') === 'own') q = q.eq('author_id', ctx.profile.id);   // "own posts" access: only their posts are listed
+  rows = must(await q.order('sort').order('publish_at', { ascending: false, nullsFirst: false }));
 }
 
 function list(filter = {}) {
@@ -106,7 +108,8 @@ async function edit(id, copy) {
       if (v.status === 'published' && !v.publish_at && coll === 'journal') v.publish_at = new Date().toISOString();
       if (coll === 'research' && (v.data.findings || []).some((x) => !x.kind)) throw new Error('Every finding must be labelled as a hypothesis, observation or verified conclusion');
       delete v.created_at; v.updated_at = new Date().toISOString(); v.author_id ??= ctx.profile.id;
-      must(v.id ? await ctx.db.from('entries').update(v).eq('id', v.id) : await ctx.db.from('entries').insert(v));
+      const saved = must(v.id ? await ctx.db.from('entries').update(v).eq('id', v.id).select('id') : await ctx.db.from('entries').insert(v).select('id'));
+      if (!saved?.length) throw new Error('You can only edit your own posts.');
       toast('Saved.', 'success'); await load(); list();
     },
   });

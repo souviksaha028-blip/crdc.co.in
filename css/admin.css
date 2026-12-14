@@ -96,6 +96,9 @@ dialog.side-panel form { display: grid; grid-template-rows: auto 1fr auto; heigh
 .settings-layout { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 2rem; align-items: start; }
 /* Settings → Staff & access */
 .check-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: .4rem 1.2rem; margin: .4rem 0; }
+.access-grid { display: grid; gap: .35rem; margin: .4rem 0; max-width: 46rem; }
+.access-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: 1rem; align-items: center; font-size: .92rem; }
+@media (max-width: 600px) { .access-row { grid-template-columns: minmax(0, 1fr); gap: .2rem; } }
 .card-lite { border: 1px solid var(--line); border-radius: var(--radius); padding: 1rem 1.2rem; }
 .settings-nav { display: grid; gap: .1rem; position: sticky; top: 1rem; }
 .settings-nav button { text-align: left; background: none; border: 0; padding: .55rem .8rem; cursor: pointer; font-size: .9rem; color: var(--muted); border-radius: var(--radius); }

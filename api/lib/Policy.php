@@ -71,7 +71,9 @@ final class Policy
             'profiles' => self::or(self::own('id'), self::when(self::any('customers', 'bookings'))),
             'site_settings' => self::any('settings', 'pricing', 'requests') ? self::ALL : ["`key` <> 'tax'", []],
             'entries' => self::p('content') ? self::ALL
-                : ["`status` IN ('published','scheduled') AND COALESCE(`publish_at`, `created_at`) <= UTC_TIMESTAMP(6)", []],
+                : (Ctx::level('content') === 'own'
+                    ? ["(`author_id` = ? OR (`status` IN ('published','scheduled') AND COALESCE(`publish_at`, `created_at`) <= UTC_TIMESTAMP(6)))", [Ctx::uid()]]
+                    : ["`status` IN ('published','scheduled') AND COALESCE(`publish_at`, `created_at`) <= UTC_TIMESTAMP(6)", []]),
             'service_categories' => self::any('pricing', 'content') ? self::ALL : ['`is_active` = 1', []],
             'services' => self::p('pricing') ? self::ALL : ['`is_active` = 1', []],
             'booking_settings', 'availability_rules', 'availability_exceptions' => self::ALL,
@@ -105,7 +107,7 @@ final class Policy
         return match ($table) {
             'role_permissions' => Ctx::isAdmin(),
             'site_settings' => self::settingsWrite((string) ($row['key'] ?? '')),
-            'entries' => self::p('content'),
+            'entries' => self::p('content') || (Ctx::level('content') === 'own' && ($row['author_id'] ?? null) === Ctx::uid()),
             'service_categories' => self::any('pricing', 'content'),
             'services' => self::p('pricing'),
             'availability_rules', 'availability_exceptions' => self::p('bookings'),
@@ -131,7 +133,7 @@ final class Policy
             'role_permissions' => self::when(Ctx::isAdmin()),
             'profiles' => self::or(self::own('id'), self::when(Ctx::isAdmin())),
             'site_settings' => self::settingsRows(),
-            'entries' => self::when(self::p('content')),
+            'entries' => self::p('content') ? self::ALL : (Ctx::level('content') === 'own' ? ['`author_id` = ?', [Ctx::uid()]] : null),
             'service_categories' => self::when(self::any('pricing', 'content')),
             'services' => self::when(self::p('pricing')),
             'booking_settings', 'availability_rules', 'availability_exceptions', 'bookings' => self::when(self::p('bookings')),
@@ -164,7 +166,7 @@ final class Policy
         return match ($table) {
             'role_permissions' => self::when(Ctx::isAdmin()),
             'site_settings' => self::settingsRows(),
-            'entries' => self::when(self::p('content')),
+            'entries' => self::p('content') ? self::ALL : (Ctx::level('content') === 'own' ? ['`author_id` = ?', [Ctx::uid()]] : null),
             'service_categories' => self::when(self::any('pricing', 'content')),
             'services' => self::when(self::p('pricing')),
             'availability_rules', 'availability_exceptions' => self::when(self::p('bookings')),

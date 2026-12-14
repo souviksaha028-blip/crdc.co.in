@@ -175,12 +175,12 @@ async function editSetting(key) {
   };
 }
 
-async function roles() {
+async function roles(target = $('[data-pane]')) {
   const PERMS = [['content', 'Content & pages'], ['bookings', 'Bookings & calendar'], ['requests', 'Requests & quotes'], ['shop', 'Artworks & orders'], ['pricing', 'Services & pricing'], ['education', 'Courses'], ['customers', 'Customers'], ['analytics', 'Analytics'], ['settings', 'Settings']];
   const R = ['staff', 'editor', 'manager', 'admin'];
   const rows = must(await ctx.db.from('role_permissions').select('*'));
   const has = (r, p) => rows.some((x) => x.role === r && x.perm === p);
-  $('[data-pane]').innerHTML = `<p class="muted">Choose what each staff role can manage. The database enforces these permissions for every request. Assign roles to people in Customers.</p>
+  target.innerHTML = `<p class="muted">Default sections for each role. Used only for people who have no access chosen in the list above.</p>
     <div class="table-wrap"><table class="data"><thead><tr><th>Permission</th>${R.map((r) => `<th class="center">${r}</th>`).join('')}</tr></thead><tbody>
     ${PERMS.map(([p, l]) => `<tr><td>${l}</td>${R.map((r) => `<td class="center"><input type="checkbox" data-rp="${r}:${p}" ${has(r, p) ? 'checked' : ''} ${r === 'admin' && p === 'settings' ? 'disabled' : ''}></td>`).join('')}</tr>`).join('')}</tbody></table></div>
     <p class="mt-1"><button class="btn small" data-save-roles>Save permissions</button></p>`;
@@ -220,58 +220,73 @@ async function importer() {
   };
 }
 
-/* Sections an admin can hand to a staff member (same keys the server checks). */
-const SECTIONS = [['content', 'Content, pages & research'], ['bookings', 'Bookings & calendar'], ['requests', 'Requests & quotes'], ['shop', 'Artworks & orders'],
+/* Sections an admin can hand to a staff member (same keys the server checks).
+   Content also has an "own posts" level: add, edit and delete only their own posts. */
+const SECTIONS = [['content', 'Content, posts & research', true], ['bookings', 'Bookings & calendar'], ['requests', 'Requests & quotes'], ['shop', 'Artworks & orders'],
   ['pricing', 'Services & pricing'], ['education', 'Courses'], ['customers', 'Customers'], ['analytics', 'Analytics'], ['settings', 'Website settings']];
+const LEVELS_ALL = [['', 'No access'], ['all', 'Full access']];
+const LEVELS_POSTS = [['', 'No access'], ['own', 'Own posts only (add, edit, delete their own)'], ['all', 'All posts (can edit others’ posts too)']];
 
-/** Admin: add staff by email and choose, per person, which sections they can manage. */
+const parsePerms = (str) => Object.fromEntries(String(str || '').split(',').filter(Boolean).map((t) => { const [k, l] = t.split(':'); return [k, l === 'own' ? 'own' : 'all']; }));
+const accessHTML = (levels = {}) => `<div class="access-grid">${SECTIONS.map(([k, l, posts]) => `<label class="access-row"><span>${esc(l)}</span>
+  <select data-level="${k}">${(posts ? LEVELS_POSTS : LEVELS_ALL).map(([v, t]) => `<option value="${v}" ${(levels[k] || '') === v ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>`).join('')}</div>`;
+const readAccess = (root) => [...root.querySelectorAll('[data-level]')].filter((s) => s.value).map((s) => (s.value === 'own' ? `${s.dataset.level}:own` : s.dataset.level));
+const personFields = (p = {}) => `<div class="grid-2">
+  <div class="field"><label>Email</label><input name="email" type="email" required value="${esc(p.email || '')}" ${p.id ? 'readonly' : ''}></div>
+  <div class="field"><label>Name</label><input name="full_name" value="${esc(p.full_name || '')}"></div>
+  <div class="field"><label>Designation</label><input name="designation" placeholder="e.g. Conservator, Writer, Studio manager" value="${esc(p.designation || '')}"></div>
+  <div class="field"><label>Type</label><select name="staff_type">${[['employee', 'Employee'], ['collaborator', 'Collaborator']].map(([v, t]) => `<option value="${v}" ${(p.staff_type || 'employee') === v ? 'selected' : ''}>${t}</option>`).join('')}</select></div></div>`;
+
+/** Admin: add staff and collaborators by email and choose, per person, what they can work on and how much. */
 async function staff() {
   const pane = $('[data-pane]');
-  const boxes = (name, on = []) => `<div class="check-grid">${SECTIONS.map(([k, l]) => `<label class="check"><input type="checkbox" name="${name}" value="${k}" ${on.includes(k) ? 'checked' : ''}> ${esc(l)}</label>`).join('')}</div>`;
   const draw = async () => {
-    const people = must(await ctx.db.from('profiles').select('id, email, full_name, role, permissions').neq('role', 'customer').order('email'));
+    const people = must(await ctx.db.from('profiles').select('id, email, full_name, role, permissions, designation, staff_type').neq('role', 'customer').order('email'));
     const roleDefaults = must(await ctx.db.from('role_permissions').select('*'));
-    const permsOf = (p) => (p.permissions != null ? String(p.permissions).split(',').filter(Boolean) : roleDefaults.filter((r) => r.role === p.role).map((r) => r.perm));
-    pane.innerHTML = `<p class="muted">Add a staff member by email and tick what they may work on. When they sign in they see only those sections; the server refuses everything else. Administrators always have full access.</p>
+    const levelsOf = (p) => (p.permissions != null ? parsePerms(p.permissions) : Object.fromEntries(roleDefaults.filter((r) => r.role === p.role).map((r) => [r.perm, 'all'])));
+    pane.innerHTML = `<p class="muted">Add employees and collaborators by email, then choose what each person can work on and how much. When they sign in they see only those sections, and the server refuses everything else. Administrators always have full access.</p>
       <form class="form card-lite" data-invite novalidate>
-        <h3>Add a staff member</h3>
-        <div class="grid-2"><div class="field"><label for="st_email">Email</label><input id="st_email" name="email" type="email" required></div>
-        <div class="field"><label for="st_name">Name (optional)</label><input id="st_name" name="full_name"></div></div>
-        <p class="small muted">They can work on:</p>${boxes('perm')}
+        <h3>Add a person</h3>${personFields()}
+        <p class="small muted mt-1">What they can access:</p>${accessHTML()}
         <p class="mt-1"><button class="btn small" type="submit">Add and email them</button></p>
         <p class="small muted">New people get an email to choose a password. People who already have a CRDC account keep their password.</p>
       </form>
-      <h3 class="mt-2">Current staff</h3>
-      ${people.map((p) => `<form class="card-lite mt-1" data-person="${esc(p.id)}">
-        <div class="flex between"><div><strong>${esc(p.full_name || p.email)}</strong><br><span class="small muted">${esc(p.email)} · ${esc(p.role)}</span></div>
-        ${p.role === 'admin' ? '<span class="badge">Full access</span>' : `<button class="link small" type="button" data-remove>Remove staff access</button>`}</div>
-        ${p.role === 'admin' ? '' : `${boxes('perm', permsOf(p))}<p class="mt-1"><button class="btn small" type="submit">Save access</button></p>`}
-      </form>`).join('') || '<p class="muted small">No staff yet.</p>'}`;
+      <h3 class="mt-2">Team</h3>
+      ${people.map((p) => `<form class="card-lite mt-1" data-person="${esc(p.id)}" novalidate>
+        <div class="flex between"><div><strong>${esc(p.full_name || p.email)}</strong><br><span class="small muted">${esc([p.designation, p.staff_type, p.role === 'admin' ? 'administrator' : ''].filter(Boolean).join(' · ') || p.email)}</span></div>
+        ${p.role === 'admin' ? '<span class="badge">Full access</span>' : '<button class="link small" type="button" data-remove>Remove access</button>'}</div>
+        ${p.role === 'admin' ? '' : `<details class="mt-1"><summary>Edit details and access</summary>${personFields(p)}${accessHTML(levelsOf(p))}<p class="mt-1"><button class="btn small" type="submit">Save</button></p></details>`}
+      </form>`).join('') || '<p class="muted small">Nobody yet.</p>'}
+      <details class="mt-2"><summary>Default access by role (used only for people with no access chosen above)</summary><div data-role-defaults class="mt-1"></div></details>`;
     const inv = $('[data-invite]', pane);
     inv.onsubmit = async (e) => {
       e.preventDefault();
       const email = inv.email.value.trim();
       if (!inv.email.checkValidity() || !email) return toast('Enter a valid email address.', 'error');
-      const permissions = [...inv.querySelectorAll('[name=perm]:checked')].map((c) => c.value);
-      if (!permissions.length && !(await confirmDialog('No sections ticked', `${email} will be able to sign in but will see only the dashboard.`, 'Add anyway'))) return;
+      const permissions = readAccess(inv);
+      if (!permissions.length && !(await confirmDialog('No access chosen', `${email} will be able to sign in but will see only the dashboard.`, 'Add anyway'))) return;
       const btn = $('button[type=submit]', inv); btn.disabled = true;
       try {
-        const r = await invoke('staff-invite', { email, full_name: inv.full_name.value.trim(), permissions });
-        toast(r.created ? `Added. ${email} has been emailed a link to choose a password.` : `Added. ${email} has been emailed that they now have staff access.`, 'success');
+        const r = await invoke('staff-invite', { email, full_name: inv.full_name.value.trim(), designation: inv.designation.value.trim(), staff_type: inv.staff_type.value, permissions });
+        toast(r.created ? `Added. ${email} has been emailed a link to choose a password.` : `Added. ${email} has been emailed that they now have access.`, 'success');
         await draw();
       } catch (err) { showError(err); btn.disabled = false; }
     };
     pane.querySelectorAll('[data-person]').forEach((f) => {
       f.onsubmit = async (e) => {
         e.preventDefault();
-        const permissions = [...f.querySelectorAll('[name=perm]:checked')].map((c) => c.value).join(',');
-        try { must(await ctx.db.from('profiles').update({ permissions }).eq('id', f.dataset.person)); toast('Access saved. It applies the next time they open a page.', 'success'); } catch (err) { showError(err); }
+        try {
+          must(await ctx.db.from('profiles').update({ permissions: readAccess(f).join(','), full_name: f.full_name.value.trim() || null, designation: f.designation.value.trim() || null, staff_type: f.staff_type.value }).eq('id', f.dataset.person));
+          toast('Saved. It applies the next time they open a page.', 'success'); await draw();
+        } catch (err) { showError(err); }
       };
       $('[data-remove]', f)?.addEventListener('click', async () => {
-        if (!(await confirmDialog('Remove staff access?', 'They keep their account as a customer but can no longer open the administration area.', 'Remove'))) return;
-        try { must(await ctx.db.from('profiles').update({ role: 'customer', permissions: null }).eq('id', f.dataset.person)); toast('Staff access removed.', 'success'); await draw(); } catch (err) { showError(err); }
+        if (!(await confirmDialog('Remove access?', 'They keep their account as a customer but can no longer open the administration area.', 'Remove'))) return;
+        try { must(await ctx.db.from('profiles').update({ role: 'customer', permissions: null }).eq('id', f.dataset.person)); toast('Access removed.', 'success'); await draw(); } catch (err) { showError(err); }
       });
     });
+    const defaults = $('[data-role-defaults]', pane);
+    defaults.closest('details').addEventListener('toggle', () => { if (!defaults.innerHTML) roles(defaults).catch(showError); });
   };
   try { await draw(); } catch (err) { showError(err); }
 }
@@ -315,7 +330,7 @@ function myPassword() {
 }
 
 export async function render() {
-  const tabs = [...PAGES, ...(ctx.isAdmin() ? [['__staff', 'Staff & access'], ['__roles', 'Role defaults'], ['__import', 'Import starter content']] : []), ['__password', 'My password & Face ID']];
+  const tabs = [...PAGES, ...(ctx.isAdmin() ? [['__staff', 'Roles & permissions'], ['__import', 'Import starter content']] : []), ['__password', 'My password & Face ID']];
   area().innerHTML = `<div class="settings-layout"><nav class="settings-nav">${tabs.map(([k, l], i) => `<button class="${i === 0 ? 'is-active' : ''}" data-set="${esc(k)}">${esc(l)}</button>`).join('')}
     <a class="small mt-1" href="${url('index.html')}" target="_blank">Open website ↗</a></nav><div data-pane></div></div>`;
   wireForm(area());

@@ -32,7 +32,7 @@ const MODULE = {
 };
 
 /** Shared context for admin modules */
-export const ctx = { db: null, profile: null, perms: new Set(), can: (p) => ctx.perms.has(p), isAdmin: () => ctx.profile?.role === 'admin' };
+export const ctx = { db: null, profile: null, perms: new Set(), levels: {}, can: (p) => ctx.perms.has(p), level: (p) => ctx.levels[p] || null, isAdmin: () => ctx.profile?.role === 'admin' };
 
 function frame(page, title, inner) {
   const items = NAV.filter(([, , , perm]) => !perm || ctx.can(perm));
@@ -72,12 +72,14 @@ export async function boot(page) {
     ctx.profile = await currentProfile();
     if (!ctx.profile || ctx.profile.role === 'customer') { location.replace(loginUrl('admin')); return; }
     // Admins: everything. Other staff: the sections an admin picked for them, else their role's defaults.
+    // Levels: 'all', or 'own' (Content only: add, edit and delete their own posts).
     if (ctx.profile.role !== 'admin' && ctx.profile.permissions != null) {
-      ctx.perms = new Set(String(ctx.profile.permissions).split(',').filter(Boolean));
+      ctx.levels = Object.fromEntries(String(ctx.profile.permissions).split(',').filter(Boolean).map((t) => { const [s, l] = t.split(':'); return [s, l === 'own' ? 'own' : 'all']; }));
     } else {
       const { data } = await ctx.db.from('role_permissions').select('perm').eq('role', ctx.profile.role);
-      ctx.perms = new Set((data || []).map((r) => r.perm));
+      ctx.levels = Object.fromEntries((data || []).map((r) => [r.perm, 'all']));
     }
+    ctx.perms = new Set(Object.keys(ctx.levels));
     const need = NAV.find(([p]) => p === page)?.[3];
     frame(page, title, '<p class="muted">Loading…</p>');
     if (need && !ctx.can(need)) { area().innerHTML = `<p class="notice error">You do not have access to ${esc(title)}. Ask an administrator to give you access in Settings → Staff & access.</p>`; return; }
