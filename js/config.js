@@ -12,10 +12,11 @@
    feature explains that the backend is not yet configured.
    ========================================================================== */
 
-// On the Hostinger sites the backend is the site's own PHP API in /api (same address,
-// same requests as Supabase). GitHub Pages keeps using Supabase until the switch-over.
-const HOSTINGER_API_HOSTS = ['test.crdc.co.in'];
-const ON_HOSTINGER = HOSTINGER_API_HOSTS.includes(globalThis.location?.hostname);
+// On Hostinger (test.crdc.co.in, its www. form, or hPanel's preview address) the backend is
+// the site's own PHP API in /api (same address, same requests as Supabase).
+// GitHub Pages and local previews keep using Supabase until the switch-over.
+const HOST = globalThis.location?.hostname || '';
+const ON_HOSTINGER = HOST !== '' && !HOST.endsWith('github.io') && !['localhost', '127.0.0.1'].includes(HOST);
 
 export const CONFIG = {
   SUPABASE_URL: ON_HOSTINGER ? `${globalThis.location.origin}/api` : 'https://uqnfkazvvkdewbgftnig.supabase.co',
