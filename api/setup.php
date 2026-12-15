@@ -241,6 +241,14 @@ try {
     $hadStudents = (int) $pdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'student_profiles'")->fetchColumn();
     $pdo->exec((string) file_get_contents(dirname(__DIR__) . '/database/mysql/students.sql'));
     if (!$hadStudents) $say('database upgraded: student community added');
+    // GST & Invoice: HSN/SAC code table (starter list loaded once), code imports and manual bills.
+    $hadBills = (int) $pdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'bills'")->fetchColumn();
+    $pdo->exec((string) file_get_contents(dirname(__DIR__) . '/database/mysql/billing.sql'));
+    if (!(int) $pdo->query('SELECT COUNT(*) FROM tax_codes')->fetchColumn()) {
+        $pdo->exec((string) file_get_contents(dirname(__DIR__) . '/database/mysql/tax_codes_seed.sql'));
+        $say('HSN/SAC codes: starter list loaded (' . (int) $pdo->query('SELECT COUNT(*) FROM tax_codes')->fetchColumn() . ' codes)');
+    }
+    if (!$hadBills) $say('database upgraded: GST & non-GST bills added');
     // Once: the Daily Journal and the Creative Editor became their own permission categories. Staff keep
     // what they could do before (journal posts were part of Content & Posts; images part of each section).
     $done = (int) $pdo->query("SELECT COUNT(*) FROM counters WHERE name = 'upgrade:studio-perms'")->fetchColumn();

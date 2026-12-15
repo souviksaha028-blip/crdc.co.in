@@ -175,6 +175,7 @@ final class Activity
             'artworks', 'artwork_categories', 'artwork_series' => 'artworks',
             'collaborators', 'professions' => 'collaborators',
             'student_profiles', 'student_posts' => 'students',
+            'bills', 'tax_codes', 'tax_code_imports' => 'billing',
             'services', 'service_categories' => 'pricing',
             'courses', 'course_registrations' => 'courses',
             'bookings', 'booking_settings' => 'bookings',

@@ -28,6 +28,7 @@ export const NAV = [
   ['admin-collaborators', 'collaborators.html', 'Collaboration Management', 'collaborators'],
   ['admin-students', 'students.html', 'Student Community', 'students'],
   ['admin-orders', 'orders.html', 'Orders', 'orders'],
+  ['admin-bills', 'bills.html', 'GST & Invoice', 'billing'],
   ['admin-pricing', 'pricing.html', 'Services & pricing', 'pricing'],
   ['admin-courses', 'courses.html', 'Courses', 'courses'],
   ['admin-media', 'media.html', 'Media Library', 'media'],
@@ -41,7 +42,7 @@ const MODULE = {
   'admin-pricing': './pricing.js', 'admin-courses': './courses.js', 'admin-customers': './customers.js', 'admin-settings': './settings.js',
   'admin-account': './account.js', 'admin-approvals': './approvals.js', 'admin-activity': './activity.js',
   'admin-journal': './journal.js', 'admin-media': './media.js', 'admin-custom-booking': './custombooking.js',
-  'admin-collaborators': './collaborators.js', 'admin-students': './students.js',
+  'admin-collaborators': './collaborators.js', 'admin-students': './students.js', 'admin-bills': './bills.js',
 };
 
 /**

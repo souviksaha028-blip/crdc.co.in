@@ -36,6 +36,7 @@ final class Functions
             'media' => Media::route($cfg),
             'professions' => Collaborators::route(),
             'students' => Students::route(),
+            'bills' => Bills::route(),
             default => throw new HttpError(404, 'Function not found'),
         };
     }

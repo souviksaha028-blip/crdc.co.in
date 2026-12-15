@@ -117,6 +117,7 @@ ADMIN = [
     ("students.html", "admin-students", "Student Community"),
     ("collaborators.html", "admin-collaborators", "Collaboration Management"),
     ("orders.html", "admin-orders", "Orders"),
+    ("bills.html", "admin-bills", "GST & Invoice"),
     ("pricing.html", "admin-pricing", "Services & pricing"),
     ("requests.html", "admin-requests", "Requests & quotations"),
     ("customers.html", "admin-customers", "Customers"),

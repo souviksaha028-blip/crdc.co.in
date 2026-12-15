@@ -95,6 +95,11 @@ final class Access
             'process' => 'Process order-related updates (notes and emails to the client)',
             'cancel' => 'Cancel orders',
         ], 'Work'],
+        'billing' => ['GST & Invoice', 'Bills raised by hand: GST tax invoices and non-GST bills, with HSN/SAC codes. Issuing GST tax invoices, cancelling issued bills, the bill settings (GSTIN, state, bank) and importing HSN/SAC codes stay with the administrator.', [
+            'view' => 'View bills and HSN/SAC codes',
+            'create' => 'Prepare and edit draft bills',
+            'issue' => 'Issue non-GST bills (a number is given and the bill is frozen)',
+        ], 'Work'],
         'pricing' => ['Services & Pricing', 'Consultation services, their categories and prices.', [
             'view' => 'View services and prices',
             'manage' => 'Edit services, categories and prices (as a draft for approval)',
@@ -187,7 +192,7 @@ final class Access
     private const FULL_ONLY = ['content.edit_all', 'content.delete', 'content.categories', 'research.edit_all', 'research.delete', 'research.settings',
         'bookings.cancel', 'bookings.settings', 'bookings.links', 'journal.edit_all', 'journal.categories',
         'media.edit_original', 'media.edit_all', 'media.delete', 'calendar.delete', 'calendar.settings', 'requests.quote_approve', 'requests.receipts', 'requests.delete',
-        'artworks.delete', 'artworks.price', 'artworks.taxonomy', 'collaborators.professions', 'collaborators.delete', 'students.delete', 'orders.cancel'];
+        'artworks.delete', 'artworks.price', 'artworks.taxonomy', 'collaborators.professions', 'collaborators.delete', 'students.delete', 'orders.cancel', 'billing.issue'];
 
     public static function level(string $token): string
     {
@@ -574,7 +579,7 @@ final class Access
         return $row;
     }
 
-    private static function stripBank(mixed $v): mixed
+    public static function stripBank(mixed $v): mixed
     {
         if (!is_array($v)) return $v;
         foreach (self::BANK_KEYS as $k) unset($v[$k]);

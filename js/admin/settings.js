@@ -37,7 +37,7 @@ const EXTRA = {
   'page:fellowship': { title: 'A year inside the laboratory.', status: 'The first call for applications will be announced here and in the newsletter.', body: '' },
   'page:privacy': { body: '', updated: '' },
   tax: { legal_name: '', tagline: 'Creative Research • Conservation • Innovation', subline: '', address: '', phone: '', email: '', logo: '',
-    gstin: '', pan: '', udyam: '', state: '', signatory: '', signatory_title: '',
+    gstin: '', pan: '', udyam: '', state: 'West Bengal', signatory: '', signatory_title: '',
     account_name: '', bank_name: '', account_no: '', ifsc: '', branch: '', upi: '',
     terms: 'Payment due within 15 days. Thank you for supporting original art.',
     gst_quotes: false, gst_consultations: false, gst_artworks: false },

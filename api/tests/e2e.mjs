@@ -1129,6 +1129,109 @@ await step('students: direct (B) and restricted (C) modes, hide/hold, suspend; a
   }
 });
 
+const bill = (c, body) => c.functions.invoke('bills', { body });
+const st = (r) => r.error?.context?.status;
+
+await step('bills: type first, totals worked out on the server, non-GST until CRDC has a GSTIN', async () => {
+  assert.ok((await boss.from('bills').select('*')).error, 'bills are not in the data API');
+  assert.equal(st(await bill(anon, { action: 'list' })), 401);
+  assert.equal(st(await bill(sam, { action: 'list' })), 403, 'customers cannot list bills');
+  assert.equal(st(await bill(nina, { action: 'save', kind: 'non_gst', customer: { name: 'X' } })), 403, 'preparing bills needs billing.create');
+  ok(await manage(boss, { action: 'update', user_id: ninaId, category: 'billing', actions: ['billing.view', 'billing.create', 'billing.issue'] }));
+  const s0 = ok(await bill(nina, { action: 'settings' }));
+  assert.equal(s0.registered, false, 'no GSTIN saved yet');
+  await denied(bill(nina, { action: 'save', customer: { name: 'X' } }), 'the type is chosen first');
+  const nb = ok(await bill(nina, { action: 'save', kind: 'non_gst', total_paise: 1, customer: { name: 'Sam Roy', email: 'SAM@example.com', state: 'West Bengal' },
+    items: [{ label: 'Pigment workshop', qty: 2, rate_paise: 100000, gst_rate: 18 }, { label: '' }] })).bill;
+  assert.equal(nb.status, 'draft'); assert.equal(nb.number ?? null, null);
+  assert.equal(nb.total_paise, 200000, 'total from the lines, not from the browser');
+  assert.equal(nb.tax_paise, 0, 'no GST on a non-GST bill');
+  assert.equal(nb.items.length, 1); assert.equal(nb.items[0].gst_rate, null);
+  assert.equal(nb.supplier.title, 'Bill'); assert.ok(/not registered/i.test(nb.supplier.declaration));
+  assert.equal(nb.user_id, samId, 'linked to the customer account by email');
+  await denied(bill(nina, { action: 'save', id: nb.id, kind: 'gst', customer: { name: 'Sam', gstin: 'BAD' }, items: [] }), 'a bad customer GSTIN is refused');
+  await denied(bill(nina, { action: 'save', kind: 'non_gst', customer: { name: 'Sam', state: 'Atlantis' } }), 'states come from the list');
+  // A GST draft can be prepared now, but not issued until CRDC's GSTIN is saved, and only by the administrator.
+  const g = ok(await bill(nina, { action: 'save', kind: 'gst', customer: { name: 'Studio Pvt Ltd', state: 'West Bengal', gstin: '19AAACS1234K1Z2' }, place_of_supply: 'West Bengal',
+    items: [{ label: 'Restoration of a painting', hsn: '998729', qty: 1, rate_paise: 1000000, gst_rate: 18 }, { label: 'Painting', hsn: '9701', qty: 2, rate_paise: 250050, gst_rate: 5 }] })).bill;
+  assert.equal(st(await bill(nina, { action: 'issue', id: g.id })), 403, 'GST tax invoices: administrator only');
+  assert.equal(st(await bill(boss, { action: 'issue', id: g.id })), 409, 'no GSTIN yet');
+  await denied(bill(nina, { action: 'save', kind: 'gst', customer: { name: 'Y', state: 'Maharashtra', gstin: '19AAACS1234K1Z2' } }), 'GSTIN state code must match the state');
+  const tax = ok(await boss.from('site_settings').select('value').eq('key', 'tax').single()).value;
+  ok(await boss.from('site_settings').update({ value: { ...tax, gstin: '19ABCDE1234F1Z5', state: 'West Bengal' } }).eq('key', 'tax'));
+  assert.equal(ok(await bill(nina, { action: 'settings' })).registered, true);
+  // Same state: CGST + SGST. 10,000.00 @18% + 2 x 2,500.50 @5% = 15,001.00 taxable, 2,050.05 GST, total rounded to the rupee.
+  let r = ok(await bill(nina, { action: 'save', id: g.id, customer: g.customer, place_of_supply: 'West Bengal', items: g.items })).bill;
+  assert.equal(r.kind, 'gst', 'the type never changes');
+  assert.deepEqual([r.taxable_paise, r.tax_paise, r.cgst_paise, r.sgst_paise, r.igst_paise, r.total_paise, r.round_off_paise], [1500100, 205005, 102502, 102503, 0, 1705100, -5]);
+  r = ok(await bill(nina, { action: 'save', id: g.id, customer: { ...g.customer, state: 'Maharashtra', gstin: '' }, place_of_supply: 'Maharashtra', items: g.items })).bill;
+  assert.deepEqual([r.cgst_paise, r.sgst_paise, r.igst_paise], [0, 0, 205005], 'another state: IGST');
+  const inc = ok(await bill(nina, { action: 'save', kind: 'gst', price_mode: 'inclusive', customer: { name: 'Walk-in' }, place_of_supply: 'West Bengal', items: [{ label: 'Print', hsn: '4911', qty: 1, rate_paise: 1180000, gst_rate: 18 }] })).bill;
+  assert.deepEqual([inc.taxable_paise, inc.tax_paise, inc.total_paise], [1000000, 180000, 1180000], 'prices that include GST');
+  await denied(bill(boss, { action: 'save', id: inc.id, items: [{ label: 'Print', qty: 1, rate_paise: 100, gst_rate: 12 }], customer: { name: 'W' } }), '12% is no longer a GST rate');
+  const nohsn = ok(await bill(boss, { action: 'save', kind: 'gst', customer: { name: 'Z' }, place_of_supply: 'West Bengal', items: [{ label: 'Thing', qty: 1, rate_paise: 100, gst_rate: 18 }] })).bill;
+  await denied(bill(boss, { action: 'issue', id: nohsn.id }), 'every line needs a code');
+  ok(await bill(boss, { action: 'delete', id: nohsn.id }));
+  // Issue: next number in the series for the financial year, then frozen.
+  const gi = ok(await bill(boss, { action: 'issue', id: g.id })).bill;
+  assert.match(gi.number, /^TI\/\d\d-\d\d\/00001$/);
+  assert.equal(gi.status, 'issued'); assert.equal(gi.supplier.gstin, '19ABCDE1234F1Z5'); assert.equal(gi.supplier.title, 'Tax Invoice');
+  assert.equal(st(await bill(boss, { action: 'save', id: g.id, customer: { name: 'Changed' }, items: [] })), 409, 'issued bills cannot be edited');
+  assert.equal(st(await bill(boss, { action: 'delete', id: g.id })), 409, 'or deleted');
+  assert.equal(st(await bill(boss, { action: 'issue', id: g.id })), 409, 'or issued twice');
+  const future = new Date(Date.now() + 3 * 864e5).toISOString().slice(0, 10);
+  ok(await bill(nina, { action: 'save', id: nb.id, bill_date: future, customer: nb.customer, items: nb.items }));
+  await denied(bill(nina, { action: 'issue', id: nb.id }), 'no bills dated in the future');
+  ok(await bill(nina, { action: 'save', id: nb.id, customer: nb.customer, items: nb.items }));
+  const ni = ok(await bill(nina, { action: 'issue', id: nb.id })).bill;
+  assert.match(ni.number, /^BL\/\d\d-\d\d\/00001$/, 'non-GST bills have their own series');
+  assert.equal(ni.supplier.title, 'Bill of Supply', 'once registered, a non-GST bill is a bill of supply');
+  assert.equal(ni.supplier.account_no, undefined, 'staff never see the bank account');
+  assert.equal(ok(await bill(boss, { action: 'get', id: ni.id })).bill.supplier.account_no, '123456789012');
+  // The customer sees their issued bill, nothing else.
+  const mine = ok(await bill(sam, { action: 'mine' })).bills;
+  assert.deepEqual(mine.map((x) => x.number), [ni.number]);
+  assert.equal(ok(await bill(sam, { action: 'get', id: ni.id })).bill.total_paise, 200000);
+  assert.equal(st(await bill(sam, { action: 'get', id: g.id })), 404, 'not someone else’s bill');
+  assert.equal(st(await bill(sam, { action: 'get', id: inc.id })), 404, 'not a draft');
+  // Cancel: administrator only, with a reason; the number stays.
+  assert.equal(st(await bill(nina, { action: 'cancel', id: gi.id, reason: 'x' })), 403);
+  await denied(bill(boss, { action: 'cancel', id: gi.id, reason: '' }), 'a reason is needed');
+  const gc = ok(await bill(boss, { action: 'cancel', id: gi.id, reason: 'Wrong customer' })).bill;
+  assert.equal(gc.status, 'cancelled'); assert.equal(gc.number, gi.number);
+  const copy = ok(await bill(nina, { action: 'duplicate', id: gi.id })).bill;
+  assert.equal(copy.status, 'draft'); assert.equal(copy.kind, 'gst'); assert.equal(copy.items.length, 2);
+  const next = ok(await bill(boss, { action: 'issue', id: copy.id })).bill;
+  assert.match(next.number, /\/00002$/, 'numbers are never reused');
+  const log = await mysql("SELECT GROUP_CONCAT(DISTINCT action ORDER BY action) FROM audit_log WHERE section = 'billing'");
+  for (const a of ['bill.create', 'bill.edit', 'bill.issue', 'bill.cancel', 'bill.delete_draft']) assert.ok(log.includes(a), `activity log has ${a}`);
+});
+
+await step('bills: HSN/SAC codes show their source; CSV import is previewed, then confirmed (administrator)', async () => {
+  const { codes } = ok(await bill(nina, { action: 'codes', q: '9701' }));
+  assert.equal(codes[0].rate, 5); assert.match(codes[0].source, /CRDC list/); assert.equal(codes[0].verified_on, null);
+  assert.ok(ok(await bill(nina, { action: 'codes', q: 'restoration' })).codes.some((c) => c.code === '998729' && c.kind === 'sac'));
+  assert.equal(st(await bill(sam, { action: 'codes' })), 403);
+  assert.equal(st(await bill(nina, { action: 'code_save', code: '4421', description: 'x', rate: 18 })), 403, 'codes: administrator only');
+  assert.equal(st(await bill(nina, { action: 'codes_import', rows: [{ code: '4421', description: 'x' }], source: 's' })), 403);
+  const rows = [{ code: '9701', description: 'Paintings, drawings and pastels executed entirely by hand; collages, mosaics', rate: '5%' },
+    { code: '4421', description: 'Other articles of wood', rate: '18' }, { code: 'abc', description: 'Bad' }, { code: '9703', description: 'Sculptures', rate: '12' }];
+  await denied(bill(boss, { action: 'codes_import', rows }), 'the source is required');
+  const before = Number(await mysql('SELECT COUNT(*) FROM tax_codes'));
+  const pv = ok(await bill(boss, { action: 'codes_import', rows, source: 'Accountant sheet Dec 2026', verified_on: '2026-12-15' }));
+  assert.equal(pv.preview, true);
+  assert.deepEqual(pv.summary, { added: 1, updated: 1, unchanged: 0, skipped: 2 });
+  assert.equal(Number(await mysql('SELECT COUNT(*) FROM tax_codes')), before, 'the preview saves nothing');
+  const ap = ok(await bill(boss, { action: 'codes_import', rows, source: 'Accountant sheet Dec 2026', verified_on: '2026-12-15', apply: true, file_name: 'codes.csv' }));
+  assert.deepEqual(ap.summary, pv.summary);
+  const c97 = ok(await bill(nina, { action: 'codes', q: '9701' })).codes[0];
+  assert.equal(c97.verified_on, '2026-12-15'); assert.equal(c97.source, 'Accountant sheet Dec 2026');
+  assert.equal(ok(await bill(nina, { action: 'imports' })).imports[0].file_name, 'codes.csv');
+  const saved = ok(await bill(boss, { action: 'code_save', code: '4421', description: 'Other articles of wood', rate: '', source: 'Typed', active: false })).code;
+  assert.equal(saved.rate, null); assert.equal(saved.active, false);
+  assert.ok(!ok(await bill(nina, { action: 'codes', q: '4421' })).codes.some((c) => c.id === saved.id), 'switched-off codes are not offered');
+});
+
 await step('administrator: full access, sees bank details, old section permissions still understood', async () => {
   const tax = ok(await boss.from('site_settings').select('value').eq('key', 'tax').single()).value;
   assert.equal(tax.account_no, '123456789012');

@@ -396,3 +396,40 @@ button.je-card { cursor: pointer; }
 .admin-tabs a { padding: .6rem 1rem; text-decoration: none; color: var(--muted); border-bottom: 2px solid transparent; margin-bottom: -1px; font-weight: 500; }
 .admin-tabs a.is-active { color: var(--midnight); border-color: var(--gold); }
 .status-flags { display: flex; flex-wrap: wrap; gap: .3rem; }
+
+/* GST & Invoice (js/admin/bills.js) */
+.bill-kinds { display: grid; gap: .8rem; }
+.bill-kind { display: grid; grid-template-columns: auto 1fr; gap: .2rem .7rem; padding: .9rem 1rem; border: 1px solid var(--line); cursor: pointer; background: #fff; }
+.bill-kind input { grid-row: span 3; margin-top: .25rem; }
+.bill-kind:has(input:checked) { border-color: var(--gold, #b08d57); box-shadow: inset 3px 0 0 var(--gold, #b08d57); }
+.bill-kind span { font-size: .88rem; }
+.warn-text { color: #9a5b12; }
+.bl-table td { vertical-align: top; padding: .35rem .3rem; }
+dialog.side-panel .bl-table input, dialog.side-panel .bl-table select, dialog.side-panel .bl-table textarea { width: 100%; min-width: 0; box-sizing: border-box; padding: .4rem .45rem; font-size: .88rem; height: auto; min-height: 2.2rem; }
+dialog.side-panel .bl-table select { padding: .4rem 1.5rem .4rem .4rem !important; background-position: right .3rem center; }
+dialog.side-panel .bl-table input[type=number] { -moz-appearance: textfield; } dialog.side-panel .bl-table input[type=number]::-webkit-inner-spin-button { display: none; }
+.bl-table .bl-details { margin-top: .25rem; font-size: .8rem; resize: vertical; }
+.bl-table { table-layout: fixed; width: 100%; min-width: 640px; }
+.bl-table th:nth-child(2) { width: 132px; } .bl-table th:nth-child(3) { width: 66px; } .bl-table th:nth-child(4) { width: 86px; }
+.bl-table th:nth-child(5) { width: 100px; } .bl-table th.bl-g { width: 108px; } .bl-table th.bl-a { width: 100px; } .bl-table th:last-child { width: 30px; }
+.bl-table [data-rm] { background: none; border: 0; cursor: pointer; color: var(--cinnabar, #a33); font-size: 1.1rem; padding: .4rem 0; }
+dialog.side-panel .bl-table .bl-details { min-height: 0; height: 2.1rem; }
+.bl-code { display: flex; }
+.bl-code input { flex: 1; min-width: 0; }
+.bl-code .hsn-btn { position: static; transform: none; width: 1.8rem; height: auto; border-radius: 0; border: 1px solid var(--line); border-left: 0; background: #fff; padding: 0 .4rem; cursor: pointer; }
+dialog.side-panel.wide .sp-body { overflow-x: hidden; }
+.bl-amt { white-space: nowrap; padding-top: .7rem !important; }
+.bl-totals { display: grid; justify-content: end; margin-top: 1rem; }
+.bl-totals .tb-totals { min-width: 280px; border-collapse: collapse; }
+.bl-totals .tb-totals td { padding: .25rem .4rem; }
+.bl-totals .tb-totals .grand td { border-top: 1px solid var(--ink, #1d2326); font-weight: 600; }
+.code-results { max-height: 52vh; overflow: auto; }
+.code-group { margin: 1rem 0 .3rem; font: 600 .72rem/1.3 var(--f-sans); letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+.code-o { display: grid; gap: .15rem; width: 100%; text-align: left; padding: .55rem .7rem; border: 1px solid var(--line); background: #fff; margin-bottom: .35rem; cursor: pointer; }
+.code-o:hover, .code-o:focus-visible { border-color: var(--gold, #b08d57); }
+.code-desc { font-size: .9rem; }
+.code-top { display: flex; align-items: center; gap: .5rem; }
+.code-o small { font-size: .76rem; }
+.bill-preview { background: #fff; padding: 1rem; border: 1px solid var(--line); overflow: auto; }
+.wrap-gap { flex-wrap: wrap; gap: .8rem; }
+.row-link { cursor: pointer; } .row-link:hover td { background: rgba(176, 141, 87, .07); }

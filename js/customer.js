@@ -12,6 +12,7 @@ import { isConfigured, CONFIG } from './config.js';
 import { requireUser, currentProfile, signOut } from './session.js';
 import { stepper, paymentSummary, paymentDetailsHTML, support, supportHTML, isMade, STAGE_LABEL, PART_LABEL } from './fulfil.js';
 import { billDocHTML, paintBillQR } from './hsn.js';
+import { billHTML, KIND_LABEL } from './bills.js';
 
 const view = () => $('[data-view]');
 let db; let user; let profile; let tz;
@@ -63,7 +64,13 @@ async function dashboard() {
     <h2 class="h3 mt-3">Payment history</h2>
     ${(pays.data || []).length ? `<div class="table-wrap"><table class="data"><thead><tr><th>Date</th><th>For</th><th>Amount</th><th>Invoice</th></tr></thead><tbody>
       ${pays.data.map((p) => `<tr><td>${esc(fmtDate(p.paid_at || p.created_at, { dateStyle: 'medium' }))}</td><td>${esc(statusLabel(p.purpose))}${p.part ? ' · ' + esc(p.part) : ''}</td><td>${money(p.amount_paise, p.currency)}</td>
-        <td>${p.invoices?.[0] || p.invoices?.id ? `<a href="${url('customer/invoice.html?id=' + (p.invoices.id || p.invoices[0].id))}">${esc(p.invoices.number || p.invoices[0].number)}</a>` : '—'}</td></tr>`).join('')}</tbody></table></div>` : empty('No payments yet.')}`;
+        <td>${p.invoices?.[0] || p.invoices?.id ? `<a href="${url('customer/invoice.html?id=' + (p.invoices.id || p.invoices[0].id))}">${esc(p.invoices.number || p.invoices[0].number)}</a>` : '—'}</td></tr>`).join('')}</tbody></table></div>` : empty('No payments yet.')}<div data-my-bills></div>`;
+  invoke('bills', { action: 'mine' }).then(({ bills }) => {
+    if (!bills?.length) return;
+    $('[data-my-bills]').innerHTML = `<h2 class="h3 mt-3">Bills from CRDC</h2><div class="table-wrap"><table class="data"><thead><tr><th>Date</th><th>Bill</th><th>Amount</th><th></th></tr></thead><tbody>
+      ${bills.map((b) => `<tr><td>${esc(fmtDate(b.bill_date, { dateStyle: 'medium' }))}</td><td>${esc(KIND_LABEL[b.kind])} ${esc(b.number)}${b.status === 'cancelled' ? ' <span class="badge">Cancelled</span>' : ''}</td><td>${money(b.total_paise)}</td>
+        <td><a href="${url('customer/invoice.html?bill=' + b.id)}">Open</a></td></tr>`).join('')}</tbody></table></div>`;
+  }).catch(() => {});
   view().addEventListener('click', async (e) => {
     if (e.target.closest('[data-read-all]')) { await db.from('notifications').update({ read_at: new Date().toISOString() }).is('read_at', null); dashboard(); }
     const n = e.target.closest('[data-note]'); if (n) await db.from('notifications').update({ read_at: new Date().toISOString() }).eq('id', n.dataset.note);
@@ -387,8 +394,23 @@ async function profilePage() {
   list();
 }
 
+/* --------------------------------------------- bills made by CRDC staff -- */
+async function billPage() {
+  let b;
+  try { b = (await invoke('bills', { action: 'get', id: qs('bill') })).bill; } catch { b = null; }
+  if (!b) { layout('', 'Bill', empty('Bill not found.')); return; }
+  document.title = `${b.supplier?.title || KIND_LABEL[b.kind]} ${b.number || ''} — CRDC`;
+  const { getSetting } = await import('./database.js');
+  const [site, sup] = await Promise.all([getSetting('site'), support()]);
+  view().innerHTML = `<section class="invoice-page"><div class="invoice">${billHTML(b, { site, sup })}
+    <div class="flex mt-2 no-print"><button class="btn" onclick="print()">Print / save as PDF</button><a class="btn ghost" href="${url(profile && profile.role !== 'customer' ? 'admin/bills.html' : 'customer/dashboard.html')}">Back</a></div>
+    <p class="small muted no-print">On a phone, choose “Save as PDF” as the printer.</p>
+  </div></section>`;
+}
+
 /* ------------------------------------------------------------- invoice -- */
 async function invoice() {
+  if (qs('bill')) return billPage();
   const inv = must(await db.from('invoices').select('*').eq('id', qs('id')).maybeSingle());
   if (!inv) { layout('', 'Invoice', empty('Invoice not found.')); return; }
   const tax = inv.tax || {}; const gstOn = tax.mode && tax.mode !== 'none' && tax.gstin;
