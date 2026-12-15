@@ -4,7 +4,7 @@ Every file of the website has a **number**. Source files (HTML, CSS, JS…) also
 
 > **Why the numbers are not in the file names:** a website links its pages by file name (`pages/about/about.html`, `css/style.css`…) and Google already knows these addresses. Renaming to `102-about.html` would break every link, the menu, and the address `crdc.co.in/pages/about/about.html`. So the number lives in this map and inside the file instead.
 
-**Total: 235 files, 25.8 MB.** Biggest: the video #803 (8.7 MB) and the docs screenshot #946 (5.7 MB, not part of the live site).
+**Total: 240 files, 25.8 MB.** Biggest: the video #803 (8.7 MB) and the docs screenshot #946 (5.7 MB, not part of the live site).
 
 ## Quick guide — "I want to change…"
 
@@ -119,11 +119,11 @@ Staff only: crdc.co.in/admin/… Each page's code is in js/admin/ (700s), style 
 | **303** | [`admin/content.html`](../admin/content.html) | Content (journal, gallery, publications, timeline…) | Code: js/admin/content.js (#704) | 1.1 KB |
 | **304** | [`admin/research.html`](../admin/research.html) | Research entries | Code: #704 | 1.1 KB |
 | **305** | [`admin/bookings.html`](../admin/bookings.html) | Bookings (approve, links, refunds) | Code: js/admin/bookings.js (#705) | 1.1 KB |
-| **306** | [`admin/calendar.html`](../admin/calendar.html) | Calendar & availability (hours, holidays) | Code: js/admin/calendar.js (#706) | 1.1 KB |
+| **306** | [`admin/calendar.html`](../admin/calendar.html) | Booking Availability: window, hours, holidays, leave | Code: js/admin/calendar.js (#706) | 1.1 KB |
 | **307** | [`admin/requests.html`](../admin/requests.html) | Requests & quotations | Code: js/admin/requests.js (#707) | 1.1 KB |
 | **308** | [`admin/artworks.html`](../admin/artworks.html) | Artworks catalogue (shop) | Code: js/admin/artworks.js (#708) | 1.1 KB |
 | **309** | [`admin/orders.html`](../admin/orders.html) | Artwork orders, shipping, invoices | Code: js/admin/orders.js (#709) | 1.1 KB |
-| **310** | [`admin/pricing.html`](../admin/pricing.html) | Services & pricing | Code: js/admin/pricing.js (#710) | 1.1 KB |
+| **310** | [`admin/pricing.html`](../admin/pricing.html) | Consultancy & Teaching Services | Code: js/admin/pricing.js (#710) | 1.1 KB |
 | **311** | [`admin/courses.html`](../admin/courses.html) | Courses & workshop registrations | Code: js/admin/courses.js (#711) | 1.1 KB |
 | **312** | [`admin/customers.html`](../admin/customers.html) | Customers & staff roles | Code: js/admin/customers.js (#712) | 1.1 KB |
 | **313** | [`admin/settings.html`](../admin/settings.html) | Settings (site text, colours, logo, menu, contact) | Code: js/admin/settings.js (#713) | 1.1 KB |
@@ -137,6 +137,7 @@ Staff only: crdc.co.in/admin/… Each page's code is in js/admin/ (700s), style 
 | **321** | [`admin/students.html`](../admin/students.html) | Student Community admin page | Code: js/admin/students.js (#731) | 1.2 KB |
 | **322** | [`admin/bills.html`](../admin/bills.html) | GST & Invoice admin page | Code: js/admin/bills.js (#732) | 1.2 KB |
 | **323** | [`admin/design.html`](../admin/design.html) | Homepage Design Studio admin page | Code: js/admin/design.js (#733) | 1.2 KB |
+| **324** | [`admin/consultants.html`](../admin/consultants.html) | Consultants admin page | Code: js/admin/consultants.js (#735) | 1.2 KB |
 
 ## 4 · DESIGN / STYLE — CSS (400–499) — folder css/
 
@@ -210,11 +211,11 @@ One file per group of public pages.
 | **703** | [`js/admin/dashboard.js`](../js/admin/dashboard.js) | Dashboard | #302 | 5.0 KB |
 | **704** | [`js/admin/content.js`](../js/admin/content.js) | Content + Research editor | #303, #304 | 12.6 KB |
 | **705** | [`js/admin/bookings.js`](../js/admin/bookings.js) | Bookings | #305 | 7.6 KB |
-| **706** | [`js/admin/calendar.js`](../js/admin/calendar.js) | Calendar & availability | #306 | 10.2 KB |
+| **706** | [`js/admin/calendar.js`](../js/admin/calendar.js) | Booking Availability: advance window and release, month view, studio/service/consultant hours, holidays, blocked dates and slots, leave, booking rules | #306 | 10.2 KB |
 | **707** | [`js/admin/requests.js`](../js/admin/requests.js) | Requests & quotations | #307 | 27.7 KB |
 | **708** | [`js/admin/artworks.js`](../js/admin/artworks.js) | Artworks | #308 | 3.8 KB |
 | **709** | [`js/admin/orders.js`](../js/admin/orders.js) | Orders | #309 | 4.7 KB |
-| **710** | [`js/admin/pricing.js`](../js/admin/pricing.js) | Services & pricing | #310 | 5.5 KB |
+| **710** | [`js/admin/pricing.js`](../js/admin/pricing.js) | Consultancy & Teaching Services: categories, services (appointment/class/course, seats, ages, consultant, window, payment choice, policies), classes & sessions | #310 | 5.5 KB |
 | **711** | [`js/admin/courses.js`](../js/admin/courses.js) | Courses | #311 | 3.9 KB |
 | **712** | [`js/admin/customers.js`](../js/admin/customers.js) | Customers & staff | #312 | 5.4 KB |
 | **713** | [`js/admin/settings.js`](../js/admin/settings.js) | Settings | #313 | 19.9 KB |
@@ -239,6 +240,7 @@ One file per group of public pages.
 | **732** | [`js/admin/bills.js`](../js/admin/bills.js) | GST & Invoice: bills (type first, draft, issue, cancel, copy), HSN/SAC codes, CSV import | #322 | 33.2 KB |
 | **733** | [`js/admin/design.js`](../js/admin/design.js) | Homepage Design Studio: sections, layout, backgrounds, colours, AI assistant, draft/publish, versions | #323 | 48.2 KB |
 | **734** | [`js/admin/colorpicker.js`](../js/admin/colorpicker.js) | Full colour picker (HSB square, HEX/RGB/HSL, opacity, palettes, recent colours) | #733 | 11.5 KB |
+| **735** | [`js/admin/consultants.js`](../js/admin/consultants.js) | Consultants: profile, services they lead, staff account, daily limit, automatic assignment | #324 | 4.6 KB |
 
 ## 8 · PICTURES, LOGOS, FONTS, VIDEO (800–899) — folder assets/
 
@@ -375,6 +377,8 @@ Runs on Supabase, not on the website host. Change only if you know SQL/Deno.
 | **935** | [`database/mysql/billing.sql`](../database/mysql/billing.sql) | Tables for HSN/SAC codes, code imports and manual bills | Applied by api/setup.php | 5.0 KB |
 | **936** | [`database/mysql/tax_codes_seed.sql`](../database/mysql/tax_codes_seed.sql) | Starter HSN/SAC codes (from js/hsn.js), loaded once when the table is empty | Applied by api/setup.php | 11.0 KB |
 | **937** | [`database/mysql/ai.sql`](../database/mysql/ai.sql) | AI Image Assistant usage log (ai_jobs: who asked what, result, monthly count) | Applied by api/setup.php | 1.6 KB |
+| **938** | [`database/mysql/consult.sql`](../database/mysql/consult.sql) | Consultants, their services, group classes/courses (class_series) and their sessions | Applied by api/setup.php | 5.2 KB |
+| **939** | [`database/mysql/teaching_seed.php`](../database/mysql/teaching_seed.php) | Starter teaching categories and services (children, students, hobby), added hidden once | Used by api/setup.php | 3.3 KB |
 
 ## 10 · TOOLS, GUIDES, SITE FILES (930–999)
 
@@ -415,7 +419,7 @@ Runs on Hostinger beside the pages and replaces Supabase. Secrets are never in t
 | **1007** | [`api/lib/Hooks.php`](../api/lib/Hooks.php) | API: automatic steps on save (codes, notifications, quote maths) |  | 12.0 KB |
 | **1008** | [`api/lib/Rest.php`](../api/lib/Rest.php) | API: table reads and writes (filters, sorting, paging) |  | 23.1 KB |
 | **1009** | [`api/lib/Rpc.php`](../api/lib/Rpc.php) | API: database functions (slots, cancel, reschedule, stats) |  | 6.9 KB |
-| **1010** | [`api/lib/Booking.php`](../api/lib/Booking.php) | API: booking slots and payment holds (no double booking) |  | 19.5 KB |
+| **1010** | [`api/lib/Booking.php`](../api/lib/Booking.php) | API: availability (window, release, schedules, exceptions, consultants), booking calendar, slots, class seats, payment holds (no double booking) |  | 19.5 KB |
 | **1011** | [`api/lib/Payments.php`](../api/lib/Payments.php) | API: payment confirmation, invoices, automatic refunds |  | 14.4 KB |
 | **1012** | [`api/lib/Quotes.php`](../api/lib/Quotes.php) | API: quotation and GST calculation |  | 6.5 KB |
 | **1013** | [`api/lib/Razorpay.php`](../api/lib/Razorpay.php) | API helper: Razorpay |  | 2.8 KB |
@@ -444,6 +448,7 @@ Runs on Hostinger beside the pages and replaces Supabase. Secrets are never in t
 | **1037** | [`api/lib/Bills.php`](../api/lib/Bills.php) | API: GST & Invoice (bills, totals, numbering, cancel, HSN/SAC codes, imports) | functions/v1/bills | 31.6 KB |
 | **1038** | [`api/lib/Ai.php`](../api/lib/Ai.php) | API: AI Image Assistant (image edit through the server-side key, preview file, discard, monthly limit, history) | functions/v1/ai | 15.4 KB |
 | **1039** | [`api/lib/Design.php`](../api/lib/Design.php) | API: Homepage Design Studio (safe design format, staff locks, AI design assistant via Claude) | functions/v1/design | 32.5 KB |
+| **1040** | [`api/lib/Consult.php`](../api/lib/Consult.php) | API: consultant assignment (checks, emails, log), class and course scheduling | functions/v1/consult | 26.1 KB |
 
 ## Uploading changes to GitHub
 

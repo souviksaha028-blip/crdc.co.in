@@ -18,7 +18,7 @@ final class Policy
     /** Tables the data API serves at all. Login tables and counters are never exposed. */
     public const TABLES = [
         'role_permissions', 'profiles', 'site_settings', 'entries', 'service_categories', 'services', 'booking_settings',
-        'availability_rules', 'availability_exceptions', 'bookings', 'artworks', 'artwork_categories', 'artwork_series', 'collaborators', 'professions', 'orders', 'requests', 'quotes',
+        'availability_rules', 'availability_exceptions', 'bookings', 'consultants', 'consultant_services', 'class_series', 'class_sessions', 'artworks', 'artwork_categories', 'artwork_series', 'collaborators', 'professions', 'orders', 'requests', 'quotes',
         'quote_payments', 'request_updates', 'courses', 'course_registrations', 'payments', 'invoices', 'notifications',
         'newsletter_subscribers', 'page_views', 'audit_log', 'content_revisions', 'content_versions',
     ];
@@ -95,7 +95,13 @@ final class Policy
             'site_settings' => self::settingsRead(),
             'entries' => self::or([self::PUBLIC_ENTRY, []], self::entries('content', 'view', 'edit_own', 'create', 'delete'), self::entries('research', 'view', 'edit_own', 'create', 'delete'), self::entries('journal', 'view', 'edit_own', 'create', 'delete_own')),
             'service_categories', 'services' => self::any('pricing.manage', 'pricing.view') ? self::ALL : ['`is_active` = 1', []],
-            'booking_settings', 'availability_rules', 'availability_exceptions' => self::ALL,
+            'booking_settings', 'availability_rules', 'consultant_services' => self::ALL,
+            // Personal leave of consultants is for staff; clients see the studio's holidays and blocked dates.
+            'availability_exceptions' => self::any('calendar.view', 'bookings.view', 'consultants.view', 'consultants.assign') ? self::ALL : ['`consultant_id` IS NULL', []],
+            // Clients see active consultants (name, title, photo, biography); contact details are removed (Access::hidden).
+            'consultants' => self::any('consultants.view', 'consultants.assign', 'bookings.view', 'calendar.view', 'pricing.view') ? self::ALL : ['`is_active` = 1', []],
+            'class_series' => self::any('pricing.view', 'pricing.sessions', 'bookings.view') ? self::ALL : ["`status` = 'open'", []],
+            'class_sessions' => self::any('pricing.view', 'pricing.sessions', 'bookings.view') ? self::ALL : ["`status` = 'scheduled'", []],
             // Clients see their own bookings (not CRDC's unfinished drafts); staff who only make custom bookings see theirs.
             'bookings' => self::or(Ctx::uid() ? ["`user_id` = ? AND `status` <> 'draft'", [Ctx::uid()]] : null, self::when(self::any('bookings.view', 'calendar.view')),
                 self::p('bookings.custom') && Ctx::uid() ? ["`kind` = 'custom' AND (`created_by` = ? OR `assigned_to` = ?)", [Ctx::uid(), Ctx::uid()]] : null),
@@ -135,6 +141,7 @@ final class Policy
             'entries', 'service_categories', 'services', 'artworks', 'artwork_categories', 'artwork_series', 'collaborators', 'courses' => Ctx::isAdmin(),
             'availability_rules' => self::p('calendar.settings'),
             'availability_exceptions' => self::p('calendar.add'),
+            'consultants', 'consultant_services' => Ctx::isAdmin(),
             'requests' => (($row['user_id'] ?? null) === null || $row['user_id'] === $uid) && !self::captchaRequired(),
             'quotes' => self::p('requests.quote_create'),
             'quote_payments' => $uid !== null && (($row['user_id'] ?? null) === $uid || self::p('requests.receipts')),
@@ -159,6 +166,7 @@ final class Policy
             'booking_settings' => self::when(self::p('bookings.settings')),
             'availability_rules' => self::when(self::p('calendar.settings')),
             'availability_exceptions' => self::when(self::p('calendar.edit')),
+            'consultants', 'consultant_services' => self::when(Ctx::isAdmin()),
             'bookings' => self::when(self::any('bookings.edit', 'bookings.approve', 'bookings.cancel')),
             'orders' => self::when(self::any('orders.status', 'orders.delivery', 'orders.process', 'orders.cancel')),
             'requests' => self::when(self::p('requests.status')),
@@ -194,6 +202,7 @@ final class Policy
             'entries', 'service_categories', 'services', 'artworks', 'artwork_categories', 'artwork_series', 'collaborators', 'courses' => self::when(Ctx::isAdmin()),
             'availability_rules' => self::when(self::p('calendar.settings')),
             'availability_exceptions' => self::when(self::p('calendar.delete')),
+            'consultants', 'consultant_services' => self::when(Ctx::isAdmin()),
             'requests' => self::when(self::p('requests.delete')),
             'quotes' => self::when(self::p('requests.quote_edit')),
             'request_updates' => self::when(self::p('requests.status')),

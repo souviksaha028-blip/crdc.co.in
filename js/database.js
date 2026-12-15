@@ -234,7 +234,13 @@ export function servicePrice(s) {
   if (base == null) return null;
   return Math.round(base * (1 - (Number(s.discount_percent) || 0) / 100));
 }
-export const serviceCharge = (s) => { const p = servicePrice(s); return p == null ? null : Math.round(p * (Number(s.deposit_percent) || 100) / 100); };
+/** What is paid online at booking (mirrors Booking::serviceCharge on the server): the deposit, the full price, or the client's choice. */
+export const serviceCharge = (s, option = 'deposit') => {
+  const p = servicePrice(s); if (p == null) return null;
+  const choice = s.payment_choice || 'deposit';
+  const pct = choice === 'full' || (choice === 'choice' && option === 'full') ? 100 : (Number(s.deposit_percent) || 100);
+  return Math.round(p * pct / 100);
+};
 
 export async function bookingSettings() {
   if (!isConfigured()) return { timezone: CONFIG.STUDIO_TIMEZONE, cancel_hours: 48, reschedule_hours: 24, max_advance_days: 90 };
@@ -244,6 +250,11 @@ export async function bookingSettings() {
 export async function availableDates(serviceId, from, to) {
   const db = await supabase();
   return must(await db.rpc('get_available_dates', { p_service: serviceId, p_from: from, p_to: to }));
+}
+/** One month of the booking calendar: every visible date with its state (open, soon, full, holiday, blocked, closed, past). */
+export async function bookingCalendar(serviceId, month) {
+  const db = await supabase();
+  return must(await db.rpc('get_booking_calendar', { p_service: serviceId, p_month: month }));
 }
 export async function availableSlots(serviceId, date) {
   const db = await supabase();

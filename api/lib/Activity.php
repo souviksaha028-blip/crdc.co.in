@@ -176,7 +176,8 @@ final class Activity
             'collaborators', 'professions' => 'collaborators',
             'student_profiles', 'student_posts' => 'students',
             'bills', 'tax_codes', 'tax_code_imports' => 'billing',
-            'services', 'service_categories' => 'pricing',
+            'services', 'service_categories', 'class_series', 'class_sessions' => 'pricing',
+            'consultants', 'consultant_services' => 'consultants',
             'courses', 'course_registrations' => 'courses',
             'bookings', 'booking_settings' => 'bookings',
             'availability_rules', 'availability_exceptions' => 'calendar',
@@ -205,6 +206,7 @@ final class Activity
             'staff-manage' => 'staff',
             'change-password' => 'account',
             'admin-refund', 'booking-cancel', 'booking-reschedule' => 'bookings',
+            'consult' => 'consultants',
             'notify' => 'notifications',
             default => $name,
         };

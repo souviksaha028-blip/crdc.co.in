@@ -22,14 +22,15 @@ export const NAV = [
   ['admin-research', 'research.html', 'Research', 'research'],
   ['admin-bookings', 'bookings.html', 'Bookings', 'bookings'],
   ['admin-custom-booking', 'custom-booking.html', 'Custom booking', 'bookings', 'admin-bookings'],   // opened from Bookings; not in the menu
-  ['admin-calendar', 'calendar.html', 'Calendar', 'calendar'],
+  ['admin-calendar', 'calendar.html', 'Booking Availability', 'calendar'],
+  ['admin-consultants', 'consultants.html', 'Consultants', 'consultants'],
   ['admin-requests', 'requests.html', 'Requests & quotes', 'requests'],
   ['admin-artworks', 'artworks.html', 'Artwork Management', 'artworks'],
   ['admin-collaborators', 'collaborators.html', 'Collaboration Management', 'collaborators'],
   ['admin-students', 'students.html', 'Student Community', 'students'],
   ['admin-orders', 'orders.html', 'Orders', 'orders'],
   ['admin-bills', 'bills.html', 'GST & Invoice', 'billing'],
-  ['admin-pricing', 'pricing.html', 'Services & pricing', 'pricing'],
+  ['admin-pricing', 'pricing.html', 'Consultancy & Teaching', 'pricing'],
   ['admin-courses', 'courses.html', 'Courses', 'courses'],
   ['admin-media', 'media.html', 'Media Library', 'media'],
   ['admin-design', 'design.html', 'Homepage Design Studio', 'design'],
@@ -44,7 +45,7 @@ const MODULE = {
   'admin-account': './account.js', 'admin-approvals': './approvals.js', 'admin-activity': './activity.js',
   'admin-journal': './journal.js', 'admin-media': './media.js', 'admin-custom-booking': './custombooking.js',
   'admin-collaborators': './collaborators.js', 'admin-students': './students.js', 'admin-bills': './bills.js',
-  'admin-design': './design.js',
+  'admin-design': './design.js', 'admin-consultants': './consultants.js',
 };
 
 /**

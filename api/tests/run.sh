@@ -39,6 +39,9 @@ for spec in "crdc-api-test-mariadb mariadb 33091" "crdc-api-test-mysql mysql 330
   'anthropic' => ['api_key' => 'sk-ant-test', 'monthly_limit' => 2],
 ];
 PHP
+  CRDC_CONFIG="$W/config.php" php "$ROOT/api/setup.php" > "$W/setup0.out" || { cat "$W/setup0.out"; exit 1; }   # upgrades: new columns and tables
+  grep -q "teaching services: .* hidden services added" "$W/setup0.out" && echo "  ok   setup seeds the hidden teaching services ($2)" || { cat "$W/setup0.out"; exit 1; }
+  echo "DELETE FROM services; DELETE FROM service_categories;" | docker exec -i "$1" "$2" -uroot -ppw crdc 2> >(grep -v Warning >&2)   # tests start from an empty catalogue
   CRDC_CONFIG="$W/config.php" php -S 127.0.0.1:$PORT -t "$ROOT" "$ROOT/api/tests/server.php" >"$W/server.log" 2>&1 &
   PIDS+=($!)
   for i in $(seq 1 30); do curl -s -o /dev/null "http://127.0.0.1:$PORT/api/auth/v1/settings" && break; sleep 0.3; done

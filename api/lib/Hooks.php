@@ -57,6 +57,7 @@ final class Hooks
     public static function beforeInsert(string $table, array $row): array
     {
         $row = self::defaults($table, $row);
+        $row = self::checkBooking($table, $row);
         switch ($table) {
             case 'requests':        // requests_guard
                 $n = (int) Db::value('SELECT COUNT(*) FROM requests WHERE email = ? AND created_at > UTC_TIMESTAMP(6) - INTERVAL 1 HOUR', [(string) ($row['email'] ?? '')]);
@@ -115,6 +116,49 @@ final class Hooks
     }
 
     /** The homepage design is cleaned on every write, the administrator's included (Design.php). */
+    /** Booking availability, services and consultants: values the database checks cannot express. */
+    private static function checkBooking(string $table, array $r): array
+    {
+        $time = fn($v) => is_string($v) && preg_match('/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/', $v);
+        switch ($table) {
+            case 'services':
+                if (array_key_exists('start_times', $r) && $r['start_times'] !== null) {
+                    $t = is_array($r['start_times']) ? array_values(array_unique(array_map(fn($x) => substr((string) $x, 0, 5), $r['start_times']))) : null;
+                    if ($t === null || count($t) > 48 || array_filter($t, fn($x) => !$time($x))) self::raise('Start times must be like 10:00, 14:30');
+                    sort($t);
+                    $r['start_times'] = $t ?: null;
+                }
+                if (isset($r['age_min'], $r['age_max']) && $r['age_min'] !== null && $r['age_max'] !== null && (int) $r['age_min'] > (int) $r['age_max']) self::raise('The minimum age must not be above the maximum age');
+                if (!empty($r['consultant_id']) && !Db::value('SELECT 1 FROM consultants WHERE id = ?', [$r['consultant_id']])) self::raise('Consultant not found');
+                if (array_key_exists('consultant_id', $r) && $r['consultant_id'] === '') $r['consultant_id'] = null;
+                break;
+            case 'availability_rules':
+                if (isset($r['start_time'], $r['end_time']) && (!$time($r['start_time']) || !$time($r['end_time']))) self::raise('Times must be like 10:00');
+                break;
+            case 'availability_exceptions':
+                if (!empty($r['end_date']) && isset($r['date']) && (string) $r['end_date'] < (string) $r['date']) self::raise('The end date must not be before the start date');
+                if (!empty($r['end_date']) && isset($r['date']) && (new \DateTimeImmutable((string) $r['date']))->diff(new \DateTimeImmutable((string) $r['end_date']))->days > 366) self::raise('A blocked period can be at most a year');
+                if (($r['kind'] ?? '') !== 'custom' && (($r['start_time'] ?? null) === null) !== (($r['end_time'] ?? null) === null)) self::raise('A blocked time slot needs a start and an end time');
+                if (!empty($r['start_time']) && !empty($r['end_time']) && (string) $r['end_time'] <= (string) $r['start_time']) self::raise('The end time must be after the start time');
+                if (!empty($r['consultant_id']) && ($r['kind'] ?? '') === 'custom') self::raise('Extra hours are for the studio or a service; a consultant’s own hours are their weekly hours');
+                if (!empty($r['yearly']) && !empty($r['consultant_id'])) self::raise('Yearly dates are for holidays of the whole studio');
+                foreach (['consultant_id' => 'consultants', 'service_id' => 'services'] as $c => $t) {
+                    if (array_key_exists($c, $r) && $r[$c] === '') $r[$c] = null;
+                    if (!empty($r[$c]) && !Db::value("SELECT 1 FROM $t WHERE id = ?", [$r[$c]])) self::raise('Not found: ' . $c);
+                }
+                break;
+            case 'booking_settings':
+                if (($r['release_mode'] ?? '') === 'custom' && empty($r['release_until'])) self::raise('Choose the date bookings are open until');
+                if (isset($r['timezone'])) { try { new \DateTimeZone((string) $r['timezone']); } catch (\Throwable) { self::raise('Unknown time zone'); } }
+                break;
+            case 'consultants':
+                if (trim((string) ($r['name'] ?? '')) === '') self::raise('Enter the consultant’s name');
+                if (!empty($r['email']) && !filter_var($r['email'], FILTER_VALIDATE_EMAIL)) self::raise('Enter a valid email address');
+                break;
+        }
+        return $r;
+    }
+
     private static function cleanSetting(array $row): array
     {
         if (($row['key'] ?? null) !== Design::KEY) return $row;
@@ -127,6 +171,7 @@ final class Hooks
     /** $new is the full row after the change; returns it, possibly adjusted. */
     public static function beforeUpdate(string $table, array $old, array $new): array
     {
+        $new = self::checkBooking($table, $new);
         switch ($table) {
             case 'artworks':
                 $new = Artworks::beforeWrite($old, $new);

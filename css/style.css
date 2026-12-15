@@ -498,10 +498,24 @@ fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: .7rem; }
 .cal-day.has-slots::after { content: ""; position: absolute; bottom: 6px; width: 4px; height: 4px; border-radius: 50%; background: var(--gold); }
 .cal-day.is-selected { background: var(--accent); color: var(--bg); border-color: var(--accent); }
 .cal-day.is-today { box-shadow: inset 0 0 0 1px var(--gold); }
+.cal-day.is-soon[disabled] { opacity: .75; border: 1px dashed var(--line); }
+.cal-day.is-full[disabled] { opacity: .6; text-decoration: line-through; }
+.cal-day.is-holiday[disabled], .cal-day.is-closed[disabled] { opacity: .5; background: repeating-linear-gradient(135deg, transparent 0 4px, color-mix(in srgb, var(--line) 60%, transparent) 4px 5px); }
+.cal-day.is-blocked[disabled], .cal-day.is-unavailable[disabled] { opacity: .4; }
+.cal-legend { list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: .4rem 1rem; color: var(--muted); }
+.cal-legend li { display: flex; align-items: center; gap: .4rem; }
+.cal-key { width: 14px; height: 14px; border: 1px solid var(--line); border-radius: 3px; display: inline-block; position: relative; }
+.cal-key.is-open::after { content: ""; position: absolute; left: 4px; bottom: 2px; width: 4px; height: 4px; border-radius: 50%; background: var(--gold); }
+.cal-key.is-soon { border-style: dashed; }
+.cal-key.is-full { background: linear-gradient(to bottom right, transparent 45%, var(--muted) 45% 55%, transparent 55%); }
+.cal-key.is-holiday { background: repeating-linear-gradient(135deg, transparent 0 3px, var(--line) 3px 4px); }
+.cal-key.is-blocked { opacity: .4; background: var(--line); }
+.slot[disabled] { opacity: .45; cursor: default; }
 .slots { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: .5rem; }
 .slot { padding: .75rem .4rem; border: 1px solid var(--line); background: none; cursor: pointer; font: 500 .9rem/1 var(--f-sans); border-radius: var(--radius); color: inherit; }
 .slot:hover { border-color: var(--accent); }
 .slot.is-selected { background: var(--accent); color: var(--bg); border-color: var(--accent); }
+.slot small { color: inherit; opacity: .8; font-size: .72rem; line-height: 1.3; margin-top: .25rem; }
 
 /* Summary / receipt */
 .summary { border: 1px solid var(--line); padding: 1.6rem; background: rgba(255, 255, 255, .4); }

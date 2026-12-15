@@ -253,6 +253,102 @@ try {
     $hadAi = (int) $pdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'ai_jobs'")->fetchColumn();
     $pdo->exec((string) file_get_contents(dirname(__DIR__) . '/database/mysql/ai.sql'));
     if (!$hadAi) $say('database upgraded: AI Image Assistant usage log added');
+    // Booking availability, consultants, consultancy & teaching services, classes and course sessions.
+    $hadConsult = (int) $pdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'consultants'")->fetchColumn();
+    $pdo->exec((string) file_get_contents(dirname(__DIR__) . '/database/mysql/consult.sql'));
+    $addCols = function (string $table, array $cols) use ($pdo): int {
+        $n = 0;
+        foreach ($cols as $col => $def) {
+            $st = $pdo->prepare('SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = ? AND column_name = ?');
+            $st->execute([$table, $col]);
+            if (!(int) $st->fetchColumn()) { $pdo->exec("ALTER TABLE $table ADD COLUMN $col $def"); $n++; }
+        }
+        return $n;
+    };
+    $addCheck = function (string $table, string $name, string $expr) use ($pdo): void {
+        $st = $pdo->prepare('SELECT COUNT(*) FROM information_schema.TABLE_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE() AND TABLE_NAME = ? AND CONSTRAINT_NAME = ?');
+        $st->execute([$table, $name]);
+        if (!(int) $st->fetchColumn()) $pdo->exec("ALTER TABLE $table ADD CONSTRAINT $name CHECK ($expr)");
+    };
+    $addIndex = function (string $table, string $name, string $cols) use ($pdo): void {
+        $st = $pdo->prepare('SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = ? AND index_name = ?');
+        $st->execute([$table, $name]);
+        if (!(int) $st->fetchColumn()) $pdo->exec("ALTER TABLE $table ADD KEY $name $cols");
+    };
+    $addedC = $addCols('booking_settings', [
+        'release_mode' => "VARCHAR(10) NOT NULL DEFAULT 'rolling'",   // rolling | weekly | monthly | custom
+        'release_weekday' => 'TINYINT NOT NULL DEFAULT 5',            // weekly: the next week opens on this day (1 = Monday ... 7 = Sunday)
+        'release_monthday' => 'TINYINT NOT NULL DEFAULT 25',          // monthly: the next month opens on this day of the month
+        'release_until' => 'DATE NULL',                               // custom: bookings open up to this date
+        'calendar_months' => 'INT NOT NULL DEFAULT 12',               // how far ahead clients can SEE the calendar
+        'auto_assign' => 'TINYINT(1) NOT NULL DEFAULT 0',             // pick a free consultant automatically
+    ]);
+    $addedC += $addCols('service_categories', ['area' => "VARCHAR(20) NOT NULL DEFAULT 'consultancy'"]);
+    $addedC += $addCols('services', [
+        'format' => "VARCHAR(12) NOT NULL DEFAULT 'appointment'",     // appointment | class (book one session) | course (book all sessions)
+        'group_mode' => "VARCHAR(12) NOT NULL DEFAULT 'individual'",  // individual | group
+        'capacity' => 'INT NULL', 'sessions_count' => 'INT NULL', 'consultant_id' => 'CHAR(36) NULL',
+        'window_days' => 'INT NULL', 'min_notice_hours' => 'INT NULL', 'start_times' => 'JSON NULL',
+        'age_min' => 'INT NULL', 'age_max' => 'INT NULL',
+        'payment_choice' => "VARCHAR(10) NOT NULL DEFAULT 'deposit'", // deposit (as set) | full | choice (the client chooses)
+        'cancel_policy' => 'TEXT NULL', 'reschedule_policy' => 'TEXT NULL',
+    ]);
+    $addedC += $addCols('availability_rules', ['service_id' => 'CHAR(36) NULL', 'consultant_id' => 'CHAR(36) NULL']);
+    $addedC += $addCols('availability_exceptions', ['end_date' => 'DATE NULL', 'yearly' => 'TINYINT(1) NOT NULL DEFAULT 0',
+        'consultant_id' => 'CHAR(36) NULL', 'service_id' => 'CHAR(36) NULL']);
+    $addedC += $addCols('bookings', ['consultant_id' => 'CHAR(36) NULL', 'session_id' => 'CHAR(36) NULL', 'series_id' => 'CHAR(36) NULL',
+        'seats' => 'INT NOT NULL DEFAULT 1', 'participant' => 'JSON NULL', 'pay_option' => 'VARCHAR(10) NULL',
+        'assigned_at' => 'DATETIME(6) NULL', 'assigned_by' => 'CHAR(36) NULL']);
+    $addCheck('booking_settings', 'booking_settings_release_chk', "release_mode IN ('rolling','weekly','monthly','custom') AND release_weekday BETWEEN 1 AND 7 AND release_monthday BETWEEN 1 AND 28 AND calendar_months BETWEEN 1 AND 24 AND max_advance_days <= 730");
+    $addCheck('services', 'services_format_chk', "format IN ('appointment','class','course') AND group_mode IN ('individual','group') AND payment_choice IN ('deposit','full','choice')");
+    $addCheck('services', 'services_class_chk', '(capacity IS NULL OR capacity BETWEEN 1 AND 500) AND (sessions_count IS NULL OR sessions_count BETWEEN 1 AND 200) AND (window_days IS NULL OR window_days BETWEEN 1 AND 730)'
+        . ' AND (min_notice_hours IS NULL OR min_notice_hours >= 0) AND (age_min IS NULL OR age_min BETWEEN 0 AND 120) AND (age_max IS NULL OR age_max BETWEEN 0 AND 120)');
+    $addCheck('bookings', 'bookings_seats_chk', 'seats BETWEEN 1 AND 50');
+    $addIndex('availability_rules', 'availability_rules_scope_idx', '(service_id, consultant_id, weekday)');
+    $addIndex('availability_exceptions', 'availability_exceptions_scope_idx', '(consultant_id, date)');
+    $addIndex('bookings', 'bookings_consultant_idx', '(consultant_id, starts_at)');
+    $addIndex('bookings', 'bookings_session_idx', '(session_id)');
+    $addIndex('bookings', 'bookings_series_idx', '(series_id)');
+    if (!$hadConsult || $addedC) $say('database upgraded: booking availability, consultants, classes and course sessions');
+    // Once: the teaching categories and their services, hidden and without prices until the administrator sets them.
+    if (!(int) $pdo->query("SELECT COUNT(*) FROM counters WHERE name = 'upgrade:teaching-services'")->fetchColumn()) {
+        $n = 0;
+        foreach (require dirname(__DIR__) . '/database/mysql/teaching_seed.php' as $cat) {
+            $has = $pdo->prepare('SELECT COUNT(*) FROM service_categories WHERE slug = ?');
+            $has->execute([$cat['slug']]);
+            if ((int) $has->fetchColumn()) continue;
+            $pdo->prepare('INSERT INTO service_categories (id, slug, title, summary, is_active, sort, area) VALUES (UUID(), ?, ?, ?, 0, ?, ?)')
+                ->execute([$cat['slug'], $cat['title'], $cat['summary'], $cat['sort'], $cat['area']]);
+            foreach ($cat['services'] as $i => $s) {
+                $slug = $cat['slug'] . '-' . trim((string) preg_replace('/[^a-z0-9]+/', '-', strtolower($s['title'])), '-');
+                $dup = $pdo->prepare('SELECT COUNT(*) FROM services WHERE slug = ?');
+                $dup->execute([$slug]);
+                if ((int) $dup->fetchColumn()) continue;
+                $pdo->prepare("INSERT INTO services (id, category, slug, title, summary, duration_min, pricing_type, modes, is_active, sort, format, group_mode, capacity, age_min, age_max)
+                               VALUES (UUID(), ?, ?, ?, ?, ?, 'quote', ?, 0, ?, ?, ?, ?, ?, ?)")
+                    ->execute([$cat['slug'], $slug, $s['title'], $s['summary'] ?? null, $s['duration'] ?? 60, json_encode($s['modes'] ?? ['in_person']), $i + 1,
+                        $s['format'] ?? 'appointment', $s['group'] ?? 'individual', $s['capacity'] ?? null, $s['age_min'] ?? null, $s['age_max'] ?? null]);
+                $n++;
+            }
+        }
+        $pdo->exec("UPDATE service_categories SET area = 'consultancy' WHERE area IS NULL OR area = ''");
+        $pdo->exec("INSERT INTO counters (name, value) VALUES ('upgrade:teaching-services', 1)");
+        if ($n) $say("teaching services: $n hidden services added (set prices, then make them visible)");
+    }
+    // Once: staff who managed bookings and the calendar may also see consultants and assign them.
+    if (!(int) $pdo->query("SELECT COUNT(*) FROM counters WHERE name = 'upgrade:consultant-perms'")->fetchColumn()) {
+        $n = 0;
+        foreach ($pdo->query("SELECT id, permissions FROM profiles WHERE role NOT IN ('customer','admin') AND permissions IS NOT NULL")->fetchAll(\PDO::FETCH_ASSOC) as $p) {
+            $tok = array_values(array_filter(array_map('trim', explode(',', (string) $p['permissions']))));
+            $add = [];
+            if (array_intersect($tok, ['bookings.view', 'bookings', 'calendar.view'])) $add[] = 'consultants.view';
+            if (array_intersect($tok, ['bookings.edit', 'bookings'])) $add[] = 'consultants.assign';
+            $new = array_values(array_unique(array_merge($tok, $add)));
+            if ($new !== $tok) { $pdo->prepare('UPDATE profiles SET permissions = ? WHERE id = ?')->execute([implode(',', $new), $p['id']]); $n++; }
+        }
+        $pdo->exec("INSERT INTO counters (name, value) VALUES ('upgrade:consultant-perms', 1)");
+        if ($n) $say("permissions upgraded: consultant assignment given to $n staff member(s) who managed bookings");
+    }
     // Once: the Daily Journal and the Creative Editor became their own permission categories. Staff keep
     // what they could do before (journal posts were part of Content & Posts; images part of each section).
     $done = (int) $pdo->query("SELECT COUNT(*) FROM counters WHERE name = 'upgrade:studio-perms'")->fetchColumn();

@@ -148,7 +148,8 @@ final class Payments
                     if (!$done) self::audit($p['user_id'], 'email.payment', 'booking', $p['id']);
                     return $result;
                 }
-                $result['booking'] = ['code' => $b['code'], 'status' => $b['status'], 'starts_at' => $b['starts_at'], 'service' => $b['service_title'], 'payment_status' => $b['payment_status']];
+                $result['booking'] = ['code' => $b['code'], 'status' => $b['status'], 'starts_at' => $b['starts_at'], 'service' => $b['service_title'], 'payment_status' => $b['payment_status'],
+                    'consultant' => Consult::publicConsultant($b['consultant_id'])];
                 if ($b['payment_status'] === 'refund_pending') {
                     try {
                         Razorpay::refundPayment((string) $p['razorpay_payment_id']);
@@ -166,13 +167,23 @@ final class Payments
                     $when = Mail::istTime($b['starts_at']);
                     $local = $b['customer_timezone'] && $b['customer_timezone'] !== 'Asia/Kolkata' ? Mail::istTime($b['starts_at'], $b['customer_timezone']) . ' (' . $b['customer_timezone'] . ')' : '';
                     $pending = $b['status'] === 'pending_approval';
+                    $c = Consult::publicConsultant($b['consultant_id']);
+                    $course = $b['series_id'] && !$b['session_id']
+                        ? implode(', ', array_map(fn($r) => Mail::istTime(Db::isoOut((string) $r['starts_at'])), Db::all("SELECT starts_at FROM class_sessions WHERE series_id = ? AND status = 'scheduled' ORDER BY starts_at", [$b['series_id']])))
+                        : '';
+                    $who = is_array($b['participant']) ? ($b['participant']['name'] ?? '') . ' (age ' . ($b['participant']['age'] ?? '?') . ')' : '';
+                    $svc = $b['service_id'] ? Booking::service((string) $b['service_id'], false) : null;
+                    $full = $svc ? Booking::servicePrice($svc) : null;
+                    $balance = $full !== null && (int) $b['amount_paise'] < $full;
                     Mail::send($b['customer_email'], $pending ? 'Booking received — awaiting approval' : 'Your consultation is confirmed',
                         '<p>Dear ' . Mail::esc($b['customer_name']) . ',</p><p>' . ($pending ? 'Thank you. Your booking and payment are received; CRDC will review and approve the session shortly.' : 'Thank you. Your consultation is confirmed.') . '</p>'
-                        . Mail::rows([['Booking ID', $b['code']], ['Service', $b['service_title']], ['Date & time (IST)', $when], ['Your local time', $local],
-                            ['Mode', $b['mode'] === 'online' ? 'Online (video link will be sent)' : 'In person'], ['Amount paid', $R($p['amount_paise'])], ['Invoice', $inv]])
+                        . Mail::rows([['Booking ID', $b['code']], ['Service', $b['service_title']], ['Date & time (IST)', $when], ['All sessions', $course], ['Your local time', $local],
+                            ['Consultant', $c ? $c['name'] : ''], ['Attending', $who],
+                            ['Mode', $b['mode'] === 'online' ? 'Online (video link will be sent)' : 'In person'], ['Amount paid', $R($p['amount_paise']) . ($balance ? ' (advance)' : '')], ['Invoice', $inv]])
                         . Mail::button(Mail::siteUrl('customer/bookings.html'), 'Manage booking'));
-                    if ($admin) Mail::send($admin, 'New booking ' . $b['code'], Mail::rows([['Service', $b['service_title']], ['When', $when],
-                        ['Client', $b['customer_name'] . ' <' . $b['customer_email'] . '> ' . ($b['customer_phone'] ?? '')], ['Mode', $b['mode']], ['Requirement', $b['requirement']], ['Status', $b['status']]]));
+                    if ($admin) Mail::send($admin, 'New booking ' . $b['code'], Mail::rows([['Service', $b['service_title']], ['When', $when], ['Consultant', $c ? $c['name'] : 'Not assigned yet'],
+                        ['Client', $b['customer_name'] . ' <' . $b['customer_email'] . '> ' . ($b['customer_phone'] ?? '')], ['Attending', $who], ['Mode', $b['mode']], ['Requirement', $b['requirement']], ['Status', $b['status']]]));
+                    if ($b['consultant_id'] && in_array($b['status'], ['confirmed', 'pending_approval'], true)) Consult::notifyAssigned($b, null, true);
                 }
             } elseif ($p['purpose'] === 'order') {
                 $o = Db::find('orders', 'id', $p['ref_id']);

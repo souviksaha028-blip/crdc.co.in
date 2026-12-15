@@ -62,12 +62,16 @@ final class Access
             'custom' => 'Create custom bookings with a private client payment link (sees the ones they made or are assigned)',
             'links' => 'Send, resend, extend, replace and cancel client booking links',
         ], 'Work'],
-        'calendar' => ['Calendar', 'Monthly calendar, blocked dates, holidays and working hours.', [
-            'view' => 'View calendar',
-            'add' => 'Add events (blocked dates, holidays, extra hours)',
-            'edit' => 'Edit events',
-            'delete' => 'Delete events',
-            'settings' => 'Manage calendar settings (weekly working hours)',
+        'calendar' => ['Booking Availability', 'The booking calendar: weekly working hours of the studio, of each service and of each consultant; holidays, blocked dates and time slots, and personal leave. The advance booking window, how dates are released and automatic consultant assignment stay with the administrator.', [
+            'view' => 'View the booking calendar and availability',
+            'add' => 'Add holidays, blocked dates or time slots, leave and extra hours',
+            'edit' => 'Edit holidays, blocked dates, leave and extra hours',
+            'delete' => 'Remove them (reopen the dates)',
+            'settings' => 'Change weekly working hours and schedules (studio, services, consultants)',
+        ], 'Work'],
+        'consultants' => ['Consultant Assignment', 'Which consultant leads each booking. The client, the consultant and the administrator are told by email. Adding consultants and switching automatic assignment on or off stay with the administrator.', [
+            'view' => 'View consultants, their services and who leads each booking',
+            'assign' => 'Assign or change the consultant of a booking (the client is notified)',
         ], 'Work'],
         'requests' => ['Requests & Quotes', 'Commission, material and collaboration requests and their quotations.', [
             'view' => 'View requests',
@@ -100,9 +104,10 @@ final class Access
             'create' => 'Prepare and edit draft bills',
             'issue' => 'Issue non-GST bills (a number is given and the bill is frozen)',
         ], 'Work'],
-        'pricing' => ['Services & Pricing', 'Consultation services, their categories and prices.', [
-            'view' => 'View services and prices',
-            'manage' => 'Edit services, categories and prices (as a draft for approval)',
+        'pricing' => ['Consultancy & Teaching Services', 'Consultancy services, children’s, student and hobby art classes: their categories, settings and prices, and the dates of group classes, workshops and courses.', [
+            'view' => 'View services, prices and class dates',
+            'manage' => 'Edit services, categories, settings and prices (as a draft for approval)',
+            'sessions' => 'Schedule group classes, workshops and course sessions, and set their seats',
         ], 'Work'],
         'courses' => ['Courses', 'Courses and registrations.', [
             'view' => 'View courses and registrations',
@@ -228,6 +233,9 @@ final class Access
         'content.pages' => self::PAGES_ALL,
         'artworks.publish' => [], 'content.publish' => [], 'content.unpublish' => [], 'research.publish' => [],
     ];
+
+    /** Booking settings only the administrator changes. */
+    public const BOOKING_ADMIN = ['max_advance_days', 'release_mode', 'release_weekday', 'release_monthday', 'release_until', 'calendar_months', 'auto_assign', 'timezone'];
 
     /** Bank and payment fields inside the bill settings ('tax') and bill snapshots. Administrator only. */
     public const BANK_KEYS = ['upi', 'account_name', 'bank_name', 'account_no', 'ifsc', 'branch', 'signature'];
@@ -481,6 +489,7 @@ final class Access
                     };
                     if ($need === null || !Ctx::can($need)) self::deny('You do not have permission to change this booking to ' . str_replace('_', ' ', $to));
                 }
+                if (array_intersect(['consultant_id', 'assigned_at', 'assigned_by', 'session_id', 'series_id', 'seats', 'pay_option', 'participant'], $ch)) self::deny('Assign consultants from the booking’s Consultant panel, so the checks and emails happen');
                 if (array_intersect(['meeting_link', 'admin_notes'], $ch) && !Ctx::can('bookings.edit')) self::deny('You do not have permission to edit bookings');
                 if (in_array('payment_status', $ch, true)
                     && !($new['payment_status'] === 'refund_pending' && $old['payment_status'] === 'paid' && in_array($new['status'], ['cancelled', 'rejected'], true) && in_array('status', $ch, true))) {
@@ -488,6 +497,11 @@ final class Access
                 }
                 if (array_intersect(['cancel_reason', 'cancelled_at'], $ch) && !Ctx::can('bookings.cancel') && !Ctx::can('bookings.approve')) self::deny('You do not have permission to cancel bookings');
                 if (!$only(['status', 'meeting_link', 'admin_notes', 'payment_status', 'cancel_reason', 'cancelled_at'])) self::deny('Only the administrator can change these booking details');
+                break;
+
+            case 'booking_settings':
+                // The advance booking window, the release rule, the visible calendar, the time zone and automatic assignment.
+                if (array_intersect(self::BOOKING_ADMIN, $ch)) self::deny('Only the administrator can change the booking window, how dates are released, the time zone or automatic consultant assignment');
                 break;
 
             case 'orders':
@@ -535,6 +549,9 @@ final class Access
         if ($table === 'bookings' && in_array($col, ['link_token_hash', 'link_token_enc'], true)) return !Ctx::$service;
         if ($table === 'artworks') return Artworks::hiddenColumn($col);
         if (Ctx::$service || Ctx::isAdmin()) return false;
+        if ($table === 'consultants' && in_array($col, ['email', 'phone', 'user_id', 'max_per_day', 'auto_assign'], true)) {
+            return !Ctx::can('consultants.view') && !Ctx::can('consultants.assign') && !Ctx::can('bookings.view') && !Ctx::can('calendar.view');
+        }
         return match ($table) {
             'quotes' => in_array($col, ['bank_details', 'payment_link', 'tax'], true),
             'invoices' => $col === 'tax',
@@ -565,6 +582,11 @@ final class Access
                 break;
             case 'invoices':
                 if (!$owner && isset($row['tax'])) $row['tax'] = self::stripBank($row['tax']);
+                break;
+            case 'consultants':
+                if (!Ctx::can('consultants.view') && !Ctx::can('consultants.assign') && !Ctx::can('bookings.view') && !Ctx::can('calendar.view')) {
+                    foreach (['email', 'phone', 'user_id', 'max_per_day', 'auto_assign'] as $k) if (array_key_exists($k, $row)) $row[$k] = null;
+                }
                 break;
             case 'payments':
                 if (!$owner && array_key_exists('raw', $row)) $row['raw'] = null;

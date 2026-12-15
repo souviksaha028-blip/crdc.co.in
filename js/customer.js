@@ -82,21 +82,25 @@ async function bookings() {
   layout('customer-bookings', 'Bookings', '<p class="muted">Loading…</p>');
   const [cfg, res] = await Promise.all([bookingSettings(), db.from('bookings').select('*').neq('status', 'expired').order('starts_at', { ascending: false })]);
   const rows = must(res);
+  const names = rows.some((b) => b.consultant_id) ? new Map((must(await db.from('consultants').select('id,name,title'))).map((c) => [c.id, c])) : new Map();
   const now = Date.now();
   const card = (b) => {
     const future = new Date(b.starts_at).getTime() > now;
     const canChange = future && ['confirmed', 'pending_approval'].includes(b.status);
-    const resOK = canChange && new Date(b.starts_at).getTime() - now > cfg.reschedule_hours * 36e5;
+    const con = names.get(b.consultant_id);
+    const resOK = !b.series_id && canChange && new Date(b.starts_at).getTime() - now > cfg.reschedule_hours * 36e5;
     const canOK = canChange && new Date(b.starts_at).getTime() - now > cfg.cancel_hours * 36e5;
     return `<article class="booking-card">
       <div class="flex between"><div><p class="eyebrow mb-0">${esc(b.code)}</p><h3>${esc(b.service_title)}</h3></div><div class="flex">${statusBadge(b.status)}${b.payment_status !== 'paid' ? statusBadge(b.payment_status) : ''}</div></div>
       <dl class="specs small"><dt>When</dt><dd>${esc(fmtDateTime(b.starts_at, tz))} <span class="muted">(${esc(tz)})</span></dd>
         <dt>Mode</dt><dd>${b.mode === 'online' ? 'Online' : 'In person'}${b.meeting_link && b.status === 'confirmed' ? ` · <a href="${esc(b.meeting_link)}" target="_blank" rel="noopener">Join link</a>` : b.mode === 'online' && b.status === 'confirmed' ? ' · link will be emailed before the session' : ''}</dd>
+        ${con ? `<dt>${b.series_id ? 'Teacher' : 'Consultant'}</dt><dd>${esc(con.name)}${con.title ? ` <span class="muted">· ${esc(con.title)}</span>` : ''}</dd>` : ''}
+        ${b.participant?.name ? `<dt>Attending</dt><dd>${esc(b.participant.name)}</dd>` : ''}
         <dt>Paid</dt><dd>${money(b.amount_paise, b.currency)}</dd>
         ${b.rescheduled_from ? `<dt>Rescheduled</dt><dd>from ${esc(fmtDateTime(b.rescheduled_from, tz))}</dd>` : ''}
         ${b.cancel_reason ? `<dt>Cancelled</dt><dd>${esc(b.cancel_reason)}</dd>` : ''}</dl>
       ${canChange ? `<div class="flex mt-1">
-        <button class="btn small ghost" data-resched="${b.id}" ${resOK ? '' : `disabled title="Rescheduling closes ${cfg.reschedule_hours} hours before the session"`}>Reschedule</button>
+        ${b.series_id ? '' : `<button class="btn small ghost" data-resched="${b.id}" ${resOK ? '' : `disabled title="Rescheduling closes ${cfg.reschedule_hours} hours before the session"`}>Reschedule</button>`}
         <button class="btn small ghost" data-cancel="${b.id}" ${canOK ? '' : `disabled title="Cancellation closes ${cfg.cancel_hours} hours before the session"`}>Cancel</button>
         ${!resOK || !canOK ? `<span class="small muted">Changes within ${cfg.cancel_hours} h of the session: please <a href="${url('contact.html')}">contact us</a>.</span>` : ''}</div>` : ''}
     </article>`;

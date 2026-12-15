@@ -32,6 +32,7 @@ final class Functions
             'review' => Review::review(),
             'activity' => Activity::route(),
             'custom-booking' => CustomBooking::staff($cfg),
+            'consult' => Consult::route(),
             'booking-link' => CustomBooking::client($cfg),
             'media' => Media::route($cfg),
             'professions' => Collaborators::route(),
@@ -78,11 +79,19 @@ final class Functions
         $currency = 'INR';
         switch ($purpose) {
             case 'booking':
-                if (empty($b['service_id']) || empty($b['starts_at'])) throw new HttpError(400, 'Choose a service and a time');
-                $bk = Booking::createHold($uid, (string) $b['service_id'], (string) $b['starts_at'], ($b['mode'] ?? '') === 'in_person' ? 'in_person' : 'online',
+                if (empty($b['service_id']) || (empty($b['starts_at']) && empty($b['session_id']))) throw new HttpError(400, 'Choose a service and a time');
+                $bk = Booking::createHold($uid, (string) $b['service_id'], (string) ($b['starts_at'] ?? ''), ($b['mode'] ?? '') === 'in_person' ? 'in_person' : 'online',
                     self::clean($b['name'] ?? null, 200) ?: (string) $user['email'], (string) $user['email'], self::clean($b['phone'] ?? null, 40),
-                    self::clean($b['timezone'] ?? null, 64), self::clean($b['requirement'] ?? null, 5000), $attachments);
-                if ((int) $bk['amount_paise'] === 0) Http::send(['status' => $bk['status'], 'free' => true, 'booking' => ['id' => $bk['id'], 'code' => $bk['code'], 'status' => $bk['status']]]);
+                    self::clean($b['timezone'] ?? null, 64), self::clean($b['requirement'] ?? null, 5000), $attachments, [
+                        'session_id' => is_string($b['session_id'] ?? null) ? $b['session_id'] : null,
+                        'pay_option' => ($b['pay_option'] ?? null) === 'full' ? 'full' : 'deposit',
+                        'participant' => is_array($b['participant'] ?? null) ? $b['participant'] : null,
+                    ]);
+                if ((int) $bk['amount_paise'] === 0) {
+                    if ($bk['consultant_id']) Consult::notifyAssigned($bk, null, true);
+                    Http::send(['status' => $bk['status'], 'free' => true, 'booking' => ['id' => $bk['id'], 'code' => $bk['code'], 'status' => $bk['status'], 'starts_at' => $bk['starts_at'],
+                        'consultant' => Consult::publicConsultant($bk['consultant_id'])]]);
+                }
                 [$amount, $currency, $refId, $receipt] = [(int) $bk['amount_paise'], $bk['currency'], $bk['id'], $bk['code']];
                 $description = $bk['service_title'] . ' · ' . $bk['code'];
                 $result = ['booking' => ['id' => $bk['id'], 'code' => $bk['code'], 'hold_expires_at' => $bk['hold_expires_at']]];

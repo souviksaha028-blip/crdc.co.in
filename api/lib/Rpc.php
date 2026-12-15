@@ -17,6 +17,7 @@ final class Rpc
             // visitors and signed-in users
             'get_available_slots' => Booking::availableSlots($str('p_service'), $str('p_date')),
             'get_available_dates' => Booking::availableDates($str('p_service'), $str('p_from'), $str('p_to')),
+            'get_booking_calendar' => Booking::calendar($str('p_service'), $str('p_month')),
             'track_view' => self::trackView($str('p_path'), $str('p_ref'), $str('p_visitor')),
             'is_staff' => Ctx::isStaff(),
             'is_admin' => Ctx::isAdmin(),

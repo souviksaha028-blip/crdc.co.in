@@ -36,9 +36,12 @@ const codeless = async (to, re) => {
 let passed = 0;
 const step = async (name, fn) => {
   try { await fn(); passed++; console.log('  ok  ', name); }
-  catch (e) { console.log('  FAIL', name); console.log(e); process.exitCode = 1; throw e; }
+  catch (e) { console.log('  FAIL', name); if (e.ctx?.text) console.log('  body:', await e.ctx.text().catch(() => '')); console.log(e); process.exitCode = 1; throw e; }
 };
-const ok = (r) => { if (r.error) throw new Error(`${r.error.code || ''} ${r.error.message}`); return r.data; };
+const ok = (r) => {
+  if (!r.error) return r.data;
+  const err = new Error(`${r.error.code || ''} ${r.error.message}`); err.ctx = r.error.context; throw err;
+};
 
 const anon = client(), alice = client(), bob = client(), admin = client();
 const pw = 'correct horse 42';
@@ -361,7 +364,7 @@ await step('administrator: creates an employee and a collaborator with an initia
 
   await denied(manage(alice, { action: 'list' }), 'a customer cannot open roles & permissions');
   const cat = ok(await manage(boss, { action: 'catalog' }));
-  assert.deepEqual(cat.slice(0, 7).map((c) => c.label), ['Content & Posts', 'Daily Journal', 'Research', 'Bookings', 'Calendar', 'Requests & Quotes', 'Artwork Management']);
+  assert.deepEqual(cat.slice(0, 8).map((c) => c.label), ['Content & Posts', 'Daily Journal', 'Research', 'Bookings', 'Booking Availability', 'Consultant Assignment', 'Requests & Quotes', 'Artwork Management']);
 
   await denied(manage(boss, { action: 'create', email: 'emma@example.com', full_name: 'Emma', staff_type: 'employee', password: EMMA_PW, password_confirm: 'different 123' }), 'passwords must match');
   await denied(manage(boss, { action: 'create', email: 'emma@example.com', full_name: 'Emma', staff_type: 'employee', password: 'short' }), 'weak passwords are refused');
@@ -1388,6 +1391,215 @@ await step('Homepage Design Studio: AI design assistant proposes (Claude, key on
   assert.equal(ok(await ai(nina, { action: 'status' })).used, imgUsed, 'design requests do not count towards the image AI limit');
   assert.equal(Number(await mysql("SELECT COUNT(*) FROM ai_jobs WHERE kind = 'design'")), 4);
   assert.equal(Number(await mysql("SELECT COUNT(*) FROM audit_log WHERE action = 'design.ai'")), 4);
+});
+
+// ------------------------------------------------- booking availability (phase 7) --
+const consult = (c, body) => c.functions.invoke('consult', { body });
+const ist = (days = 0) => new Date(Date.now() + days * 86400e3).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+const cal = async (service, date) => ok(await anon.rpc('get_booking_calendar', { p_service: service, p_month: date.slice(0, 7) }));
+const stateOn = async (service, date) => (await cal(service, date)).dates[date]?.state;
+const settings = (c, v) => c.from('booking_settings').update(v).eq('id', 1).select();
+const codeOf = async (r) => (await r.error?.context?.json?.())?.code;
+const msgOf = async (r) => { const j = await r.error?.context?.json?.().catch(() => null); return j?.error || j?.message || r.error?.message || ''; };
+const hold = (c, body) => c.functions.invoke('payments-create', { body: { purpose: 'booking', mode: 'online', name: 'Client', ...body } });
+const payHold = async (c, r) => {
+  const order = r.checkout.order_id, pay = 'pay_' + order.slice(6);
+  const sig = crypto.createHmac('sha256', KEY_SECRET).update(`${order}|${pay}`).digest('hex');
+  return ok(await c.functions.invoke('payments-verify', { body: { razorpay_order_id: order, razorpay_payment_id: pay, razorpay_signature: sig } }));
+};
+let p7, p7Wed, ravi, sita, uma, kids, course;
+
+await step('booking window: the whole year stays visible, only the window can be booked, also through the API', async () => {
+  if (!(await bob.auth.getSession()).data.session) ok(await bob.auth.signInWithPassword({ email: 'bob@example.com', password: pw }));
+  ok(await settings(boss, { max_advance_days: 14, release_mode: 'rolling', calendar_months: 12, min_notice_hours: 24, max_per_day: 20 }));
+  p7 = ok(await boss.from('services').insert({ slug: 'p7-consult', title: 'Sculpture consultation', duration_min: 60, price_paise: 100000, modes: ['online'] }).select().single());
+  const c = await cal(p7.id, ist(20));
+  assert.equal(c.last_open, ist(14));
+  assert.equal(c.dates[ist(20)].state, 'soon', 'beyond the window: visible but "opens soon"');
+  if (ist(10).slice(0, 7) === ist(20).slice(0, 7)) assert.equal(c.dates[ist(10)].state, 'open');
+  const far = await cal(p7.id, ist(330));
+  assert.ok(Object.keys(far.dates).length > 20 && Object.values(far.dates).every((d) => ['soon', 'holiday', 'blocked', 'closed'].includes(d.state)), 'eleven months ahead is still shown');
+  assert.equal(Object.keys((await cal(p7.id, ist(420))).dates).length, 0, 'not beyond the visible calendar');
+  assert.deepEqual(ok(await anon.rpc('get_available_slots', { p_service: p7.id, p_date: ist(20) })), []);
+  const t = ok(await anon.rpc('get_available_slots', { p_service: p7.id, p_date: ist(3) }))[0].starts_at;
+  const later = new Date(Date.parse(t) + 17 * 86400e3).toISOString();
+  const r = await hold(alice, { service_id: p7.id, starts_at: later });
+  assert.equal(await codeOf(r), 'SLOT_UNAVAILABLE', 'a changed request cannot book outside the window');
+  // Changing the window applies at once
+  ok(await settings(boss, { max_advance_days: 30 }));
+  assert.equal(await stateOn(p7.id, ist(20)), 'open');
+  ok(await settings(boss, { max_advance_days: 14 }));
+});
+
+await step('booking window: weekly, monthly and custom release; the window and the release never conflict', async () => {
+  const isoDay = (d) => { const n = new Date(d + 'T00:00:00Z').getUTCDay(); return n === 0 ? 7 : n; };
+  const add = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 86400e3).toISOString().slice(0, 10);
+  const today = ist(0); const wd = isoDay(today);
+  const sunday = add(today, 7 - wd);
+  ok(await settings(boss, { max_advance_days: 60, release_mode: 'weekly', release_weekday: wd === 7 ? 7 : wd + 1 }));
+  assert.equal((await cal(p7.id, today)).last_open, wd === 7 ? add(sunday, 7) : sunday, 'weekly: this week only until the release day');
+  ok(await settings(boss, { release_weekday: 1 }));
+  assert.equal((await cal(p7.id, today)).last_open, add(sunday, 7), 'weekly: after the release day the next week is open too');
+  const endOf = (d) => { const [y, m] = d.split('-').map(Number); return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10); };
+  const day = Number(today.slice(8));
+  ok(await settings(boss, { release_mode: 'monthly', release_monthday: 28 }));
+  assert.equal((await cal(p7.id, today)).last_open, day >= 28 ? [endOf(add(endOf(today), 1)), add(today, 60)].sort()[0] : endOf(today));
+  const bad = await settings(boss, { release_mode: 'custom', release_until: null });
+  assert.ok(bad.error, 'custom release needs a date');
+  ok(await settings(boss, { release_mode: 'custom', release_until: add(today, 5) }));
+  assert.equal((await cal(p7.id, today)).last_open, add(today, 5));
+  ok(await settings(boss, { release_mode: 'custom', release_until: add(today, 90) }));
+  assert.equal((await cal(p7.id, today)).last_open, add(today, 60), 'the advance window still limits a later release date');
+  ok(await settings(boss, { max_advance_days: 14, release_mode: 'rolling', release_until: null }));
+  // Only the administrator changes the window and the release; staff with booking settings may change the rest
+  ok(await manage(boss, { action: 'update', user_id: ninaId, category: 'bookings', actions: ['bookings.view', 'bookings.settings'] }));
+  await denied(settings(nina, { max_advance_days: 365 }), 'staff cannot change the booking window');
+  await denied(settings(nina, { auto_assign: true }), 'or automatic assignment');
+  assert.equal(ok(await settings(nina, { buffer_min: 20 })).length, 1);
+  ok(await settings(boss, { buffer_min: 15 }));
+});
+
+await step('availability: holidays (also yearly), blocked days and time slots, closed days, full days; leave stays private', async () => {
+  const lastYear = (d) => `${Number(d.slice(0, 4)) - 1}${d.slice(4)}`;
+  ok(await boss.from('availability_exceptions').insert([
+    { date: lastYear(ist(3)), kind: 'holiday', yearly: true, note: 'Studio founding day' },
+    { date: ist(5), end_date: ist(6), kind: 'blocked', note: 'Exhibition install' },
+    { date: ist(7), kind: 'blocked', start_time: '10:00', end_time: '12:00', note: 'Studio visit' },
+  ]));
+  assert.equal(await stateOn(p7.id, ist(3)), 'holiday');
+  assert.equal((await cal(p7.id, ist(3))).dates[ist(3)].note, 'Studio founding day');
+  assert.equal(await stateOn(p7.id, ist(5)), 'blocked'); assert.equal(await stateOn(p7.id, ist(6)), 'blocked');
+  const s7 = ok(await anon.rpc('get_available_slots', { p_service: p7.id, p_date: ist(7) }));
+  assert.ok(s7.length && s7.every((s) => new Date(s.starts_at).toISOString().slice(11, 16) >= '06:30'), 'nothing before 12:00 IST on the blocked morning');
+  const r = await hold(alice, { service_id: p7.id, starts_at: `${ist(7)}T04:30:00Z` });
+  assert.equal(await codeOf(r), 'SLOT_UNAVAILABLE');
+  // A service with its own hours: Wednesdays only
+  p7Wed = ok(await boss.from('services').insert({ slug: 'p7-wed', title: 'Wednesday review', duration_min: 60, price_paise: 50000, modes: ['online'] }).select().single());
+  ok(await boss.from('availability_rules').insert({ service_id: p7Wed.id, weekday: 3, start_time: '11:00', end_time: '15:00' }));
+  for (let i = 2; i < 10; i++) {
+    const d = ist(i); if (d === ist(3) || d === ist(5) || d === ist(6)) continue;
+    const st = await stateOn(p7Wed.id, d);
+    assert.equal(st, new Date(d + 'T00:00:00Z').getUTCDay() === 3 ? 'open' : 'closed', d);
+  }
+  // Full: the day's limit for the service is reached
+  ok(await boss.from('services').update({ max_per_day: 1 }).eq('id', p7.id));
+  const t8 = ok(await anon.rpc('get_available_slots', { p_service: p7.id, p_date: ist(8) }))[0].starts_at;
+  ok(await hold(bob, { service_id: p7.id, starts_at: t8 }));
+  assert.equal(await stateOn(p7.id, ist(8)), 'full');
+  ok(await boss.from('services').update({ max_per_day: null }).eq('id', p7.id));
+  // Staff need the availability permissions
+  await denied(nina.from('availability_exceptions').insert({ date: ist(9), kind: 'holiday' }), 'no calendar permission');
+});
+
+await step('consultants: clients see names only; automatic assignment picks a free consultant; never two clients at once', async () => {
+  [ravi, sita, uma] = ok(await boss.from('consultants').insert([
+    { name: 'Ravi', title: 'Sculptor', email: 'ravi@example.com', sort: 1 }, { name: 'Sita', title: 'Material researcher', email: 'sita@example.com', sort: 2 },
+    { name: 'Uma', title: 'Painter', email: 'uma@example.com', sort: 3 }]).select().order('sort'));
+  ok(await boss.from('consultant_services').insert([{ consultant_id: ravi.id, service_id: p7.id }, { consultant_id: sita.id, service_id: p7.id }]));
+  const pub = ok(await anon.from('consultants').select('name, email, phone'));
+  assert.ok(pub.length === 3 && pub.every((c) => c.email === null), 'contact details are not public');
+  await denied(nina.from('consultants').insert({ name: 'X' }), 'only the administrator adds consultants');
+  ok(await boss.from('availability_exceptions').insert({ date: ist(10), kind: 'blocked', consultant_id: sita.id, note: 'Personal leave' }));
+  assert.equal(ok(await anon.from('availability_exceptions').select('id').not('consultant_id', 'is', null)).length, 0, 'leave is not public');
+  ok(await settings(boss, { auto_assign: true }));
+  const slot9 = ok(await anon.rpc('get_available_slots', { p_service: p7.id, p_date: ist(9) }))[2].starts_at;
+  const a = ok(await hold(alice, { service_id: p7.id, starts_at: slot9 }));
+  const pa = await payHold(alice, a);
+  assert.equal(pa.booking.consultant.name, 'Ravi');
+  const b = ok(await hold(bob, { service_id: p7.id, starts_at: slot9 }));
+  assert.equal(ok(await admin.from('bookings').select('consultant_id').eq('id', b.booking.id).single()).consultant_id, sita.id, 'the second consultant takes the same time');
+  await payHold(bob, b);
+  assert.equal(await codeOf(await hold(alice, { service_id: p7.id, starts_at: slot9 })), 'SLOT_UNAVAILABLE', 'both consultants are busy');
+  assert.ok(await codeless('alice@example.com', /consultation is confirmed/i));
+  assert.ok(await codeless('ravi@example.com', /assigned to you/i), 'the consultant is told');
+  // On leave: only Ravi can take day 10
+  const s10 = ok(await anon.rpc('get_available_slots', { p_service: p7.id, p_date: ist(10) }))[0].starts_at;
+  const c10 = ok(await hold(bob, { service_id: p7.id, starts_at: s10 }));
+  assert.equal(ok(await admin.from('bookings').select('consultant_id').eq('id', c10.booking.id).single()).consultant_id, ravi.id);
+  globalThis.p7Bookings = { alice: a.booking.id, bob: b.booking.id };
+});
+
+await step('consultants: manual assignment checks who is free; client, consultant and administrator are told; it is logged', async () => {
+  const { alice: aId, bob: bId } = globalThis.p7Bookings;
+  assert.equal((await consult(alice, { action: 'assign', booking_id: bId, consultant_id: uma.id })).error?.context?.status, 403, 'clients cannot assign');
+  assert.equal((await consult(nina, { action: 'assign', booking_id: bId, consultant_id: uma.id })).error?.context?.status, 403, 'needs the assignment permission');
+  ok(await manage(boss, { action: 'update', user_id: ninaId, category: 'consultants', actions: ['consultants.view', 'consultants.assign'] }));
+  const el = ok(await consult(nina, { action: 'eligible', booking_id: bId }));
+  const by = Object.fromEntries(el.consultants.map((c) => [c.name, c]));
+  assert.equal(by.Ravi.available, false); assert.match(by.Ravi.reason, /booking/);
+  assert.equal(by.Sita.current, true); assert.equal(by.Uma.available, true); assert.equal(by.Uma.offers_service, false);
+  const clash = await consult(nina, { action: 'assign', booking_id: bId, consultant_id: ravi.id });
+  assert.equal(clash.error?.context?.status, 409, 'a consultant is never booked twice at once');
+  const r = ok(await consult(nina, { action: 'assign', booking_id: bId, consultant_id: uma.id }));
+  assert.deepEqual(r.notified.sort(), ['administrator', 'client', 'consultant']);
+  assert.ok(await codeless('bob@example.com', /consultant has changed/i));
+  assert.ok(await codeless('uma@example.com', /assigned to you/i));
+  assert.ok(await codeless('sita@example.com', /no longer assigned/i));
+  assert.equal(Number(await mysql(`SELECT COUNT(*) FROM audit_log WHERE section = 'consultants' AND action = 'reassign' AND entity_id = '${bId}'`)), 1);
+  const note = ok(await bob.from('notifications').select('title').eq('title', 'Your CRDC consultant has changed'));
+  assert.equal(note.length, 1);
+  // Without automatic assignment, an unassigned booking holds the whole studio until someone is assigned
+  ok(await settings(boss, { auto_assign: false }));
+  const s11 = ok(await anon.rpc('get_available_slots', { p_service: p7.id, p_date: ist(11) }))[0].starts_at;
+  const u = ok(await hold(alice, { service_id: p7.id, starts_at: s11 }));
+  await payHold(alice, u);
+  assert.equal(ok(await alice.from('bookings').select('consultant_id').eq('id', u.booking.id).single()).consultant_id, null);
+  assert.equal(await codeOf(await hold(bob, { service_id: p7.id, starts_at: s11 })), 'SLOT_UNAVAILABLE');
+  ok(await consult(nina, { action: 'assign', booking_id: u.booking.id, consultant_id: sita.id }));
+  assert.ok(await codeless('alice@example.com', /consultation has been assigned/i));
+  assert.equal(ok(await alice.from('bookings').select('consultant_id').eq('id', aId).single()).consultant_id, ravi.id);
+  const sneak = await nina.from('bookings').update({ consultant_id: uma.id }).eq('id', aId).select();
+  assert.ok(sneak.error || sneak.data.length === 0, 'not around the assignment checks');
+  ok(await manage(boss, { action: 'update', user_id: ninaId, category: 'bookings', actions: ['bookings.view', 'bookings.edit'] }));
+  await denied(nina.from('bookings').update({ consultant_id: uma.id }).eq('id', aId).select(), 'not even with booking edit rights');
+  assert.equal(ok(await alice.from('bookings').select('consultant_id').eq('id', aId).single()).consultant_id, ravi.id);
+});
+
+await step('classes: seats, ages, deposit or full payment; courses are booked from their first session', async () => {
+  kids = ok(await boss.from('services').insert({ slug: 'p7-kids', title: 'Children’s drawing', duration_min: 60, price_paise: 50000, deposit_percent: 50, payment_choice: 'choice',
+    modes: ['in_person'], format: 'class', group_mode: 'group', capacity: 2, age_min: 5, age_max: 12 }).select().single());
+  assert.equal((await consult(nina, { action: 'series_save', service_id: kids.id, recurrence: 'weekly', first_date: ist(2), time: '16:00', count: 3, capacity: 2 })).error?.context?.status, 403);
+  await denied(boss.from('services').insert({ slug: 'p7-bad', title: 'x', duration_min: 60, modes: ['online'], age_min: 10, age_max: 5 }), 'ages in order');
+  const busy = await consult(boss, { action: 'series_save', service_id: kids.id, recurrence: 'once', first_date: ist(9), time: new Date(Date.parse(ok(await admin.from('bookings').select('starts_at').eq('id', globalThis.p7Bookings.alice).single()).starts_at)).toLocaleTimeString('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' }), capacity: 2, consultant_id: ravi.id });
+  assert.equal(busy.error?.context?.status, 409, 'a class cannot clash with the consultant’s appointments');
+  const ser = ok(await consult(boss, { action: 'series_save', service_id: kids.id, recurrence: 'weekly', first_date: ist(2), time: '16:00', count: 3, capacity: 2, consultant_id: ravi.id, title: 'Saturday sketchers' }));
+  assert.equal(ser.sessions, 3); assert.equal(ser.series.booking, 'session');
+  assert.equal(await stateOn(kids.id, ist(2)), 'open');
+  assert.equal(await stateOn(kids.id, ist(4)), 'none', 'no class that day');
+  const [sess] = ok(await anon.rpc('get_available_slots', { p_service: kids.id, p_date: ist(2) }));
+  assert.equal(sess.seats_left, 2); assert.equal(sess.bookable, true); assert.equal(sess.consultant, 'Ravi');
+  assert.match(await msgOf(await hold(alice, { service_id: kids.id, session_id: sess.session_id })), /name and age/);
+  assert.match(await msgOf(await hold(alice, { service_id: kids.id, session_id: sess.session_id, participant: { name: 'Tara', age: 14 } })), /ages 5–12/);
+  const a = ok(await hold(alice, { service_id: kids.id, session_id: sess.session_id, participant: { name: 'Tara', age: 8 }, pay_option: 'full' }));
+  assert.equal(a.checkout.amount, 50000, 'paid in full');
+  const b = ok(await hold(bob, { service_id: kids.id, session_id: sess.session_id, participant: { name: 'Arun', age: 9 } }));
+  assert.equal(b.checkout.amount, 25000, 'the advance');
+  assert.equal(await codeOf(await hold(alice, { service_id: kids.id, session_id: sess.session_id, participant: { name: 'Mira', age: 6 } })), 'SLOT_UNAVAILABLE', 'never more than the seats');
+  assert.equal(await stateOn(kids.id, ist(2)), 'full');
+  const pa = await payHold(alice, a);
+  assert.equal(pa.booking.status, 'confirmed');
+  const row = ok(await alice.from('bookings').select('session_id, participant, consultant_id').eq('id', a.booking.id).single());
+  assert.deepEqual(row, { session_id: sess.session_id, participant: { name: 'Tara', age: 8 }, consultant_id: ravi.id });
+  assert.match(await msgOf(await consult(boss, { action: 'series_update', id: ser.series.id, capacity: 1 })), /already booked/);
+  assert.match(await msgOf(await consult(boss, { action: 'session_cancel', session_id: sess.session_id })), /hold a place/);
+  // The class keeps its consultant busy for appointments at that time
+  ok(await settings(boss, { auto_assign: true }));
+  ok(await boss.from('services').update({ consultant_id: ravi.id }).eq('id', p7.id));
+  const at16 = ok(await anon.rpc('get_available_slots', { p_service: p7.id, p_date: ist(2) })).map((s) => new Date(s.starts_at).toISOString().slice(11, 16));
+  assert.ok(!at16.includes('10:30') && !at16.includes('10:00'), 'Ravi teaches at 16:00 IST');
+  ok(await boss.from('services').update({ consultant_id: null }).eq('id', p7.id));
+  // A course: one booking for all sessions, from the first session only
+  course = ok(await boss.from('services').insert({ slug: 'p7-course', title: 'Anatomy course', duration_min: 90, price_paise: 300000, modes: ['in_person'], format: 'course', group_mode: 'group', capacity: 5 }).select().single());
+  const cs = ok(await consult(boss, { action: 'series_save', service_id: course.id, recurrence: 'weekly', first_date: ist(4), time: '11:00', count: 4, capacity: 5 }));
+  assert.equal(cs.series.booking, 'series');
+  const list = ok(await consult(boss, { action: 'sessions', service_id: course.id })).series[0].sessions;
+  assert.match(await msgOf(await hold(bob, { service_id: course.id, session_id: list[1].id })), /first session/);
+  const [first] = ok(await anon.rpc('get_available_slots', { p_service: course.id, p_date: ist(4) }));
+  assert.equal(first.sessions.length, 4);
+  const cb = ok(await hold(bob, { service_id: course.id, session_id: first.session_id }));
+  assert.equal(cb.checkout.amount, 300000);
+  assert.equal(await stateOn(course.id, ist(11)), 'course', 'later sessions are part of the course');
+  assert.equal(ok(await consult(boss, { action: 'sessions', service_id: course.id })).series[0].taken, 1);
 });
 
 await step('administrator: full access, sees bank details, old section permissions still understood', async () => {

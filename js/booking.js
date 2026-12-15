@@ -10,7 +10,7 @@
    shown ONLY when the server has verified the payment.
    ========================================================================== */
 import { $, $$, esc, url, qs, money, fmtDate, fmtTime, fmtDateTime, userTimeZone, notice, configNotice, showError, setBusy, validate, fileDrop, arrowLink, icon } from './components.js';
-import { listServiceCategories, listServices, servicePrice, serviceCharge, bookingSettings, availableDates, availableSlots, uploadFiles } from './database.js';
+import { listServiceCategories, listServices, servicePrice, serviceCharge, bookingSettings, bookingCalendar, availableSlots, uploadFiles } from './database.js';
 import { isConfigured, CONFIG } from './config.js';
 import { currentProfile, loginUrl } from './session.js';
 import { pay } from './payment.js';
@@ -21,7 +21,11 @@ const STEPS = ['Service', 'Mode', 'Date & time', 'Your details', 'Review & pay']
 const MODE = { online: ['Online', 'Video call — link sent before the session'], in_person: ['In person', 'At the CRDC studio, West Bengal'] };
 const COMMON_TZ = ['Asia/Kolkata', 'Asia/Dubai', 'Asia/Singapore', 'Asia/Tokyo', 'Europe/London', 'Europe/Paris', 'Europe/Berlin', 'America/New_York', 'America/Chicago', 'America/Los_Angeles', 'Australia/Sydney', 'Africa/Johannesburg', 'UTC'];
 
-let state = { step: 0, service: null, mode: null, date: null, slot: null, tz: userTimeZone(), month: null };
+let state = { step: 0, service: null, mode: null, date: null, slot: null, tz: userTimeZone(), month: null, payOption: 'deposit' };
+const isClass = (s) => s && s.format && s.format !== 'appointment';
+const ages = (s) => s && (s.age_min != null || s.age_max != null);
+const ageText = (s) => (s.age_min != null && s.age_max != null ? `ages ${s.age_min}–${s.age_max}` : s.age_min != null ? `age ${s.age_min}+` : `up to age ${s.age_max}`);
+const DAY_STATE = { open: 'Open for booking', course: 'A course starts', soon: 'Bookings open soon', full: 'Fully booked', holiday: 'Holiday', closed: 'Closed', blocked: 'Unavailable', unavailable: 'Unavailable', none: 'No class', past: 'Past' };
 let services = []; let categories = []; let cfg; let profile = null; let getFiles = () => [];
 
 const save = () => sessionStorage.setItem(KEY, JSON.stringify({ ...state, service: state.service?.slug }));
@@ -41,17 +45,19 @@ function renderSteps() {
 
 function renderSummary() {
   const s = state.service;
-  const charge = s ? serviceCharge(s) : null; const price = s ? servicePrice(s) : null;
+  const charge = s ? serviceCharge(s, state.payOption) : null; const price = s ? servicePrice(s) : null;
   $('[data-summary]').innerHTML = `<p class="eyebrow">Your booking</p>
     <div class="summary-row"><span class="muted">Service</span><span>${esc(s?.title || '—')}</span></div>
     <div class="summary-row"><span class="muted">Duration</span><span>${s ? esc(duration(s.duration_min)) : '—'}</span></div>
     <div class="summary-row"><span class="muted">Mode</span><span>${esc(state.mode ? MODE[state.mode][0] : '—')}</span></div>
-    <div class="summary-row"><span class="muted">Date</span><span>${state.slot ? esc(fmtDateTime(state.slot.starts_at, state.tz)) : '—'}</span></div>
+    ${s?.format === 'course' ? `<div class="summary-row"><span class="muted">Course</span><span>${state.slot?.sessions ? `${state.slot.sessions.length} sessions` : s.sessions_count ? `${s.sessions_count} sessions` : '—'}</span></div>` : ''}
+    <div class="summary-row"><span class="muted">${s?.format === 'course' ? 'Starts' : 'Date'}</span><span>${state.slot ? esc(fmtDateTime(state.slot.starts_at, state.tz)) : '—'}</span></div>
+    ${state.slot?.consultant ? `<div class="summary-row"><span class="muted">${isClass(s) ? 'Teacher' : 'Consultant'}</span><span>${esc(state.slot.consultant)}</span></div>` : ''}
     ${state.slot && state.tz !== cfg.timezone ? `<div class="summary-row"><span class="muted">Studio time</span><span>${esc(fmtTime(state.slot.starts_at, cfg.timezone))} IST</span></div>` : ''}
     ${s && price != null ? `<div class="summary-row"><span class="muted">Fee</span><span>${priceLabel(s)}</span></div>` : ''}
     ${s && charge != null && charge !== price ? `<div class="summary-row"><span class="muted">Balance later</span><span>${money(price - charge)}</span></div>` : ''}
-    <div class="summary-row total"><span>${charge != null && charge !== price ? 'Pay now (deposit)' : 'Pay now'}</span><span>${charge != null ? money(charge) : '—'}</span></div>
-    <p class="small muted">Times in ${esc(state.tz)}. Cancel up to ${cfg.cancel_hours} h before; reschedule up to ${cfg.reschedule_hours} h before.</p>`;
+    <div class="summary-row total"><span>${charge != null && charge !== price ? 'Pay now (advance)' : 'Pay now'}</span><span>${charge != null ? money(charge) : '—'}</span></div>
+    <p class="small muted">Times in ${esc(state.tz)}. ${s?.cancel_policy ? esc(s.cancel_policy) : `Cancel up to ${cfg.cancel_hours} h before.`} ${s?.reschedule_policy ? esc(s.reschedule_policy) : isClass(s) ? '' : `Reschedule up to ${cfg.reschedule_hours} h before.`}</p>`;
 }
 
 function go(step) { state.step = step; save(); draw(); }
@@ -63,7 +69,7 @@ function stepService() {
     <div class="filters mt-1" role="tablist">${categories.map((c) => `<button class="chip ${c.slug === cat ? 'is-active' : ''}" data-cat="${esc(c.slug)}">${esc(c.title.replace(' Consultancy', ''))}</button>`).join('')}</div>
     <div class="choice-grid wide">${services.filter((s) => s.category === cat).map((s) => `
       <label class="choice"><input type="radio" name="service" value="${esc(s.slug)}" ${state.service?.slug === s.slug ? 'checked' : ''} ${s.pricing_type === 'quote' ? 'disabled' : ''}>
-        <span><strong>${esc(s.title)}</strong><small>${esc(duration(s.duration_min))} · ${s.pricing_type === 'quote' ? 'By quotation — <a href="' + url('service.html?slug=' + s.slug) + '#enquire">request</a>' : priceLabel(s)}</small><small class="d-block">${esc(s.summary || '')}</small></span></label>`).join('')}</div>
+        <span><strong>${esc(s.title)}</strong><small>${s.format === 'course' ? `Course${s.sessions_count ? ` · ${s.sessions_count} sessions of ${esc(duration(s.duration_min))}` : ''}` : esc(duration(s.duration_min))}${s.format === 'class' ? ' · class' : ''}${ages(s) ? ' · ' + ageText(s) : ''} · ${s.pricing_type === 'quote' ? 'By quotation — <a href="' + url('service.html?slug=' + s.slug) + '#enquire">request</a>' : priceLabel(s)}</small><small class="d-block">${esc(s.summary || '')}</small></span></label>`).join('')}</div>
     <div class="flex between mt-2"><span></span><button class="btn" data-next ${state.service ? '' : 'disabled'}>Continue</button></div>`;
 }
 
@@ -87,12 +93,15 @@ function stepDate() {
       <p class="mt-2 small muted">When connected, this step shows a calendar of open dates and the available times for ${esc(state.service.title)}, in your time zone.</p>
       <div class="flex between mt-2"><button class="btn ghost" data-back>Back</button></div>`;
   }
-  return `<h2>Choose a date and time</h2>
+  return `<h2>${isClass(state.service) ? (state.service.format === 'course' ? 'Choose a course start date' : 'Choose a class') : 'Choose a date and time'}</h2>
     <div class="field tz-field"><label for="tz">Show times in</label><select id="tz">${tzOptions()}</select></div>
     <div class="date-time"><div class="cal" data-cal></div><div><h4 data-slot-title>Select a date</h4><div class="slots" data-slots></div></div></div>
+    <ul class="cal-legend small mt-1" aria-label="Calendar key"><li><span class="cal-key is-open"></span>Open for booking</li><li><span class="cal-key is-soon"></span>Bookings open soon</li>
+      <li><span class="cal-key is-full"></span>Fully booked</li><li><span class="cal-key is-holiday"></span>Holiday or closed</li><li><span class="cal-key is-blocked"></span>Unavailable</li></ul>
     <div class="flex between mt-2"><button class="btn ghost" data-back>Back</button><button class="btn" data-next ${state.slot ? '' : 'disabled'}>Continue</button></div>`;
 }
 
+let calInfo = null;
 async function drawCalendar() {
   const cal = $('[data-cal]'); if (!cal) return;
   const today = new Date(new Date().toLocaleString('en-US', { timeZone: cfg.timezone }));
@@ -101,18 +110,29 @@ async function drawCalendar() {
   const iso = (d) => `${ym(d)}-${String(d.getDate()).padStart(2, '0')}`;
   state.month = ym(m);
   const first = new Date(m); const last = new Date(m.getFullYear(), m.getMonth() + 1, 0);
-  const maxDate = new Date(today.getTime() + cfg.max_advance_days * 864e5);
+  const until = calInfo?.visible_until || iso(new Date(today.getFullYear(), today.getMonth() + 13, 0));
   cal.innerHTML = `<div class="cal-head"><button class="circle-btn" data-month="-1" aria-label="Previous month" ${ym(m) <= ym(today) ? 'disabled' : ''}>${icon.left}</button>
-    <h4>${esc(fmtDate(iso(m), { month: 'long', year: 'numeric' }))}</h4><button class="circle-btn" data-month="1" aria-label="Next month" ${last >= maxDate ? 'disabled' : ''}>${icon.right}</button></div>
+    <h4>${esc(fmtDate(iso(m), { month: 'long', year: 'numeric' }))}</h4><button class="circle-btn" data-month="1" aria-label="Next month" ${iso(last) >= until ? 'disabled' : ''}>${icon.right}</button></div>
     <div class="cal-grid">${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) => `<span class="cal-dow">${d}</span>`).join('')}
     ${'<span></span>'.repeat((first.getDay() + 6) % 7)}${Array.from({ length: last.getDate() }, (_, i) => {
       const d = new Date(m.getFullYear(), m.getMonth(), i + 1); const k = iso(d);
       return `<button class="cal-day ${k === iso(today) ? 'is-today' : ''} ${k === state.date ? 'is-selected' : ''}" data-date="${k}" disabled>${i + 1}</button>`;
     }).join('')}</div><p class="small muted mt-1" data-cal-status>Loading availability…</p>`;
   try {
-    const open = new Set((await availableDates(state.service.id, iso(first), iso(last))).map(String));
-    $$('[data-date]', cal).forEach((b) => { if (open.has(b.dataset.date)) { b.disabled = false; b.classList.add('has-slots'); b.setAttribute('aria-label', `${b.dataset.date}, available`); } });
-    $('[data-cal-status]', cal).textContent = open.size ? 'Dates with a gold dot have open times (studio calendar, IST).' : 'No open dates this month — try the next month.';
+    const c = await bookingCalendar(state.service.id, state.month); calInfo = c;
+    $('[data-month="1"]', cal).disabled = iso(last) >= c.visible_until;
+    let open = 0; let soon = 0;
+    $$('[data-date]', cal).forEach((b) => {
+      const info = c.dates[b.dataset.date]; const st = info?.state || 'none';
+      b.classList.add('is-' + st); b.title = [DAY_STATE[st] || '', info?.note || ''].filter(Boolean).join(' · ');
+      b.setAttribute('aria-label', `${b.dataset.date}, ${b.title || 'not available'}`);
+      if (st === 'open' || st === 'course') { b.disabled = false; b.classList.add('has-slots'); open++; }
+      if (st === 'soon') soon++;
+    });
+    $('[data-cal-status]', cal).textContent = open
+      ? `Dates with a gold dot can be booked now (studio calendar, ${cfg.timezone === 'Asia/Kolkata' ? 'IST' : cfg.timezone}). Booking is open until ${fmtDate(c.last_open, { day: 'numeric', month: 'long' })}.`
+      : soon ? `Bookings for these dates open soon. Booking is currently open until ${fmtDate(c.last_open, { day: 'numeric', month: 'long' })}.`
+        : isClass(state.service) ? 'No classes this month: try the next month.' : 'No open dates this month: try the next month.';
   } catch (e) { $('[data-cal-status]', cal).innerHTML = ''; showError(e, $('[data-cal-status]', cal)); }
   if (state.date) drawSlots();
 }
@@ -125,11 +145,18 @@ async function drawSlots() {
     const slots = await availableSlots(state.service.id, state.date);
     const dayLocal = (t) => fmtDate(t, { day: 'numeric', month: 'short', timeZone: state.tz });
     const studioDay = fmtDate(state.date, { day: 'numeric', month: 'short' });
-    box.innerHTML = slots.length ? slots.map((s) => `<button class="slot ${state.slot?.starts_at === s.starts_at ? 'is-selected' : ''}" data-slot="${esc(s.starts_at)}" data-end="${esc(s.ends_at)}">
-      ${esc(fmtTime(s.starts_at, state.tz))}${dayLocal(s.starts_at) !== studioDay ? `<small class="d-block">${esc(dayLocal(s.starts_at))}</small>` : ''}</button>`).join('')
-      : '<p class="small muted">No times left on this date.</p>';
+    state.slots = slots;
+    box.innerHTML = slots.length ? slots.map((s, i) => {
+      const cls = s.session_id != null; const off = cls && !s.bookable;
+      const extra = cls ? `<small class="d-block">${s.seats_left > 0 ? `${s.seats_left} of ${s.capacity} seats left` : 'Full'}${s.sessions ? ` · ${s.sessions.length} sessions` : ''}</small>${s.title && s.title !== state.service.title ? `<small class="d-block">${esc(s.title)}</small>` : ''}` : '';
+      return `<button class="slot ${state.slot?.starts_at === s.starts_at ? 'is-selected' : ''}" data-slot="${i}" ${off ? 'disabled' : ''}>
+        ${esc(fmtTime(s.starts_at, state.tz))}${dayLocal(s.starts_at) !== studioDay ? `<small class="d-block">${esc(dayLocal(s.starts_at))}</small>` : ''}${extra}${s.consultant ? `<small class="d-block">${esc(s.consultant)}</small>` : ''}</button>`;
+    }).join('') : `<p class="small muted">${isClass(state.service) ? 'No class on this date.' : 'No times left on this date.'}</p>`;
+    const sel = slots.find((x) => x.starts_at === state.slot?.starts_at);
+    if (sel?.sessions) box.insertAdjacentHTML('beforeend', courseDates(sel));
   } catch (e) { showError(e, box); }
 }
+const courseDates = (s) => `<div class="small mt-1" data-course-dates><strong>All sessions</strong><ol>${s.sessions.map((t) => `<li>${esc(fmtDateTime(t, state.tz))}</li>`).join('')}</ol></div>`;
 
 function stepDetails() {
   if (!isConfigured()) return configNotice('Booking');
@@ -144,18 +171,27 @@ function stepDetails() {
       <div class="field"><label for="bn">Full name *</label><input id="bn" name="name" required value="${esc(d.name || profile.full_name || '')}" autocomplete="name"></div>
       <div class="field"><label for="be">Email</label><input id="be" value="${esc(profile.email)}" readonly><span class="hint">Confirmation is sent here.</span></div>
       <div class="field"><label for="bp">Phone (with country code) *</label><input id="bp" name="phone" type="tel" required value="${esc(d.phone || profile.phone || '')}" autocomplete="tel"></div>
-      <div class="field full"><label for="br">What would you like to discuss? *</label><textarea id="br" name="requirement" rows="6" required maxlength="5000">${esc(d.requirement || '')}</textarea><span class="hint">Your work, questions and goals. The more context, the more useful the session.</span></div>
+      ${ages(state.service) ? `<div class="field"><label for="pn">Name of the person attending *</label><input id="pn" name="p_name" required value="${esc(d.p_name || '')}"></div>
+      <div class="field"><label for="pa">Their age *</label><input id="pa" name="p_age" type="number" min="${state.service.age_min ?? 1}" max="${state.service.age_max ?? 120}" required value="${esc(d.p_age || '')}"><span class="hint">This class is for ${esc(ageText(state.service))}.</span></div>` : ''}
+      <div class="field full"><label for="br">${isClass(state.service) ? 'Anything the teacher should know?' : 'What would you like to discuss? *'}</label><textarea id="br" name="requirement" rows="${isClass(state.service) ? 3 : 6}" ${isClass(state.service) ? '' : 'required'} maxlength="5000">${esc(d.requirement || '')}</textarea><span class="hint">${isClass(state.service) ? 'Experience, materials, access needs (optional).' : 'Your work, questions and goals. The more context, the more useful the session.'}</span></div>
       <div class="field full"><span class="label">Images or documents (optional)</span><label class="dropzone"><input type="file" name="files" multiple hidden accept="image/*,.pdf,.doc,.docx"><span>Drop files or <u>browse</u> — up to ${CONFIG.MAX_UPLOAD_MB} MB each.</span></label></div>
     </form>
     <div class="flex between mt-2"><button class="btn ghost" data-back>Back</button><button class="btn" data-next>Review</button></div>`;
 }
 
 function stepReview() {
-  const s = state.service; const charge = serviceCharge(s);
+  const s = state.service; const charge = serviceCharge(s, state.payOption); const price = servicePrice(s);
+  const choice = s.payment_choice === 'choice' && serviceCharge(s, 'deposit') !== price;
   return `<h2>Review and pay</h2>
-    <dl class="specs mt-1"><dt>Service</dt><dd>${esc(s.title)}</dd><dt>When</dt><dd>${esc(fmtDateTime(state.slot.starts_at, state.tz))} <span class="muted">(${esc(state.tz)})</span></dd>
+    <dl class="specs mt-1"><dt>Service</dt><dd>${esc(s.title)}</dd><dt>${s.format === 'course' ? 'Starts' : 'When'}</dt><dd>${esc(fmtDateTime(state.slot.starts_at, state.tz))} <span class="muted">(${esc(state.tz)})</span></dd>
+      ${state.slot.sessions ? `<dt>Sessions</dt><dd>${state.slot.sessions.map((t) => esc(fmtDateTime(t, state.tz))).join('<br>')}</dd>` : ''}
+      ${state.slot.consultant ? `<dt>${isClass(s) ? 'Teacher' : 'Consultant'}</dt><dd>${esc(state.slot.consultant)}</dd>` : ''}
+      ${state.details.p_name ? `<dt>Attending</dt><dd>${esc(state.details.p_name)}, age ${esc(state.details.p_age)}</dd>` : ''}
       <dt>Mode</dt><dd>${MODE[state.mode][0]}</dd><dt>Name</dt><dd>${esc(state.details.name)}</dd><dt>Phone</dt><dd>${esc(state.details.phone)}</dd>
-      <dt>Requirement</dt><dd>${esc(state.details.requirement)}</dd><dt>Files</dt><dd>${getFiles().map((f) => esc(f.name)).join(', ') || '—'}</dd></dl>
+      <dt>${isClass(s) ? 'Notes' : 'Requirement'}</dt><dd>${esc(state.details.requirement || '—')}</dd>${s.cancel_policy ? `<dt>Cancellation</dt><dd>${esc(s.cancel_policy)}</dd>` : ''}${s.reschedule_policy ? `<dt>Rescheduling</dt><dd>${esc(s.reschedule_policy)}</dd>` : ''}<dt>Files</dt><dd>${getFiles().map((f) => esc(f.name)).join(', ') || '—'}</dd></dl>
+    ${choice ? `<fieldset class="choice-grid mt-2"><legend class="label">How would you like to pay?</legend>
+      <label class="choice"><input type="radio" name="pay_option" value="deposit" ${state.payOption !== 'full' ? 'checked' : ''}><span><strong>Advance ${money(serviceCharge(s, 'deposit'))}</strong><small>Balance ${money(price - serviceCharge(s, 'deposit'))} later</small></span></label>
+      <label class="choice"><input type="radio" name="pay_option" value="full" ${state.payOption === 'full' ? 'checked' : ''}><span><strong>Full payment ${money(price)}</strong><small>Nothing more to pay</small></span></label></fieldset>` : ''}
     ${s.requires_approval ? notice('info', 'Approval. ', 'This service is approved personally by CRDC after booking. If it cannot be approved, your payment is refunded in full.') : ''}
     <label class="check mt-2"><input type="checkbox" data-agree> I agree to the <a href="${url('privacy.html')}" target="_blank">cancellation and refund terms</a>.</label>
     <div data-pay-status class="mt-1" aria-live="polite"></div>
@@ -176,6 +212,7 @@ function confirmation(result) {
       <h2>${approved ? 'Thank you. Your consultation is confirmed.' : 'Thank you. Your booking is with CRDC for approval.'}</h2>
       <dl class="specs mt-2"><dt>Booking ID</dt><dd><strong>${esc(b.code)}</strong></dd><dt>Service</dt><dd>${esc(b.service || state.service.title)}</dd>
       ${b.starts_at ? `<dt>When</dt><dd>${esc(fmtDateTime(b.starts_at, state.tz))} (${esc(state.tz)})</dd>` : ''}
+      ${b.consultant?.name ? `<dt>${isClass(state.service) ? 'Teacher' : 'Consultant'}</dt><dd>${esc(b.consultant.name)}${b.consultant.title ? ` <span class="muted">· ${esc(b.consultant.title)}</span>` : ''}</dd>` : ''}
       ${result.invoice ? `<dt>Invoice</dt><dd>${esc(result.invoice)}</dd>` : ''}</dl>
       <p class="mt-2">A confirmation email is on its way. You can reschedule or cancel from your account.</p>
       <div class="flex mt-2"><a class="btn" href="${url('customer/bookings.html')}">My bookings</a>${arrowLink('consultancy.html', 'Back to consultancy')}</div></div>`;
@@ -200,7 +237,8 @@ async function payNow(btn) {
   try {
     const attachments = await uploadFiles(getFiles());
     const result = await pay({
-      purpose: 'booking', service_id: state.service.id, starts_at: state.slot.starts_at, mode: state.mode,
+      purpose: 'booking', service_id: state.service.id, starts_at: state.slot.starts_at, session_id: state.slot.session_id || undefined, mode: state.mode,
+      pay_option: state.payOption, participant: state.details.p_name ? { name: state.details.p_name, age: Number(state.details.p_age) } : undefined,
       name: state.details.name, phone: state.details.phone, timezone: state.tz, requirement: state.details.requirement,
       attachments: attachments.map((a) => ({ path: a.path, name: a.name, size: a.size, type: a.type })),
     }, { onStatus: (m) => { status.innerHTML = `<p class="small muted">${esc(m)}</p>`; } });
@@ -208,6 +246,7 @@ async function payNow(btn) {
   } catch (err) {
     setBusy(btn, false);
     if (err.cancelled) { status.innerHTML = notice('info', 'Payment not completed. ', err.message); return; }
+    if (/full|ages? /i.test(err.message) && !/SLOT_UNAVAILABLE/.test(err.message)) { showError(err, status); return; }
     if (/SLOT_UNAVAILABLE|no longer available/i.test(err.message)) {
       state.slot = null; status.innerHTML = notice('error', 'That time has just been taken. ', 'Please choose another time.');
       setTimeout(() => go(2), 1800); return;
@@ -225,7 +264,13 @@ function bind() {
     if (t.closest('[data-back]')) return go(state.step - 1);
     if (t.closest('[data-month]')) { const [y, m] = state.month.split('-').map(Number); const d = new Date(y, m - 1 + Number(t.closest('[data-month]').dataset.month), 1); state.month = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; drawCalendar(); return; }
     const day = t.closest('[data-date]'); if (day && !day.disabled) { state.date = day.dataset.date; state.slot = null; $$('.cal-day').forEach((x) => x.classList.toggle('is-selected', x === day)); $('[data-next]').disabled = true; renderSummary(); drawSlots(); return; }
-    const slot = t.closest('[data-slot]'); if (slot) { state.slot = { starts_at: slot.dataset.slot, ends_at: slot.dataset.end }; $$('.slot').forEach((x) => x.classList.toggle('is-selected', x === slot)); $('[data-next]').disabled = false; save(); renderSummary(); return; }
+    const slot = t.closest('[data-slot]');
+    if (slot && !slot.disabled) {
+      const x = state.slots[Number(slot.dataset.slot)];
+      state.slot = { starts_at: x.starts_at, ends_at: x.ends_at, session_id: x.session_id, consultant: x.consultant, sessions: x.sessions };
+      $$('.slot').forEach((y) => y.classList.toggle('is-selected', y === slot)); $('[data-course-dates]')?.remove(); if (x.sessions) $('[data-slots]').insertAdjacentHTML('beforeend', courseDates(x));
+      $('[data-next]').disabled = false; save(); renderSummary(); return;
+    }
     if (t.closest('[data-pay]')) return payNow(t.closest('[data-pay]'));
     if (t.closest('[data-next]')) {
       if (state.step === 3) {
@@ -236,8 +281,9 @@ function bind() {
     }
   };
   root.onchange = (e) => {
-    if (e.target.name === 'service') { state.service = services.find((s) => s.slug === e.target.value); state.slot = null; state.date = null; save(); $('[data-next]').disabled = false; renderSummary(); }
+    if (e.target.name === 'service') { state.service = services.find((s) => s.slug === e.target.value); state.slot = null; state.date = null; calInfo = null; state.payOption = 'deposit'; save(); $('[data-next]').disabled = false; renderSummary(); }
     if (e.target.name === 'mode') { state.mode = e.target.value; save(); renderSummary(); }
+    if (e.target.name === 'pay_option') { state.payOption = e.target.value; save(); renderSummary(); const btn = $('[data-pay]'); if (btn) btn.textContent = `Pay ${money(serviceCharge(state.service, state.payOption))} securely`; }
     if (e.target.id === 'tz') { state.tz = e.target.value; save(); renderSummary(); drawSlots(); }
   };
 }

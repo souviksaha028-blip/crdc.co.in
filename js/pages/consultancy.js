@@ -33,7 +33,7 @@ function serviceCard(s) {
   return `<article class="svc-card reveal">
     <h3><a href="${url('service.html?slug=' + encodeURIComponent(s.slug))}">${esc(s.title)}</a></h3>
     <p>${esc(s.summary || '')}</p>
-    <dl class="svc-meta"><div><dt>Duration</dt><dd>${esc(duration(s.duration_min))}</dd></div><div><dt>Fee</dt><dd>${priceLabel(s)}</dd></div><div><dt>Mode</dt><dd>${(s.modes || []).map((m) => MODE[m]).join(' · ')}</dd></div></dl>
+    <dl class="svc-meta"><div><dt>${s.format === 'course' ? 'Course' : 'Duration'}</dt><dd>${s.format === 'course' && s.sessions_count ? `${s.sessions_count} × ` : ''}${esc(duration(s.duration_min))}</dd></div>${s.age_min != null || s.age_max != null ? `<div><dt>Ages</dt><dd>${s.age_min ?? ''}${s.age_max != null ? '–' + s.age_max : '+'}</dd></div>` : ''}${s.format && s.format !== 'appointment' && s.capacity ? `<div><dt>Group</dt><dd>up to ${s.capacity}</dd></div>` : ''}<div><dt>Fee</dt><dd>${priceLabel(s)}</dd></div><div><dt>Mode</dt><dd>${(s.modes || []).map((m) => MODE[m]).join(' · ')}</dd></div></dl>
     <div class="flex between mt-1">${arrowLink('service.html?slug=' + encodeURIComponent(s.slug), 'Details')}
       ${s.pricing_type === 'quote' ? `<a class="btn small ghost" href="${url('service.html?slug=' + encodeURIComponent(s.slug))}#enquire">Request a quotation</a>` : `<a class="btn small" href="${url('booking.html?service=' + encodeURIComponent(s.slug))}">Book</a>`}</div>
   </article>`;
@@ -46,7 +46,7 @@ async function overview() {
     ${cats.map((c, i) => `
     <section class="section ${i % 2 ? 'is-parchment' : 'is-ivory'} folio" id="${esc(c.slug)}" data-folio="FOLIO ${String(i + 1).padStart(2, '0')}">
       <div class="wrap">
-        <div class="section-head"><div><p class="eyebrow"><span class="folio-n">${String(i + 1).padStart(2, '0')}</span> Consultancy</p><h2 class="reveal">${esc(c.title)}</h2></div>
+        <div class="section-head"><div><p class="eyebrow"><span class="folio-n">${String(i + 1).padStart(2, '0')}</span> ${!c.area || c.area === 'consultancy' ? 'Consultancy' : c.area === 'other' ? 'Services' : 'Art teaching'}</p><h2 class="reveal">${esc(c.title)}</h2></div>
           <div class="flex" style="align-items:flex-start;gap:1.6rem">${c.image ? `<img class="cat-thumb" src="${esc(thumb(c.image))}" alt="" loading="lazy">` : ''}<p>${esc(c.summary || '')}</p></div></div>
         <div class="grid grid-3">${services.filter((s) => s.category === c.slug).map(serviceCard).join('') || '<p class="empty">Services will be listed soon.</p>'}</div>
       </div>

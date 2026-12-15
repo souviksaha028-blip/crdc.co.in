@@ -85,6 +85,10 @@ dialog.side-panel form { display: grid; grid-template-rows: auto 1fr auto; heigh
 .am-b.pending_approval { background: var(--ochre); }
 .am-b.completed { background: var(--malachite); }
 .am-b.is-held { background: transparent; color: var(--ultramarine); border: 1px dashed var(--ultramarine); }
+.am-b.is-class { background: var(--malachite); opacity: .85; }
+.am-x { display: block; }
+.am-x.is-leave { color: var(--ochre); }
+[data-window-form] [hidden], .side-panel .field[hidden] { display: none; }
 .rule-day { display: grid; grid-template-columns: 7rem 1fr; gap: 1rem; align-items: center; padding: .55rem 0; border-bottom: 1px solid var(--line); font-size: .9rem; }
 .rule-day > div { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
 .rule-day .chip { cursor: default; text-transform: none; letter-spacing: 0; font-size: .82rem; }
@@ -519,3 +523,4 @@ dialog.side-panel.wide .sp-body { overflow-x: hidden; }
   .studio-panel { max-height: 70vh; }
   .studio-stage { height: 75vh; }
 }
+.con-list { display: grid; gap: .6rem; } .con-list .check { align-items: flex-start; } .con-list .check.muted { opacity: .6; }
