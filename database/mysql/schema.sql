@@ -108,9 +108,11 @@ CREATE TABLE IF NOT EXISTS profiles (
   timezone         VARCHAR(64)  NULL DEFAULT 'Asia/Kolkata',
   address          JSON         NOT NULL,
   role             VARCHAR(20)  NOT NULL DEFAULT 'customer',
-  permissions      VARCHAR(255) NULL,           -- staff only: sections and level, e.g. 'content:own,bookings'; NULL = their role's defaults
+  permissions      TEXT         NULL,           -- staff only: allowed actions, e.g. 'content.view,content.create' (api/lib/Access.php); NULL = their role's defaults
   designation      VARCHAR(120) NULL,           -- staff only: job title shown in the admin area
   staff_type       VARCHAR(20)  NULL,           -- staff only: 'employee' or 'collaborator'
+  is_active        TINYINT(1)   NOT NULL DEFAULT 1,   -- 0 = deactivated by the administrator: cannot sign in
+  password_change_required TINYINT(1) NOT NULL DEFAULT 0,  -- 1 = signed in with the initial password the administrator set
   marketing_opt_in TINYINT(1)   NOT NULL DEFAULT 0,
   created_at       DATETIME(6)  NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
   updated_at       DATETIME(6)  NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),

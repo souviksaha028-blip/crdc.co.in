@@ -18,7 +18,7 @@ const MAIL = process.env.MAIL_API;
 const codeFor = async (to, after = 0) => {
   for (let i = 0; i < 20; i++) {
     const list = await (await fetch(`${MAIL}/api/v1/search?query=${encodeURIComponent('to:' + to)}`)).json();
-    const msg = (list.messages || []).find((m) => Date.parse(m.Created) >= after);
+    const msg = (list.messages || []).find((m) => Date.parse(m.Created) >= after && /\d{6}$/.test(m.Subject));
     if (msg) return msg.Subject.match(/(\d{6})$/)[1];
     await new Promise((r) => setTimeout(r, 250));
   }
@@ -284,6 +284,9 @@ await step('Face ID / fingerprint: add a passkey, sign in with it, replays and o
   const token = s.session.access_token;
 
   assert.equal((await api('register/options', {})).status, 401, 'adding a passkey needs a signed-in account');
+  assert.equal((await api('register/options', {}, token)).status, 403, 'Face ID is for the administrator only');
+  // Dave becomes the administrator: a passkey sign-in needs no emailed code (the device checked face/finger)
+  await mysql("UPDATE profiles SET role = 'admin' WHERE email = 'dave@example.com'");
   const o = (await api('register/options', {}, token)).data;
   assert.equal(o.rp.id, RP);
   const cose = new Map([[1, 2], [3, -7], [-1, 1], [-2, Buffer.from(jwk.x, 'base64url')], [-3, Buffer.from(jwk.y, 'base64url')]]);
@@ -295,8 +298,6 @@ await step('Face ID / fingerprint: add a passkey, sign in with it, replays and o
   assert.equal((await api('list', undefined, token)).data.length, 1);
   assert.equal((await alice.from('passkeys').select('*')).error != null || (await alice.from('passkeys').select('*')).data.length === 0, true, 'passkeys are not readable through the REST API');
 
-  // Dave becomes staff: a passkey sign-in needs no emailed code (the device checked face/finger)
-  await mysql("UPDATE profiles SET role = 'admin' WHERE email = 'dave@example.com'");
   let count = 0;
   const assertion = async (origin = ORIGIN, flags = 0x05) => {
     const lo = (await api('login/options', {}, null, origin)).data;
@@ -326,73 +327,203 @@ await step('Face ID / fingerprint: add a passkey, sign in with it, replays and o
   assert.equal((await api('list', undefined, r1.data.access_token)).data.length, 0);
 });
 
-await step('admin adds staff by email and picks their sections; staff can do only those', async () => {
-  const boss = client();
+// ===================================================================== roles & permissions ==
+// Three accounts: the administrator (Erin), an employee (Emma) and a collaborator (Colin).
+const boss = client(), emma = client(), colin = client();
+const EMMA_PW = 'emma initial 1', COLIN_PW = 'colin initial 1';
+let emmaId, colinId, bossId;
+/** Staff sign in: password, then the emailed code. */
+const staffSignIn = async (c, email, password) => {
+  const t0 = Date.now() - 300;
+  const first = await c.auth.signInWithPassword({ email, password });
+  assert.equal(first.error?.code, 'mfa_required', `${email}: ${first.error?.message}`);
+  return ok(await c.auth.verifyOtp({ email, token: await codeFor(email, t0), type: 'email' }));
+};
+const manage = (c, body) => c.functions.invoke('staff-manage', { body });
+const denied = async (r, why) => { const res = await r; assert.ok(res.error, why); return res; };
+const changedRows = async (r) => ok(await r).length;
+
+await step('administrator: creates an employee and a collaborator with an initial password', async () => {
   ok(await boss.auth.signUp({ email: 'erin@example.com', password: pw }));
   await mysql("UPDATE profiles SET role = 'admin' WHERE email = 'erin@example.com'");
-  const t0 = Date.now() - 2000;
-  assert.equal((await boss.auth.signInWithPassword({ email: 'erin@example.com', password: pw })).error?.code, 'mfa_required');
-  ok(await boss.auth.verifyOtp({ email: 'erin@example.com', token: await codeFor('erin@example.com', t0), type: 'email' }));
+  bossId = (await staffSignIn(boss, 'erin@example.com', pw)).user.id;
 
-  const notAdmin = await alice.functions.invoke('staff-invite', { body: { email: 'x@example.com', permissions: [] } });
-  assert.ok(notAdmin.error, 'only an admin can add staff');
+  await denied(manage(alice, { action: 'list' }), 'a customer cannot open roles & permissions');
+  const cat = ok(await manage(boss, { action: 'catalog' }));
+  assert.deepEqual(cat.slice(0, 7).map((c) => c.label), ['Content & Posts', 'Research', 'Bookings', 'Calendar', 'Requests & Quotes', 'Artworks', 'Orders']);
+
+  await denied(manage(boss, { action: 'create', email: 'emma@example.com', full_name: 'Emma', staff_type: 'employee', password: EMMA_PW, password_confirm: 'different 123' }), 'passwords must match');
+  await denied(manage(boss, { action: 'create', email: 'emma@example.com', full_name: 'Emma', staff_type: 'employee', password: 'short' }), 'weak passwords are refused');
+  await denied(manage(boss, { action: 'create', email: 'alice@example.com', full_name: 'Alice', staff_type: 'employee', password: 'some password 1' }), 'an existing account keeps its own password');
   const t1 = Date.now() - 1000;
-  const r = ok(await boss.functions.invoke('staff-invite', { body: { email: 'Frank@Example.com', full_name: 'Frank', permissions: ['bookings', 'nonsense'] } }));
-  assert.equal(r.created, true);
-  assert.deepEqual(r.permissions, ['bookings']);
+  const e = ok(await manage(boss, { action: 'create', email: 'Emma@Example.com', full_name: 'Emma', designation: 'Studio manager', staff_type: 'employee', password: EMMA_PW, password_confirm: EMMA_PW,
+    permissions: ['content.view', 'content.create', 'content.edit_own', 'research.view', 'bookings.view', 'bookings.approve', 'orders.view', 'orders.status',
+      'requests.view', 'requests.quote_create', 'requests.quote_edit', 'nonsense', 'staff.manage'] }));
+  emmaId = e.person.id;
+  assert.equal(e.created, true);
+  assert.deepEqual(e.person.permissions, ['content.view', 'content.create', 'content.edit_own', 'research.view', 'bookings.view', 'bookings.approve',
+    'requests.view', 'requests.quote_create', 'requests.quote_edit', 'orders.view', 'orders.status'], 'unknown permissions are dropped');
+  const c = ok(await manage(boss, { action: 'create', email: 'colin@example.com', full_name: 'Colin', designation: 'Writer', staff_type: 'collaborator', password: COLIN_PW,
+    permissions: ['content.create', 'content.edit_own'] }));
+  colinId = c.person.id;
+  assert.equal(c.person.staff_type, 'collaborator');
+  await denied(manage(boss, { action: 'create', email: 'colin@example.com', full_name: 'Colin', staff_type: 'collaborator', password: COLIN_PW }), 'no duplicate accounts');
 
-  // Frank opens the emailed link, which signs him in, and chooses a password
-  let html = '';
-  for (let i = 0; i < 20 && !html; i++) {
-    const list = await (await fetch(`${MAIL}/api/v1/search?query=${encodeURIComponent('to:frank@example.com')}`)).json();
-    const m = (list.messages || []).find((x) => Date.parse(x.Created) >= t1 && /staff account/.test(x.Subject));
-    if (m) html = (await (await fetch(`${MAIL}/api/v1/message/${m.ID}`)).json()).HTML; else await new Promise((res) => setTimeout(res, 250));
+  const hash = await mysql("SELECT password_hash FROM users WHERE email = 'emma@example.com'");
+  assert.match(hash, /^\$2y\$/, 'only a bcrypt hash is stored');
+  assert.ok(!hash.includes(EMMA_PW));
+  let mail;
+  for (let i = 0; i < 20 && !mail; i++) {
+    const list = await (await fetch(`${MAIL}/api/v1/search?query=${encodeURIComponent('to:emma@example.com')}`)).json();
+    const m = (list.messages || []).find((x) => Date.parse(x.Created) >= t1 && /administration account/.test(x.Subject));
+    if (m) mail = (await (await fetch(`${MAIL}/api/v1/message/${m.ID}`)).json()).HTML; else await new Promise((res) => setTimeout(res, 250));
   }
-  const link = html.match(/href="([^"]*\/api\/auth\/v1\/verify[^"]*)"/)[1].replace(/&amp;/g, '&');
-  const loc = (await fetch(link, { redirect: 'manual' })).headers.get('location');
-  const h = new URLSearchParams(loc.split('#')[1]);
-  assert.equal(h.get('type'), 'recovery');
-  const frank = client();
-  ok(await frank.auth.setSession({ access_token: h.get('access_token'), refresh_token: h.get('refresh_token') }));
-  ok(await frank.auth.updateUser({ password: 'frank password 1' }));
-  const me = ok(await frank.from('profiles').select('role, permissions').eq('email', 'frank@example.com').single());
-  assert.deepEqual(me, { role: 'staff', permissions: 'bookings' });
+  assert.ok(mail && /admin\/login\.html/.test(mail), 'a welcome email with the sign-in link');
+  assert.ok(!mail.includes(EMMA_PW), 'the password is never emailed');
+  const people = ok(await manage(boss, { action: 'list' }));
+  assert.deepEqual(people.filter((p) => !p.is_admin).map((p) => [p.email, p.staff_type, p.is_active]).sort(),
+    [['colin@example.com', 'collaborator', true], ['emma@example.com', 'employee', true]]);
+  assert.equal(JSON.stringify(people).includes('password_hash'), false);
 
-  // Bookings: yes. Prices: no, until the admin ticks it.
-  ok(await frank.from('availability_rules').select('id'));
-  const before = ok(await frank.from('services').update({ title: 'Changed by Frank' }).eq('id', serviceId).select());
-  assert.equal(before.length, 0, 'no pricing access yet');
-  const self = await frank.from('profiles').update({ permissions: 'bookings,pricing,settings' }).eq('email', 'frank@example.com');
-  assert.ok(self.error, 'staff cannot give themselves more access');
-  ok(await boss.from('profiles').update({ permissions: 'bookings,pricing' }).eq('email', 'frank@example.com'));
-  const after = ok(await frank.from('services').update({ title: 'Consultation' }).eq('id', serviceId).select());
-  assert.equal(after.length, 1, 'pricing access works once given');
+  // The administrator's own bank and payment details
+  ok(await boss.from('site_settings').upsert([{ key: 'tax', value: { legal_name: 'CRDC', gstin: '', account_name: 'CRDC', bank_name: 'SBI', account_no: '123456789012', ifsc: 'SBIN0001234', upi: 'crdc@sbi' } },
+    { key: 'payment_details', value: { bank_details: 'CRDC, SBI, 123456789012, SBIN0001234', payment_link: '', note: 'Advance is non-refundable.' } }]));
+});
 
-  // Remove access: back to a customer
-  ok(await boss.from('profiles').update({ role: 'customer', permissions: null }).eq('email', 'frank@example.com'));
-  assert.equal(ok(await frank.from('services').update({ title: 'x' }).eq('id', serviceId).select()).length, 0);
-  // Inviting someone who already has an account keeps their password
-  const again = ok(await boss.functions.invoke('staff-invite', { body: { email: 'frank@example.com', designation: 'Writer', staff_type: 'collaborator', permissions: ['content:own'] } }));
-  assert.equal(again.created, false);
-  assert.equal(await mysql("SELECT CONCAT_WS('|', role, permissions, designation, staff_type) FROM profiles WHERE email = 'frank@example.com'"), 'staff|content:own|Writer|collaborator');
-  assert.ok((await frank.from('profiles').update({ designation: 'Director' }).eq('email', 'frank@example.com')).error, 'staff cannot change their own designation');
+await step('employee: signs in with email, password and code; sees only what was given', async () => {
+  await staffSignIn(emma, 'emma@example.com', EMMA_PW);
+  const me = ok(await emma.functions.invoke('my-access', { body: {} }));
+  assert.equal(me.is_admin, false);
+  assert.equal(me.password_change_required, true, 'first sign-in asks for a new password');
+  assert.deepEqual(me.permissions.filter((p) => p.startsWith('orders.')), ['orders.view', 'orders.status']);
+  await denied(emma.functions.invoke('change-password', { body: { current_password: 'wrong one 123', new_password: 'emma own password 2' } }), 'current password required');
+  ok(await emma.functions.invoke('change-password', { body: { current_password: EMMA_PW, new_password: 'emma own password 2' } }));
+  assert.equal(ok(await emma.functions.invoke('my-access', { body: {} })).password_change_required, false);
+  assert.equal((await client().auth.signInWithPassword({ email: 'emma@example.com', password: EMMA_PW })).error?.code, 'invalid_credentials', 'old password no longer works');
 
-  // "Own posts only": Frank adds, edits and deletes his posts, but cannot touch or see others' drafts
-  const theirs = ok(await boss.from('entries').insert({ collection: 'journal', slug: 'boss-draft', title: 'Boss draft', status: 'draft' }).select().single());
-  const frankId = await mysql("SELECT id FROM profiles WHERE email = 'frank@example.com'");
-  const mine = ok(await frank.from('entries').insert({ collection: 'journal', slug: 'frank-post', title: 'Frank post', status: 'draft', author_id: frankId }).select().single());
-  assert.equal((await frank.from('entries').insert({ collection: 'journal', slug: 'fake', title: 'x', status: 'draft', author_id: theirs.author_id || 'x' })).error != null, true, 'cannot post as someone else');
-  assert.equal(ok(await frank.from('entries').update({ title: 'Frank post 2' }).eq('id', mine.id).select()).length, 1);
-  assert.equal(ok(await frank.from('entries').update({ title: 'Hacked' }).eq('id', theirs.id).select()).length, 0, 'cannot edit others\' posts');
-  assert.equal(ok(await frank.from('entries').select('id').eq('id', theirs.id)).length, 0, 'cannot see others\' drafts');
-  assert.ok((await frank.from('entries').update({ author_id: theirs.author_id }).eq('id', mine.id)).error, 'cannot hand a post to someone else');
-  ok(await frank.from('entries').delete().eq('id', theirs.id));
-  assert.equal(await mysql(`SELECT COUNT(*) FROM entries WHERE id = '${theirs.id}'`), '1', 'cannot delete others\' posts');
-  ok(await frank.from('entries').delete().eq('id', mine.id));
-  assert.equal(await mysql(`SELECT COUNT(*) FROM entries WHERE id = '${mine.id}'`), '0');
-  // "All posts": now he can edit the boss's draft
-  ok(await boss.from('profiles').update({ permissions: 'content' }).eq('email', 'frank@example.com'));
-  assert.equal(ok(await frank.from('entries').update({ title: 'Edited by Frank' }).eq('id', theirs.id).select()).length, 1);
+  // Administrator-only: roles & permissions, passwords and Face ID, bank & payment details
+  await denied(manage(emma, { action: 'list' }), 'employees cannot open roles & permissions');
+  await denied(manage(emma, { action: 'update', user_id: emmaId, permissions: ['content.publish'] }), 'or give themselves more');
+  assert.ok((await emma.from('profiles').update({ permissions: 'content.publish,content.edit_all' }).eq('id', emmaId)).error, 'not through the data API either');
+  assert.ok((await emma.from('profiles').update({ is_active: true, role: 'admin' }).eq('id', emmaId)).error);
+  assert.equal(await changedRows(emma.from('profiles').update({ full_name: 'Hacked' }).eq('id', bossId).select()), 0, 'cannot change anyone else');
+  assert.equal(await changedRows(emma.from('role_permissions').select('*')), 0);
+  assert.equal(await changedRows(emma.from('audit_log').select('*')), 0);
+  const tax = ok(await emma.from('site_settings').select('value').eq('key', 'tax').single()).value;
+  assert.equal(tax.legal_name, 'CRDC');
+  for (const k of ['account_no', 'ifsc', 'upi', 'bank_name', 'account_name']) assert.equal(tax[k], undefined, `bank field ${k} is hidden`);
+  assert.deepEqual(ok(await emma.from('site_settings').select('value').eq('key', 'payment_details').single()).value, { note: 'Advance is non-refundable.' });
+  await denied(emma.from('site_settings').select('key').ilike('value', '%1234%'), 'cannot search inside settings to guess bank details');
+  assert.ok((await emma.from('site_settings').update({ value: { bank_details: 'Mine' } }).eq('key', 'payment_details').select()).data?.length !== 1, 'cannot change payment details');
+  assert.ok((await emma.from('site_settings').upsert({ key: 'payment_details', value: { bank_details: 'Mine' } })).error);
+  assert.equal(JSON.parse(await mysql("SELECT value FROM site_settings WHERE `key` = 'payment_details'")).bank_details, 'CRDC, SBI, 123456789012, SBIN0001234');
+  const token = (await emma.auth.getSession()).data.session.access_token;
+  const pk = await fetch(`${BASE}/auth/v1/passkey/register/options`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: '{}' });
+  assert.equal(pk.status, 403, 'Face ID is administrator-only');
+  const pay = await mysql(`SELECT id FROM payments WHERE ref_id = '${bookingId}'`);
+  await denied(emma.functions.invoke('admin-refund', { body: { payment_id: pay } }), 'refunds are administrator-only');
+  assert.equal(ok(await emma.from('payments').select('raw')).every((p) => p.raw === null), true, 'raw payment data hidden');
+});
+
+await step('employee: every action is checked on the server, one by one', async () => {
+  // Content: view + create + edit own. No publish, no delete, cannot edit others'.
+  const bossDraft = ok(await boss.from('entries').insert({ collection: 'journal', slug: 'boss-draft', title: 'Boss draft', status: 'draft', author_id: bossId }).select().single());
+  assert.equal(ok(await emma.from('entries').select('id').eq('id', bossDraft.id)).length, 1, 'View content shows drafts');
+  const mine = ok(await emma.from('entries').insert({ collection: 'journal', slug: 'emma-post', title: 'Emma post', status: 'draft', author_id: emmaId }).select().single());
+  await denied(emma.from('entries').insert({ collection: 'journal', slug: 'emma-live', title: 'Live', status: 'published', author_id: emmaId }), 'no Publish permission');
+  await denied(emma.from('entries').insert({ collection: 'journal', slug: 'as-boss', title: 'x', status: 'draft', author_id: bossId }), 'cannot post as someone else');
+  assert.equal(await changedRows(emma.from('entries').update({ title: 'Emma post 2' }).eq('id', mine.id).select()), 1, 'edit own');
+  await denied(emma.from('entries').update({ status: 'published' }).eq('id', mine.id), 'cannot publish own post either');
+  assert.equal(await changedRows(emma.from('entries').update({ title: 'Hacked' }).eq('id', bossDraft.id).select()), 0, 'cannot edit others\' posts');
+  await denied(emma.from('entries').update({ category: 'Ideas' }).eq('id', mine.id), 'no Manage categories permission');
+  ok(await emma.from('entries').delete().eq('id', mine.id));
+  assert.equal(await mysql(`SELECT COUNT(*) FROM entries WHERE id = '${mine.id}'`), '1', 'Edit does not include Delete');
+  await denied(emma.from('entries').insert({ collection: 'research', slug: 'r1', title: 'R', status: 'draft', author_id: emmaId }), 'Research is a separate category');
+
+  // Bookings: view + approve. Not edit, not cancel. Calendar: nothing.
+  await mysql(`UPDATE bookings SET status = 'pending_approval' WHERE id = '${bookingId}'`);
+  await denied(emma.from('bookings').update({ meeting_link: 'https://meet.example/x' }).eq('id', bookingId), 'no Edit bookings');
+  await denied(emma.from('bookings').update({ status: 'cancelled' }).eq('id', bookingId), 'no Cancel bookings');
+  assert.equal(await changedRows(emma.from('bookings').update({ status: 'confirmed' }).eq('id', bookingId).select('status')), 1, 'approve works');
+  await denied(emma.rpc('cancel_booking', { p_booking: bookingId }), 'cancel through the function is refused too');
+  assert.equal(ok(await emma.rpc('has_perm', { p: 'calendar.view' })), false);
+  await denied(emma.from('availability_exceptions').insert({ date: '2030-01-01', kind: 'closed' }), 'Calendar is separate from Bookings');
+  await denied(emma.from('booking_settings').update({ max_per_day: 9 }).eq('id', 1).select().then((r) => (r.data?.length ? r : { error: 'none' })), 'no booking settings');
+
+  // Orders: view + status. Not delivery, not cancel. Artworks: nothing at all.
+  const orderId = crypto.randomUUID();
+  await mysql(`INSERT INTO orders (id, code, user_id, status, items, shipping_address, tracking) VALUES ('${orderId}', 'CRDC-O-TEST1', '${aliceId}', 'paid', '[]', '{}', '{}')`);
+  assert.equal(await changedRows(emma.from('orders').update({ status: 'processing' }).eq('id', orderId).select('id')), 1);
+  await denied(emma.from('orders').update({ tracking: { courier: 'X', number: '1' } }).eq('id', orderId), 'no delivery information');
+  await denied(emma.from('orders').update({ status: 'cancelled' }).eq('id', orderId), 'no Cancel orders');
+  await denied(emma.from('orders').update({ total_paise: 1 }).eq('id', orderId), 'amounts are administrator-only');
+  await denied(emma.from('artworks').insert({ slug: 'a1', title: 'A' }), 'Artworks is separate from Orders');
+
+  // Requests & quotes: create and edit draft quotes, but not approve them or touch bank details.
+  const reqId = await mysql("SELECT id FROM requests LIMIT 1");
+  await denied(emma.from('quotes').insert({ request_id: reqId, title: 'Q', items: [{ label: 'Work', amount_paise: 100000 }], bank_details: 'Emma bank' }), 'no bank details on quotes');
+  const q = ok(await emma.from('quotes').insert({ request_id: reqId, title: 'Q', items: [{ label: 'Work', amount_paise: 100000 }] }).select().single());
+  assert.equal(await changedRows(emma.from('quotes').update({ title: 'Q2' }).eq('id', q.id).select('id')), 1, 'edit quote');
+  await denied(emma.from('quotes').update({ status: 'sent' }).eq('id', q.id), 'no Approve quotes');
+  assert.equal(await changedRows(emma.from('requests').update({ status: 'reviewing' }).eq('id', reqId).select('id')), 0, 'no request status permission');
+  ok(await boss.from('quotes').update({ status: 'sent', bank_details: 'CRDC private account 999' }).eq('id', q.id));
+  assert.equal(ok(await boss.from('quotes').select('bank_details').eq('id', q.id).single()).bank_details, 'CRDC private account 999');
+  assert.equal(ok(await emma.from('quotes').select('bank_details, payment_link').eq('id', q.id).single()).bank_details, null, 'staff never see bank details on quotes');
+  await denied(emma.from('quotes').select('id').eq('bank_details', 'CRDC private account 999'), 'or search for them');
+  assert.equal(await mysql(`SELECT status FROM requests WHERE id = '${reqId}'`), 'quoted', 'sending a quote marks the request quoted');
+});
+
+await step('collaborator: own posts only; changes and revocations apply at once; deactivate and reactivate', async () => {
+  await staffSignIn(colin, 'colin@example.com', COLIN_PW);
+  const bossDraft = await mysql("SELECT id FROM entries WHERE slug = 'boss-draft'");
+  assert.equal(ok(await colin.from('entries').select('id').eq('id', bossDraft)).length, 0, 'no View permission: others\' drafts are hidden');
+  assert.equal(ok(await colin.from('bookings').select('id')).length, 0, 'no bookings');
+  assert.equal(ok(await colin.from('orders').select('id')).length, 0, 'no orders');
+  const post = ok(await colin.from('entries').insert({ collection: 'journal', slug: 'colin-post', title: 'Colin post', status: 'draft', author_id: colinId }).select().single());
+  await denied(colin.from('entries').update({ status: 'published' }).eq('id', post.id), 'cannot publish yet');
+
+  // The administrator opens Content & Posts for Colin and ticks Publish: works on his very next request
+  ok(await manage(boss, { action: 'update', user_id: colinId, category: 'content', actions: ['content.create', 'content.edit_own', 'content.publish'] }));
+  assert.equal(await changedRows(colin.from('entries').update({ status: 'published', publish_at: new Date().toISOString() }).eq('id', post.id).select('id')), 1);
+  await denied(colin.from('entries').update({ status: 'draft' }).eq('id', post.id), 'Publish does not include Unpublish');
+  // ...and takes Edit away again: refused at once
+  ok(await manage(boss, { action: 'update', user_id: colinId, category: 'content', actions: ['content.create'] }));
+  assert.equal(await changedRows(colin.from('entries').update({ title: 'Edited' }).eq('id', post.id).select('id')), 0, 'revoked immediately');
+  const audit = ok(await boss.from('audit_log').select('action, detail').eq('entity_id', colinId).eq('action', 'staff.update').order('id'));
+  assert.deepEqual(audit.at(-1).detail.revoked, ['content.edit_own', 'content.publish'], 'changes are logged');
+  // Other details: designation and type
+  const upd = ok(await manage(boss, { action: 'update', user_id: colinId, designation: 'Guest writer', staff_type: 'employee' }));
+  assert.deepEqual([upd.person.designation, upd.person.staff_type, upd.person.permissions], ['Guest writer', 'employee', ['content.create']]);
+
+  // Deactivate: signed out everywhere, cannot sign in; reactivate: can again
+  ok(await manage(boss, { action: 'set_active', user_id: colinId, active: false }));
+  assert.equal(ok(await colin.from('entries').select('id').eq('id', post.id)).length, 1, 'published post is still public');
+  assert.ok((await colin.from('entries').insert({ collection: 'journal', slug: 'x2', title: 'x', author_id: colinId })).error, 'deactivated: nothing works');
+  assert.ok((await colin.functions.invoke('my-access', { body: {} })).error, 'treated as signed out');
+  assert.equal((await client().auth.signInWithPassword({ email: 'colin@example.com', password: COLIN_PW })).error?.code, 'user_banned');
+  await denied(manage(boss, { action: 'set_active', user_id: bossId, active: false }), 'the administrator cannot be deactivated');
+  ok(await manage(boss, { action: 'set_active', user_id: colinId, active: true }));
+  const again = client();
+  await mysql(`DELETE FROM auth_tokens WHERE user_id = '${colinId}' AND purpose = 'login_otp'`);   // one code a minute: let a new one be sent now
+  await staffSignIn(again, 'colin@example.com', COLIN_PW);
+  assert.deepEqual(ok(await again.functions.invoke('my-access', { body: {} })).permissions, ['content.create']);
+  await denied(again.functions.invoke('change-password', { body: { current_password: EMMA_PW, new_password: 'take over 12345' } }), 'only their own password');
+
+  // Remove access completely: back to a customer
+  ok(await manage(boss, { action: 'remove', user_id: colinId }));
+  assert.equal(await mysql(`SELECT CONCAT_WS('|', role, COALESCE(permissions, '-')) FROM profiles WHERE id = '${colinId}'`), 'customer|-');
+});
+
+await step('administrator: full access, sees bank details, old section permissions still understood', async () => {
+  const tax = ok(await boss.from('site_settings').select('value').eq('key', 'tax').single()).value;
+  assert.equal(tax.account_no, '123456789012');
+  ok(await boss.from('site_settings').update({ value: { ...tax, upi: 'crdc@ybl' } }).eq('key', 'tax'));
+  assert.equal(ok(await boss.functions.invoke('my-access', { body: {} })).is_admin, true);
+  assert.equal(ok(await boss.rpc('has_perm', { p: 'orders.cancel' })), true);
+  // A person saved by the earlier version ("content:own,bookings") keeps working with the new checks
+  await mysql(`UPDATE profiles SET role = 'staff', permissions = 'content:own,bookings' WHERE id = '${emmaId}'`);
+  const me = ok(await emma.functions.invoke('my-access', { body: {} }));
+  assert.ok(me.permissions.includes('calendar.add') && me.permissions.includes('content.edit_own') && !me.permissions.includes('content.edit_all'));
 });
 
 console.log(`${passed} checks passed`);

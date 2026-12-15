@@ -108,6 +108,7 @@ ADMIN = [
     ("courses.html", "admin-courses", "Courses"),
     ("research.html", "admin-research", "Research"),
     ("settings.html", "admin-settings", "Settings"),
+    ("account.html", "admin-account", "My account"),
 ]
 
 

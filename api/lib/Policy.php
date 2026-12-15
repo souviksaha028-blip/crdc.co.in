@@ -30,12 +30,12 @@ final class Policy
 
     private static function p(string $perm): bool
     {
-        return Ctx::hasPerm($perm);
+        return Ctx::can($perm);
     }
 
     private static function any(string ...$perms): bool
     {
-        foreach ($perms as $p) if (Ctx::hasPerm($p)) return true;
+        foreach ($perms as $p) if (Ctx::can($p)) return true;
         return false;
     }
 
@@ -62,42 +62,61 @@ final class Policy
         return $ok ? self::ALL : null;
     }
 
+    /** Entries the public may see: published, or scheduled and due. */
+    private const PUBLIC_ENTRY = "`status` IN ('published','scheduled') AND COALESCE(`publish_at`, `created_at`) <= UTC_TIMESTAMP(6)";
+
+    /** Entries of one category (content or research) the caller may see or change. */
+    private static function entries(string $cat, string $all, string ...$own): ?array
+    {
+        $in = $cat === 'research' ? "`collection` = 'research'" : "`collection` <> 'research'";
+        if (self::p("$cat.$all") || self::p("$cat.edit_all")) return ["$in", []];
+        foreach ($own as $o) if (self::p("$cat.$o") && Ctx::uid()) return ["$in AND `author_id` = ?", [Ctx::uid()]];
+        return null;
+    }
+
+    /** Payments and invoices: staff see those of the sections they work in. */
+    private static function byPurpose(): ?array
+    {
+        $p = [];
+        foreach (['order' => 'orders.view', 'booking' => 'bookings.view', 'quote' => 'requests.view', 'course' => 'courses.manage'] as $purpose => $perm) {
+            if (self::p($perm)) $p[] = $purpose;
+        }
+        if (!$p) return null;
+        return ['`purpose` IN (' . implode(',', array_fill(0, count($p), '?')) . ')', $p];
+    }
+
     // ------------------------------------------------------------ select --
     public static function select(string $table): ?array
     {
         if (Ctx::$service) return self::ALL;
         return match ($table) {
-            'role_permissions' => self::when(Ctx::isStaff()),
-            'profiles' => self::or(self::own('id'), self::when(self::any('customers', 'bookings'))),
-            'site_settings' => self::any('settings', 'pricing', 'requests') ? self::ALL : ["`key` <> 'tax'", []],
-            'entries' => self::p('content') ? self::ALL
-                : (Ctx::level('content') === 'own'
-                    ? ["(`author_id` = ? OR (`status` IN ('published','scheduled') AND COALESCE(`publish_at`, `created_at`) <= UTC_TIMESTAMP(6)))", [Ctx::uid()]]
-                    : ["`status` IN ('published','scheduled') AND COALESCE(`publish_at`, `created_at`) <= UTC_TIMESTAMP(6)", []]),
-            'service_categories' => self::any('pricing', 'content') ? self::ALL : ['`is_active` = 1', []],
-            'services' => self::p('pricing') ? self::ALL : ['`is_active` = 1', []],
+            'role_permissions', 'audit_log' => self::when(Ctx::isAdmin()),
+            'profiles' => self::or(self::own('id'), self::when(Ctx::isAdmin() || self::any('customers.view', 'bookings.view'))),
+            'site_settings' => self::settingsRead(),
+            'entries' => self::or([self::PUBLIC_ENTRY, []], self::entries('content', 'view', 'edit_own', 'create', 'delete'), self::entries('research', 'view', 'edit_own', 'create', 'delete')),
+            'service_categories' => self::p('pricing.manage') ? self::ALL : ['`is_active` = 1', []],
+            'services' => self::p('pricing.manage') ? self::ALL : ['`is_active` = 1', []],
             'booking_settings', 'availability_rules', 'availability_exceptions' => self::ALL,
-            'bookings' => self::or(self::own(), self::when(self::p('bookings'))),
-            'artworks' => self::p('shop') ? self::ALL : ["`status` = 'published'", []],
-            'orders' => self::or(self::own(), self::when(self::p('shop'))),
-            'requests' => self::or(self::own(), self::when(self::p('requests'))),
-            'quotes' => self::p('requests') ? self::ALL : (Ctx::uid() ? ["`user_id` = ? AND `status` <> 'draft'", [Ctx::uid()]] : null),
-            'quote_payments' => self::or(self::own(), self::when(self::p('requests'))),
-            'request_updates' => self::p('requests') ? self::ALL
+            'bookings' => self::or(self::own(), self::when(self::any('bookings.view', 'calendar.view'))),
+            'artworks' => self::p('artworks.view') ? self::ALL : ["`status` = 'published'", []],
+            'orders' => self::or(self::own(), self::when(self::p('orders.view'))),
+            'requests' => self::or(self::own(), self::when(self::p('requests.view'))),
+            'quotes' => self::p('requests.view') ? self::ALL : (Ctx::uid() ? ["`user_id` = ? AND `status` <> 'draft'", [Ctx::uid()]] : null),
+            'quote_payments' => self::or(self::own(), self::when(self::p('requests.view'))),
+            'request_updates' => self::p('requests.view') ? self::ALL
                 : (Ctx::uid() ? ['EXISTS (SELECT 1 FROM requests r WHERE r.id = request_updates.request_id AND r.user_id = ?)', [Ctx::uid()]] : null),
-            'courses' => self::p('education') ? self::ALL : ["`status` IN ('published','closed')", []],
-            'course_registrations' => self::or(self::own(), self::when(self::p('education'))),
-            'payments', 'invoices' => self::or(self::own(), self::when(self::any('shop', 'bookings'))),
+            'courses' => self::p('courses.manage') ? self::ALL : ["`status` IN ('published','closed')", []],
+            'course_registrations' => self::or(self::own(), self::when(self::p('courses.manage'))),
+            'payments', 'invoices' => self::or(self::own(), self::byPurpose()),
             'notifications' => self::own(),
-            'newsletter_subscribers' => self::when(self::p('customers')),
-            'page_views' => self::when(self::p('analytics')),
-            'audit_log' => self::when(Ctx::isAdmin()),
+            'newsletter_subscribers' => self::when(self::p('customers.view')),
+            'page_views' => self::when(self::p('analytics.view')),
             default => null,
         };
     }
 
     // ------------------------------------------------------------ insert --
-    /** May the caller add this row (checked after defaults and triggers ran)? */
+    /** May the caller add this row (checked after defaults and triggers ran)? Access::checkInsert adds the per-action rules. */
     public static function insert(string $table, array $row): bool
     {
         if (Ctx::$service) return true;
@@ -107,16 +126,16 @@ final class Policy
         return match ($table) {
             'role_permissions' => Ctx::isAdmin(),
             'site_settings' => self::settingsWrite((string) ($row['key'] ?? '')),
-            'entries' => self::p('content') || (Ctx::level('content') === 'own' && ($row['author_id'] ?? null) === Ctx::uid()),
-            'service_categories' => self::any('pricing', 'content'),
-            'services' => self::p('pricing'),
-            'availability_rules', 'availability_exceptions' => self::p('bookings'),
-            'artworks' => self::p('shop'),
+            'entries' => self::p(Access::entryCat($row) . '.create'),
+            'service_categories', 'services' => self::p('pricing.manage'),
+            'availability_rules' => self::p('calendar.settings'),
+            'availability_exceptions' => self::p('calendar.add'),
+            'artworks' => self::p('artworks.create'),
             'requests' => (($row['user_id'] ?? null) === null || $row['user_id'] === $uid) && !self::captchaRequired(),
-            'quotes' => self::p('requests') && self::p('pricing'),
-            'quote_payments' => $uid !== null && (($row['user_id'] ?? null) === $uid || self::p('requests')),
-            'request_updates' => self::p('requests'),
-            'courses' => self::p('education'),
+            'quotes' => self::p('requests.quote_create'),
+            'quote_payments' => $uid !== null && (($row['user_id'] ?? null) === $uid || self::p('requests.receipts')),
+            'request_updates' => self::p('requests.status'),
+            'courses' => self::p('courses.manage'),
             'notifications' => Ctx::isStaff(),
             'newsletter_subscribers' => ($row['unsubscribed_at'] ?? null) === null && !self::captchaRequired(),
             default => false,   // bookings, orders, payments, invoices... are created by the server only
@@ -124,7 +143,7 @@ final class Policy
     }
 
     // ------------------------------------------------------------ update --
-    /** Which existing rows the caller may change. */
+    /** Which existing rows the caller may change. Access::checkUpdate then checks each changed column. */
     public static function update(string $table): ?array
     {
         if (Ctx::$service) return self::ALL;
@@ -133,14 +152,22 @@ final class Policy
             'role_permissions' => self::when(Ctx::isAdmin()),
             'profiles' => self::or(self::own('id'), self::when(Ctx::isAdmin())),
             'site_settings' => self::settingsRows(),
-            'entries' => self::p('content') ? self::ALL : (Ctx::level('content') === 'own' ? ['`author_id` = ?', [Ctx::uid()]] : null),
-            'service_categories' => self::when(self::any('pricing', 'content')),
-            'services' => self::when(self::p('pricing')),
-            'booking_settings', 'availability_rules', 'availability_exceptions', 'bookings' => self::when(self::p('bookings')),
-            'artworks', 'orders' => self::when(self::p('shop')),
-            'requests', 'quote_payments', 'request_updates' => self::when(self::p('requests')),
-            'quotes' => self::when(self::p('requests') && self::p('pricing')),
-            'courses', 'course_registrations' => self::when(self::p('education')),
+            // Edit rights, or publish rights on entries they can see (status-only changes are checked in Access).
+            'entries' => self::or(self::entries('content', 'edit_all', 'edit_own'), self::entries('research', 'edit_all', 'edit_own'),
+                self::any('content.publish', 'content.unpublish') ? self::entries('content', 'view', 'edit_own') : null,
+                self::p('research.publish') ? self::entries('research', 'view', 'edit_own') : null),
+            'service_categories', 'services' => self::when(self::p('pricing.manage')),
+            'booking_settings' => self::when(self::p('bookings.settings')),
+            'availability_rules' => self::when(self::p('calendar.settings')),
+            'availability_exceptions' => self::when(self::p('calendar.edit')),
+            'bookings' => self::when(self::any('bookings.edit', 'bookings.approve', 'bookings.cancel')),
+            'artworks' => self::when(self::any('artworks.edit', 'artworks.details', 'artworks.publish')),
+            'orders' => self::when(self::any('orders.status', 'orders.delivery', 'orders.process', 'orders.cancel')),
+            'requests' => self::when(self::p('requests.status')),
+            'quotes' => self::when(self::any('requests.quote_edit', 'requests.quote_approve')),
+            'quote_payments' => self::when(self::p('requests.receipts')),
+            'request_updates' => self::when(self::p('requests.status')),
+            'courses', 'course_registrations' => self::when(self::p('courses.manage')),
             'notifications' => self::own(),
             default => null,
         };
@@ -166,30 +193,46 @@ final class Policy
         return match ($table) {
             'role_permissions' => self::when(Ctx::isAdmin()),
             'site_settings' => self::settingsRows(),
-            'entries' => self::p('content') ? self::ALL : (Ctx::level('content') === 'own' ? ['`author_id` = ?', [Ctx::uid()]] : null),
-            'service_categories' => self::when(self::any('pricing', 'content')),
-            'services' => self::when(self::p('pricing')),
-            'availability_rules', 'availability_exceptions' => self::when(self::p('bookings')),
-            'artworks' => self::when(self::p('shop')),
-            'requests' => self::when(Ctx::isAdmin()),
-            'quotes' => self::when(self::p('requests') && self::p('pricing')),
-            'request_updates' => self::when(self::p('requests')),
-            'courses' => self::when(self::p('education')),
+            'entries' => self::or(self::p('content.delete') ? self::entries('content', 'edit_all', 'edit_own') : null,
+                self::p('research.delete') ? self::entries('research', 'edit_all', 'edit_own') : null),
+            'service_categories', 'services' => self::when(self::p('pricing.manage')),
+            'availability_rules' => self::when(self::p('calendar.settings')),
+            'availability_exceptions' => self::when(self::p('calendar.delete')),
+            'artworks' => self::when(self::p('artworks.delete')),
+            'requests' => self::when(self::p('requests.delete')),
+            'quotes' => self::when(self::p('requests.quote_edit')),
+            'request_updates' => self::when(self::p('requests.status')),
+            'courses' => self::when(self::p('courses.manage')),
             default => null,
         };
     }
 
     // ----------------------------------------------------------- helpers --
+    /** Settings only the administrator may change: bills, bank & payment details, security. */
+    public const ADMIN_SETTINGS = ['tax', 'payment_details', 'security'];
+
     private static function settingsWrite(string $key): bool
     {
-        return self::p('settings') || (self::p('content') && (str_starts_with($key, 'page:') || in_array($key, ['nav', 'footer'], true)));
+        if (Ctx::isAdmin()) return true;
+        if (in_array($key, self::ADMIN_SETTINGS, true)) return false;
+        if (str_starts_with($key, 'page:') || in_array($key, ['nav', 'footer'], true)) return self::any('content.pages', 'website.edit');
+        return self::p('website.edit');
     }
 
     private static function settingsRows(): ?array
     {
-        if (self::p('settings')) return self::ALL;
-        if (self::p('content')) return ["`key` LIKE 'page:%' OR `key` IN ('nav','footer')", []];
+        if (Ctx::isAdmin()) return self::ALL;
+        $admin = "`key` NOT IN ('" . implode("','", self::ADMIN_SETTINGS) . "')";
+        if (self::p('website.edit')) return [$admin, []];
+        if (self::p('content.pages')) return ["`key` LIKE 'page:%' OR `key` IN ('nav','footer')", []];
         return null;
+    }
+
+    /** Everyone reads the public settings. Bill settings ('tax') only staff who make bills; bank fields are removed (Access::redact). */
+    private static function settingsRead(): array
+    {
+        if (Ctx::isAdmin() || self::any('requests.view', 'orders.view', 'pricing.manage', 'website.edit')) return self::ALL;
+        return ["`key` <> 'tax'", []];
     }
 
     /** site_settings 'security'.captcha_required: forms must then go through submit-form. */

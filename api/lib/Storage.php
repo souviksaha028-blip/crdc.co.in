@@ -90,7 +90,7 @@ final class Storage
     {
         if (Ctx::$service || $b === 'media') return true;
         $folder = explode('/', $name)[0];
-        return Ctx::uid() !== null && ($folder === Ctx::uid() || Ctx::hasPerm('requests') || Ctx::hasPerm('bookings'));
+        return Ctx::uid() !== null && ($folder === Ctx::uid() || self::staffFiles());
     }
 
     private static function requireRead(string $b, string $name): void
@@ -102,18 +102,33 @@ final class Storage
     private static function canWrite(string $b, string $name): bool
     {
         if (Ctx::$service) return true;
-        if ($b === 'media') return Ctx::level('content') !== null || Ctx::hasPerm('shop');
+        if ($b === 'media') return self::mediaWriter();
         $folder = explode('/', $name)[0];
         if (Ctx::uid() === null) return $folder === 'anon';
-        return $folder === Ctx::uid() || Ctx::hasPerm('requests');
+        return $folder === Ctx::uid() || Ctx::can('requests.status');
     }
 
     /** Overwrite or delete: media writers, or staff with requests in uploads (no anon). */
     private static function canChange(string $b, string $name): bool
     {
         if (Ctx::$service) return true;
-        if ($b === 'media') return Ctx::level('content') !== null || Ctx::hasPerm('shop');
-        return Ctx::uid() !== null && Ctx::hasPerm('requests');
+        if ($b === 'media') return self::mediaWriter();
+        return Ctx::uid() !== null && Ctx::can('requests.status');
+    }
+
+    /** Client attachments and receipts: staff who can see requests or bookings. */
+    private static function staffFiles(): bool
+    {
+        return Ctx::can('requests.view') || Ctx::can('bookings.view');
+    }
+
+    /** Website images and documents: content media, research editors and artwork details. */
+    private static function mediaWriter(): bool
+    {
+        foreach (['content.media', 'research.create', 'research.edit_own', 'research.edit_all', 'artworks.details', 'content.pages', 'website.edit'] as $p) {
+            if (Ctx::can($p)) return true;
+        }
+        return false;
     }
 
     // ------------------------------------------------------------- paths --
@@ -299,7 +314,7 @@ final class Storage
         $prefix = trim((string) ($body['prefix'] ?? ''), '/');
         if ($prefix !== '') $prefix = self::cleanName($prefix);
         // Listing a private folder needs the same right as reading files in it.
-        if ($prefix === '' ? !(Ctx::$service || $b === 'media' || Ctx::hasPerm('requests') || Ctx::hasPerm('bookings')) : !self::canRead($b, $prefix . '/x')) {
+        if ($prefix === '' ? !(Ctx::$service || $b === 'media' || self::staffFiles()) : !self::canRead($b, $prefix . '/x')) {
             Http::send([]);
         }
         $dir = self::$dir . '/' . $b . ($prefix !== '' ? '/' . $prefix : '');

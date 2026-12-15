@@ -84,6 +84,16 @@ try {
         $has = (int) $pdo->query("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'profiles' AND column_name = '$col'")->fetchColumn();
         if (!$has) { $pdo->exec("ALTER TABLE profiles ADD COLUMN $col $def"); $say("database upgraded: staff $col added"); }
     }
+    foreach (['is_active' => 'TINYINT(1) NOT NULL DEFAULT 1 AFTER staff_type', 'password_change_required' => 'TINYINT(1) NOT NULL DEFAULT 0 AFTER is_active'] as $col => $def) {
+        $has = (int) $pdo->query("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'profiles' AND column_name = '$col'")->fetchColumn();
+        if (!$has) { $pdo->exec("ALTER TABLE profiles ADD COLUMN $col $def"); $say("database upgraded: staff $col added"); }
+    }
+    // Per-action permissions (content.view, orders.status...) need more room than the old section list.
+    $permType = (string) $pdo->query("SELECT DATA_TYPE FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'profiles' AND column_name = 'permissions'")->fetchColumn();
+    if ($permType !== 'text') {
+        $pdo->exec('ALTER TABLE profiles MODIFY permissions TEXT NULL');
+        $say('database upgraded: per-action staff permissions');
+    }
     $hadPasskeys = (int) $pdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'passkeys'")->fetchColumn();
     $pdo->exec((string) file_get_contents(dirname(__DIR__) . '/database/mysql/passkeys.sql'));
     if (!$hadPasskeys) $say('database upgraded: passkey (Face ID) tables added');

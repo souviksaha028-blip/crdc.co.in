@@ -3,23 +3,32 @@
    CRDC Admin — Settings
    Website text and structure (site details, theme colours, logo, navigation,
    footer, homepage, about, founding story, founder, fellowship, privacy),
-   staff role permissions, and one-click import of the starter content.
+   and, for the administrator only: roles & permissions (roles.js), bank &
+   payment details, bills, own password & Face ID, and starter content import.
    Editors are generated from the shape of the starter content in
    js/content.js, so every field there is editable here.
    ========================================================================== */
 import { $, $$, esc, url, toast, showError, confirmDialog } from '../components.js';
-import { must, saveSetting, getSetting, SEED, invoke } from '../database.js';
+import { must, saveSetting, getSetting, SEED } from '../database.js';
 import { ctx, area } from './shell.js';
+import { roles } from './roles.js';
 import { passkeysAvailable, addPasskey, listPasskeys, removePasskey } from '../passkey.js';
 import { formHTML, readForm, wireForm } from './ui.js';
 import { STATES, GSTIN_RE, PAN_RE, UPI_RE, stateCode } from '../hsn.js';
 
+/* Website settings: 'website.edit' covers all of them; 'content.pages' covers the page text, menu and footer. */
 const PAGES = [
   ['site', 'Site & contact'], ['theme', 'Colours & logo'], ['nav', 'Navigation'], ['footer', 'Footer'],
   ['page:home', 'Homepage'], ['page:about', 'About'], ['page:story', 'Founding story'], ['page:founder', 'Founder'],
-  ['page:fellowship', 'Fellowship page'], ['page:privacy', 'Privacy & terms'],
-  ['tax', 'Bills: letterhead, GST, PAN & bank'], ['support', 'Support contacts (on bills)'], ['payment_details', 'Payment details (commissions & artworks)'],
+  ['page:fellowship', 'Fellowship page'], ['page:privacy', 'Privacy & terms'], ['support', 'Support contacts (on bills)'],
 ];
+const isPageText = (k) => k.startsWith('page:') || k === 'nav' || k === 'footer';
+/* Administrator only: never shown to employees or collaborators, and refused by the server. */
+const ADMIN_TABS = [
+  ['__password', 'My password & Face ID'], ['__staff', 'Roles & permissions'],
+  ['payment_details', 'Bank & payment details'], ['tax', 'Bills: letterhead, GST, PAN & bank account'], ['__import', 'Import starter content'],
+];
+const HASH = { password: '__password', roles: '__staff', bank: 'payment_details', bills: 'tax' };
 const EXTRA = {
   'page:fellowship': { title: 'A year inside the laboratory.', status: 'The first call for applications will be announced here and in the newsletter.', body: '' },
   'page:privacy': { body: '', updated: '' },
@@ -41,7 +50,7 @@ const HINTS = {
   upi: 'UPI ID, e.g. name@oksbi. Bills that request a payment show a “Scan to pay” QR code for the exact amount.',
   terms: 'Notes printed on every quotation and bill.',
   gstin: '15 characters, e.g. 19ABCDE1234F1Z5. Printed on every quotation and invoice.',
-  pan: '10 characters, e.g. ABCDE1234F. Printed on bills. Only staff can see this setting; clients see it only on their own bills.',
+  pan: '10 characters, e.g. ABCDE1234F. Printed on bills. Only the administrator can see this setting; clients see it only on their own bills.',
   state: 'The state you are registered in. Decides CGST + SGST (same state) or IGST (other states).',
   gst_quotes: 'New commission and artwork quotations start with “Add GST”. You can switch it off on any quotation.',
   gst_consultations: 'Consultation prices include GST; their invoices show the SAC code and the GST inside the price. Set the SAC and rate on each service in Services & pricing.',
@@ -98,7 +107,7 @@ function schemaFrom(sample, prefix = '') {
 const sigHTML = (v) => `<fieldset class="gst-box mt-2"><legend>Signature on bills</legend>
   <div class="flex"><img data-sig-prev src="${esc(v)}" alt="Saved signature" class="sig-prev" ${v ? '' : 'hidden'}><span class="small muted" data-sig-none ${v ? 'hidden' : ''}>No signature saved yet.</span></div>
   <div class="flex mt-1"><label class="btn small ghost">Upload signature photo<input type="file" accept="image/png,image/jpeg,image/webp" data-sig-file hidden></label><button type="button" class="btn small ghost" data-sig-clear>Remove</button></div>
-  <p class="small muted">A photo or scan of your signature in dark ink on white paper. It is trimmed, the paper is made see-through, and it prints above the signatory name on new bills. Only staff can see this setting.</p></fieldset>`;
+  <p class="small muted">A photo or scan of your signature in dark ink on white paper. It is trimmed, the paper is made see-through, and it prints above the signatory name on new bills. Only the administrator can see this setting.</p></fieldset>`;
 
 /** Signature photo → small transparent PNG (data URL), trimmed to the ink. */
 async function signatureData(file) {
@@ -175,28 +184,6 @@ async function editSetting(key) {
   };
 }
 
-async function roles(target = $('[data-pane]')) {
-  const PERMS = [['content', 'Content & pages'], ['bookings', 'Bookings & calendar'], ['requests', 'Requests & quotes'], ['shop', 'Artworks & orders'], ['pricing', 'Services & pricing'], ['education', 'Courses'], ['customers', 'Customers'], ['analytics', 'Analytics'], ['settings', 'Settings']];
-  const R = ['staff', 'editor', 'manager', 'admin'];
-  const rows = must(await ctx.db.from('role_permissions').select('*'));
-  const has = (r, p) => rows.some((x) => x.role === r && x.perm === p);
-  target.innerHTML = `<p class="muted">Default sections for each role. Used only for people who have no access chosen in the list above.</p>
-    <div class="table-wrap"><table class="data"><thead><tr><th>Permission</th>${R.map((r) => `<th class="center">${r}</th>`).join('')}</tr></thead><tbody>
-    ${PERMS.map(([p, l]) => `<tr><td>${l}</td>${R.map((r) => `<td class="center"><input type="checkbox" data-rp="${r}:${p}" ${has(r, p) ? 'checked' : ''} ${r === 'admin' && p === 'settings' ? 'disabled' : ''}></td>`).join('')}</tr>`).join('')}</tbody></table></div>
-    <p class="mt-1"><button class="btn small" data-save-roles>Save permissions</button></p>`;
-  $('[data-save-roles]').onclick = async () => {
-    try {
-      const want = $$('[data-rp]').filter((c) => c.checked).map((c) => { const [role, perm] = c.dataset.rp.split(':'); return { role, perm }; });
-      const key = (x) => `${x.role}:${x.perm}`;
-      const wantKeys = new Set(want.map(key));
-      const add = want.filter((x) => !rows.some((r) => key(r) === key(x)));
-      if (add.length) must(await ctx.db.from('role_permissions').insert(add));
-      for (const r of rows.filter((x) => !wantKeys.has(key(x)))) must(await ctx.db.from('role_permissions').delete().eq('role', r.role).eq('perm', r.perm));
-      toast('Permissions saved.', 'success');
-    } catch (err) { showError(err); }
-  };
-}
-
 async function importer() {
   $('[data-pane]').innerHTML = `<div class="prose"><p>Copies the starter content written for CRDC (from <code>js/content.js</code>) into the database: website text, ${SEED.ENTRIES.length} archive entries, ${SEED.ARTWORKS.length} artworks, ${SEED.SERVICE_CATEGORIES.length} consultancy categories, ${SEED.SERVICES.length} services and ${SEED.COURSES.length} courses.</p>
     <p><strong>Existing records are never overwritten</strong> — anything with the same slug is skipped. Run it once after setting up the database.</p>
@@ -223,78 +210,7 @@ async function importer() {
   };
 }
 
-/* Sections an admin can hand to a staff member (same keys the server checks).
-   Content also has an "own posts" level: add, edit and delete only their own posts. */
-const SECTIONS = [['content', 'Content, posts & research', true], ['bookings', 'Bookings & calendar'], ['requests', 'Requests & quotes'], ['shop', 'Artworks & orders'],
-  ['pricing', 'Services & pricing'], ['education', 'Courses'], ['customers', 'Customers'], ['analytics', 'Analytics'], ['settings', 'Website settings']];
-const LEVELS_ALL = [['', 'No access'], ['all', 'Full access']];
-const LEVELS_POSTS = [['', 'No access'], ['own', 'Own posts only (add, edit, delete their own)'], ['all', 'All posts (can edit others’ posts too)']];
-
-const parsePerms = (str) => Object.fromEntries(String(str || '').split(',').filter(Boolean).map((t) => { const [k, l] = t.split(':'); return [k, l === 'own' ? 'own' : 'all']; }));
-const accessHTML = (levels = {}) => `<div class="access-grid">${SECTIONS.map(([k, l, posts]) => `<label class="access-row"><span>${esc(l)}</span>
-  <select data-level="${k}">${(posts ? LEVELS_POSTS : LEVELS_ALL).map(([v, t]) => `<option value="${v}" ${(levels[k] || '') === v ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>`).join('')}</div>`;
-const readAccess = (root) => [...root.querySelectorAll('[data-level]')].filter((s) => s.value).map((s) => (s.value === 'own' ? `${s.dataset.level}:own` : s.dataset.level));
-const personFields = (p = {}) => `<div class="grid-2">
-  <div class="field"><label>Email</label><input name="email" type="email" required value="${esc(p.email || '')}" ${p.id ? 'readonly' : ''}></div>
-  <div class="field"><label>Name</label><input name="full_name" value="${esc(p.full_name || '')}"></div>
-  <div class="field"><label>Designation</label><input name="designation" placeholder="e.g. Conservator, Writer, Studio manager" value="${esc(p.designation || '')}"></div>
-  <div class="field"><label>Type</label><select name="staff_type">${[['employee', 'Employee'], ['collaborator', 'Collaborator']].map(([v, t]) => `<option value="${v}" ${(p.staff_type || 'employee') === v ? 'selected' : ''}>${t}</option>`).join('')}</select></div></div>`;
-
-/** Admin: add staff and collaborators by email and choose, per person, what they can work on and how much. */
-async function staff() {
-  const pane = $('[data-pane]');
-  const draw = async () => {
-    const people = must(await ctx.db.from('profiles').select('id, email, full_name, role, permissions, designation, staff_type').neq('role', 'customer').order('email'));
-    const roleDefaults = must(await ctx.db.from('role_permissions').select('*'));
-    const levelsOf = (p) => (p.permissions != null ? parsePerms(p.permissions) : Object.fromEntries(roleDefaults.filter((r) => r.role === p.role).map((r) => [r.perm, 'all'])));
-    pane.innerHTML = `<p class="muted">Add employees and collaborators by email, then choose what each person can work on and how much. When they sign in they see only those sections, and the server refuses everything else. Administrators always have full access.</p>
-      <form class="form card-lite" data-invite novalidate>
-        <h3>Add a person</h3>${personFields()}
-        <p class="small muted mt-1">What they can access:</p>${accessHTML()}
-        <p class="mt-1"><button class="btn small" type="submit">Add and email them</button></p>
-        <p class="small muted">New people get an email to choose a password. People who already have a CRDC account keep their password.</p>
-      </form>
-      <h3 class="mt-2">Team</h3>
-      ${people.map((p) => `<form class="card-lite mt-1" data-person="${esc(p.id)}" novalidate>
-        <div class="flex between"><div><strong>${esc(p.full_name || p.email)}</strong><br><span class="small muted">${esc([p.designation, p.staff_type, p.role === 'admin' ? 'administrator' : ''].filter(Boolean).join(' · ') || p.email)}</span></div>
-        ${p.role === 'admin' ? '<span class="badge">Full access</span>' : '<button class="link small" type="button" data-remove>Remove access</button>'}</div>
-        ${p.role === 'admin' ? '' : `<details class="mt-1"><summary>Edit details and access</summary>${personFields(p)}${accessHTML(levelsOf(p))}<p class="mt-1"><button class="btn small" type="submit">Save</button></p></details>`}
-      </form>`).join('') || '<p class="muted small">Nobody yet.</p>'}
-      <details class="mt-2"><summary>Default access by role (used only for people with no access chosen above)</summary><div data-role-defaults class="mt-1"></div></details>`;
-    const inv = $('[data-invite]', pane);
-    inv.onsubmit = async (e) => {
-      e.preventDefault();
-      const email = inv.email.value.trim();
-      if (!inv.email.checkValidity() || !email) return toast('Enter a valid email address.', 'error');
-      const permissions = readAccess(inv);
-      if (!permissions.length && !(await confirmDialog('No access chosen', `${email} will be able to sign in but will see only the dashboard.`, 'Add anyway'))) return;
-      const btn = $('button[type=submit]', inv); btn.disabled = true;
-      try {
-        const r = await invoke('staff-invite', { email, full_name: inv.full_name.value.trim(), designation: inv.designation.value.trim(), staff_type: inv.staff_type.value, permissions });
-        toast(r.created ? `Added. ${email} has been emailed a link to choose a password.` : `Added. ${email} has been emailed that they now have access.`, 'success');
-        await draw();
-      } catch (err) { showError(err); btn.disabled = false; }
-    };
-    pane.querySelectorAll('[data-person]').forEach((f) => {
-      f.onsubmit = async (e) => {
-        e.preventDefault();
-        try {
-          must(await ctx.db.from('profiles').update({ permissions: readAccess(f).join(','), full_name: f.full_name.value.trim() || null, designation: f.designation.value.trim() || null, staff_type: f.staff_type.value }).eq('id', f.dataset.person));
-          toast('Saved. It applies the next time they open a page.', 'success'); await draw();
-        } catch (err) { showError(err); }
-      };
-      $('[data-remove]', f)?.addEventListener('click', async () => {
-        if (!(await confirmDialog('Remove access?', 'They keep their account as a customer but can no longer open the administration area.', 'Remove'))) return;
-        try { must(await ctx.db.from('profiles').update({ role: 'customer', permissions: null }).eq('id', f.dataset.person)); toast('Access removed.', 'success'); await draw(); } catch (err) { showError(err); }
-      });
-    });
-    const defaults = $('[data-role-defaults]', pane);
-    defaults.closest('details').addEventListener('toggle', () => { if (!defaults.innerHTML) roles(defaults).catch(showError); });
-  };
-  try { await draw(); } catch (err) { showError(err); }
-}
-
-/** Change the signed-in staff member's own password. */
+/** Administrator: change their own password and Face ID. (Employees and collaborators use My account.) */
 function myPassword() {
   $('[data-pane]').innerHTML = `<p class="muted">Set a new password for your own account. You will still be asked for an emailed code when you sign in.</p>
     <form class="form" style="max-width:26rem" data-mypw novalidate>
@@ -333,11 +249,24 @@ function myPassword() {
 }
 
 export async function render() {
-  const tabs = [...PAGES, ...(ctx.isAdmin() ? [['__staff', 'Roles & permissions'], ['__import', 'Import starter content']] : []), ['__password', 'My password & Face ID']];
-  area().innerHTML = `<div class="settings-layout"><nav class="settings-nav">${tabs.map(([k, l], i) => `<button class="${i === 0 ? 'is-active' : ''}" data-set="${esc(k)}">${esc(l)}</button>`).join('')}
-    <a class="small mt-1" href="${url('index.html')}" target="_blank">Open website ↗</a></nav><div data-pane></div></div>`;
+  const site = PAGES.filter(([k]) => ctx.isAdmin() || ctx.can('website.edit') || (isPageText(k) && ctx.can('content.pages')));
+  const admin = ctx.isAdmin() ? ADMIN_TABS : [];
+  const btn = ([k, l]) => `<button data-set="${esc(k)}">${esc(l)}</button>`;
+  area().innerHTML = `<div class="settings-layout"><nav class="settings-nav">
+      ${admin.length ? `<span class="settings-group">Administrator only</span>${admin.map(btn).join('')}<span class="settings-group">Website</span>` : ''}
+      ${site.map(btn).join('')}
+      <a class="small mt-1" href="${url('index.html')}" target="_blank">Open website ↗</a></nav><div data-pane></div></div>`;
   wireForm(area());
-  const show = (k) => (k === '__staff' ? staff() : k === '__roles' ? roles() : k === '__import' ? importer() : k === '__password' ? myPassword() : editSetting(k));
-  area().addEventListener('click', (e) => { const b = e.target.closest('[data-set]'); if (!b) return; $$('[data-set]').forEach((x) => x.classList.toggle('is-active', x === b)); show(b.dataset.set); });
-  show(tabs[0][0]);
+  const allowed = new Set([...admin, ...site].map(([k]) => k));
+  const show = (k) => {
+    if (!allowed.has(k)) return;
+    $$('[data-set]').forEach((x) => x.classList.toggle('is-active', x.dataset.set === k));
+    if (k === '__staff') return roles($('[data-pane]'));
+    if (k === '__import') return importer();
+    if (k === '__password') return myPassword();
+    return editSetting(k);
+  };
+  area().addEventListener('click', (e) => { const b = e.target.closest('[data-set]'); if (b) show(b.dataset.set); });
+  const fromHash = HASH[location.hash.slice(1)];
+  show(fromHash && allowed.has(fromHash) ? fromHash : (admin[0] || site[0])?.[0]);
 }

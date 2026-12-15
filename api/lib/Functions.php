@@ -25,7 +25,9 @@ final class Functions
             'booking-cancel' => self::bookingCancel(),
             'notify' => self::notify(),
             'submit-form' => self::submitForm($cfg),
-            'staff-invite' => self::staffInvite($cfg),
+            'staff-manage' => Staff::manage($cfg),
+            'my-access' => Staff::myAccess(),
+            'change-password' => Staff::changePassword($cfg),
             default => throw new HttpError(404, 'Function not found'),
         };
     }
@@ -193,60 +195,14 @@ final class Functions
     }
 
     // -------------------------------------------------------- admin-refund --
-    /** Admin adds a staff member by email and picks the sections they may manage. */
-    public const STAFF_SECTIONS = ['content', 'bookings', 'requests', 'shop', 'pricing', 'education', 'customers', 'analytics', 'settings'];
-
-    private static function staffInvite(array $cfg): never
-    {
-        Ctx::requireUser();
-        if (!Ctx::isAdmin()) throw new HttpError(403, 'Only an administrator can add staff');
-        $b = Http::json();
-        $email = strtolower(trim((string) ($b['email'] ?? '')));
-        if (!filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($email) > 255) throw new HttpError(400, 'Please enter a valid email address');
-        $perms = self::staffPerms($b['permissions'] ?? null);
-        $name = self::text($b['full_name'] ?? null, 200);
-        $designation = self::text($b['designation'] ?? null, 120);
-        $type = in_array($b['staff_type'] ?? null, ['employee', 'collaborator'], true) ? $b['staff_type'] : 'employee';
-        $u = Db::one('SELECT * FROM users WHERE email = ?', [$email]);
-        $created = false;
-        if (!$u) {
-            $id = Db::uuid();
-            Db::tx(function () use ($id, $email, $name) {
-                Db::run('INSERT INTO users (id, email, password_hash, user_metadata, email_confirmed_at) VALUES (?, ?, NULL, ?, UTC_TIMESTAMP(6))',
-                    [$id, $email, json_encode((object) ($name ? ['full_name' => $name] : []), JSON_UNESCAPED_UNICODE)]);
-                Db::run('INSERT INTO profiles (id, email, full_name, address) VALUES (?, ?, ?, ?)', [$id, $email, $name, '{}']);
-            });
-            $u = Db::find('users', 'id', $id);
-            $created = true;
-        }
-        $p = Db::find('profiles', 'id', $u['id']);
-        if ($p && $p['role'] === 'admin') throw new HttpError(400, 'This person is already an administrator and has full access');
-        Ctx::asService(fn () => Db::run('UPDATE profiles SET role = ?, permissions = ?, designation = ?, staff_type = ?, full_name = COALESCE(?, full_name) WHERE id = ?',
-            [$p && $p['role'] !== 'customer' ? $p['role'] : 'staff', implode(',', $perms), $designation, $type, $name, $u['id']]));
-        Auth::sendStaffInvite($cfg, $u['id'], $email, empty($u['password_hash']));
-        Http::send(['user_id' => $u['id'], 'created' => $created, 'permissions' => $perms]);
-    }
-
-    /** Clean a list like ['content:own', 'bookings'] down to known sections; only Content has an "own posts" level. */
-    public static function staffPerms(mixed $list): array
-    {
-        $out = [];
-        foreach (is_array($list) ? $list : [] as $tok) {
-            [$sec, $lvl] = array_pad(explode(':', (string) $tok, 2), 2, 'all');
-            if (!in_array($sec, self::STAFF_SECTIONS, true) || isset($out[$sec])) continue;
-            $out[$sec] = $sec === 'content' && $lvl === 'own' ? 'content:own' : $sec;
-        }
-        return array_values($out);
-    }
-
+    /** Refunds move money: the administrator only. */
     private static function adminRefund(): never
     {
         $user = Ctx::requireUser();
         $b = Http::json();
         $p = Db::isUuid($b['payment_id'] ?? null) ? Db::find('payments', 'id', $b['payment_id']) : null;
         if (!$p) throw new HttpError(404, 'Payment not found');
-        $perm = match ($p['purpose']) { 'order' => 'shop', 'booking' => 'bookings', 'course' => 'education', default => 'requests' };
-        if (!Ctx::hasPerm($perm)) throw new HttpError(403, 'You do not have permission to refund this payment');
+        if (!Ctx::isAdmin()) throw new HttpError(403, 'Only the administrator can issue refunds');
         if (!in_array($p['status'], ['paid', 'refund_pending'], true)) throw new HttpError(400, 'Only paid payments can be refunded');
         $amount = !empty($b['amount_paise']) ? min((int) $b['amount_paise'], (int) $p['amount_paise']) : null;
         Razorpay::refundPayment((string) $p['razorpay_payment_id'], $amount);
@@ -292,7 +248,7 @@ final class Functions
         $b = Http::json();
         $type = (string) ($b['type'] ?? '');
         $id = Db::isUuid($b['id'] ?? null) ? (string) $b['id'] : '';
-        $need = function (string $perm) { Ctx::requireUser(); if (!Ctx::hasPerm($perm)) throw new HttpError(403, 'You do not have permission for this action'); };
+        $need = function (string ...$perms) { Ctx::requireUser(); foreach ($perms as $p) if (Ctx::can($p)) return; throw new HttpError(403, 'You do not have permission for this action'); };
         $R = fn($v, $c = 'INR') => Mail::rupees((int) $v, $c);
         $admin = Mail::adminEmail();
 
@@ -316,7 +272,7 @@ final class Functions
                     }
                     break;
                 case 'quote':
-                    Ctx::$service = false; $need('requests'); Ctx::$service = true;
+                    Ctx::$service = false; $need('requests.quote_approve'); Ctx::$service = true;
                     $q = $id ? Db::find('quotes', 'id', $id) : null;
                     if (!$q) throw new HttpError(404, 'Not found');
                     $r = Db::find('requests', 'id', $q['request_id']);
@@ -329,7 +285,7 @@ final class Functions
                     if ($q['user_id']) Hooks::notify($q['user_id'], 'New quotation', $q['number'] . ' · ' . $R($q['total_paise'], $q['currency']), 'customer/requests.html');
                     break;
                 case 'booking_update':
-                    Ctx::$service = false; $need('bookings'); Ctx::$service = true;
+                    Ctx::$service = false; $need('bookings.edit', 'bookings.approve', 'bookings.cancel'); Ctx::$service = true;
                     $bk = $id ? Db::find('bookings', 'id', $id) : null;
                     if (!$bk) throw new HttpError(404, 'Not found');
                     $msg = match ($bk['status']) {
@@ -341,14 +297,14 @@ final class Functions
                     Hooks::notify($bk['user_id'], 'Booking update', $bk['code'] . ': ' . $bk['status'], 'customer/bookings.html');
                     break;
                 case 'booking_rescheduled':
-                    Ctx::$service = false; $user = Ctx::requireUser(); Ctx::$service = true;
+                    Ctx::$service = false; $user = Ctx::requireUser(); $staff = Ctx::can('bookings.reschedule'); Ctx::$service = true;
                     $bk = $id ? Db::find('bookings', 'id', $id) : null;
-                    if (!$bk || $bk['user_id'] !== $user['id'] || !$bk['rescheduled_from']) throw new HttpError(404, 'Not found');
+                    if (!$bk || ($bk['user_id'] !== $user['id'] && !$staff) || !$bk['rescheduled_from']) throw new HttpError(404, 'Not found');
                     Mail::send($bk['customer_email'], 'Booking ' . $bk['code'] . ' rescheduled', Mail::rows([['Service', $bk['service_title']], ['New time (IST)', Mail::istTime($bk['starts_at'])], ['Previous time', Mail::istTime($bk['rescheduled_from'])]]));
                     if ($admin) Mail::send($admin, 'Rescheduled ' . $bk['code'], Mail::rows([['Client', $bk['customer_email']], ['New time', Mail::istTime($bk['starts_at'])], ['Previous', Mail::istTime($bk['rescheduled_from'])]]));
                     break;
                 case 'order_update':
-                    Ctx::$service = false; $need('shop'); Ctx::$service = true;
+                    Ctx::$service = false; $need('orders.process', 'orders.status', 'orders.delivery', 'orders.cancel'); Ctx::$service = true;
                     $o = $id ? Db::find('orders', 'id', $id) : null;
                     if (!$o) throw new HttpError(404, 'Not found');
                     $email = Db::value('SELECT email FROM profiles WHERE id = ?', [$o['user_id']]);

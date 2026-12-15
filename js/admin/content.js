@@ -72,10 +72,16 @@ const PUBLISH = [{ section: 'Publishing' },
   { key: 'publish_at', label: 'Publish at', type: 'datetime', hint: 'Scheduled entries appear automatically at this time. Journal entries are dated by it.' }];
 
 let coll; let rows = [];
+/* Content & Posts and Research are separate permission categories. The server checks each action
+   again (api/lib/Access.php); here we only hide what this person cannot do. */
+let cat = 'content';
+const can = (a) => ctx.can(`${cat}.${a}`);
+const PUBLIC = ['published', 'scheduled'];
+const mayEdit = (r) => can('edit_all') || (can('edit_own') && r.author_id === ctx.profile.id);
 
 async function load() {
-  let q = ctx.db.from('entries').select('id,slug,title,category,status,publish_at,sort,updated_at').eq('collection', coll);
-  if (ctx.level('content') === 'own') q = q.eq('author_id', ctx.profile.id);   // "own posts" access: only their posts are listed
+  let q = ctx.db.from('entries').select('id,slug,title,category,status,publish_at,sort,updated_at,author_id').eq('collection', coll);
+  if (!can('view') && !can('edit_all')) q = q.eq('author_id', ctx.profile.id);   // no "View": only their own posts are listed
   rows = must(await q.order('sort').order('publish_at', { ascending: false, nullsFirst: false }));
 }
 
@@ -86,7 +92,9 @@ function list(filter = {}) {
     { label: 'Category', key: 'category' },
     { label: 'Status', html: (r) => statusBadge(r.status === 'scheduled' && r.publish_at && new Date(r.publish_at) <= new Date() ? 'published' : r.status) },
     { label: 'Date', html: (r) => esc(r.publish_at ? fmtDate(r.publish_at, { dateStyle: 'medium', timeStyle: 'short' }) : '—') },
-    { label: '', cls: 'right', html: (r) => `<a class="small" href="${url(COLLECTIONS[coll].view(r))}" target="_blank">View</a> · <button class="link small" data-dup="${r.id}">Duplicate</button> · <button class="link small danger" data-del="${r.id}">Delete</button>` },
+    { label: '', cls: 'right', html: (r) => [`<a class="small" href="${url(COLLECTIONS[coll].view(r))}" target="_blank">View</a>`,
+      can('create') ? `<button class="link small" data-dup="${r.id}">Duplicate</button>` : '',
+      can('delete') && mayEdit(r) ? `<button class="link small danger" data-del="${r.id}">Delete</button>` : ''].filter(Boolean).join(' · ') },
   ], f, { empty: 'No entries yet.' });
 }
 
@@ -94,8 +102,21 @@ async function edit(id, copy) {
   const c = COLLECTIONS[coll];
   let rec = { collection: coll, status: 'draft', sort: 0, data: {}, gallery: [], tags: [] };
   if (id) rec = must(await ctx.db.from('entries').select('*').eq('id', id).single());
-  if (copy) { delete rec.id; rec.slug += '-copy'; rec.title += ' (copy)'; rec.status = 'draft'; }
-  const fields = [...COMMON, ...c.fields, ...PUBLISH];
+  if (copy) { delete rec.id; delete rec.author_id; rec.slug += '-copy'; rec.title += ' (copy)'; rec.status = 'draft'; }
+  const isNew = !id || copy;
+  const editable = isNew ? can('create') : mayEdit(rec);
+  const wasPublic = PUBLIC.includes(rec.status);
+  // Show as read-only what this person may not change; the server refuses it anyway.
+  const lock = (f) => ({ ...f, type: 'readonly' });
+  const status = { ...PUBLISH[1], options: PUBLISH[1].options.filter(([v]) => v === rec.status
+    || (PUBLIC.includes(v) ? can('publish') : (!wasPublic || can(cat === 'research' ? 'publish' : 'unpublish')))) };
+  const fields = [...COMMON, ...c.fields].map((f) => {
+    if (f.section) return f;
+    if (!editable) return lock(f);
+    if (!isNew && ['category', 'tags'].includes(f.key) && !can(cat === 'research' ? 'settings' : 'categories')) return lock(f);
+    if (cat === 'content' && ['cover', 'gallery'].includes(f.key) && !can('media')) return lock(f);
+    return f;
+  }).concat([PUBLISH[0], status.options.length > 1 ? status : lock(status), can('publish') ? PUBLISH[2] : lock(PUBLISH[2])]);
   panel({
     title: id && !copy ? `Edit — ${rec.title}` : `New ${c.label.replace(/s$/, '').toLowerCase()}`,
     body: formHTML(fields, rec),
@@ -108,6 +129,7 @@ async function edit(id, copy) {
       if (v.status === 'published' && !v.publish_at && coll === 'journal') v.publish_at = new Date().toISOString();
       if (coll === 'research' && (v.data.findings || []).some((x) => !x.kind)) throw new Error('Every finding must be labelled as a hypothesis, observation or verified conclusion');
       delete v.created_at; v.updated_at = new Date().toISOString(); v.author_id ??= ctx.profile.id;
+      if (!editable && !v.id) throw new Error('You do not have permission to create this.');
       const saved = must(v.id ? await ctx.db.from('entries').update(v).eq('id', v.id).select('id') : await ctx.db.from('entries').insert(v).select('id'));
       if (!saved?.length) throw new Error('You can only edit your own posts.');
       toast('Saved.', 'success'); await load(); list();
@@ -116,9 +138,10 @@ async function edit(id, copy) {
 }
 
 export async function render(page) {
+  cat = page === 'admin-research' ? 'research' : 'content';
   coll = page === 'admin-research' ? 'research' : (new URLSearchParams(location.search).get('c') || 'journal');
-  if (!COLLECTIONS[coll]) coll = 'journal';
-  setActions(`<button class="btn small" data-new>New ${esc(COLLECTIONS[coll].label.replace(/s$/, '').toLowerCase())}</button>`);
+  if (!COLLECTIONS[coll] || (cat === 'content' && coll === 'research')) coll = 'journal';
+  setActions(can('create') ? `<button class="btn small" data-new>New ${esc(COLLECTIONS[coll].label.replace(/s$/, '').toLowerCase())}</button>` : '');
   area().innerHTML = `
     ${page === 'admin-research' ? '<p class="muted">Research projects, experiments and findings. Label every finding: hypothesis, experimental observation or verified conclusion.</p>'
       : `<div class="filters">${Object.entries(COLLECTIONS).filter(([k]) => k !== 'research').map(([k, v]) => `<a class="chip ${k === coll ? 'is-active' : ''}" href="?c=${k}">${esc(v.label)}</a>`).join('')}</div>`}
@@ -127,7 +150,7 @@ export async function render(page) {
   await load(); list();
   const filt = () => list({ q: $('[data-q]').value.trim().toLowerCase(), status: $('[data-status]').value });
   $('[data-q]').oninput = filt; $('[data-status]').onchange = filt;
-  document.querySelector('[data-new]').onclick = () => edit(null);
+  const nb = document.querySelector('[data-new]'); if (nb) nb.onclick = () => edit(null);
   area().addEventListener('click', async (e) => {
     const ed = e.target.closest('[data-edit]'); if (ed) return edit(ed.dataset.edit);
     const du = e.target.closest('[data-dup]'); if (du) return edit(du.dataset.dup, true);

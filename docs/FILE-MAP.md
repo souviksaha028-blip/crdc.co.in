@@ -119,6 +119,7 @@ Staff only: crdc.co.in/admin/… Each page's code is in js/admin/ (700s), style 
 | **311** | [`admin/courses.html`](../admin/courses.html) | Courses & workshop registrations | Code: js/admin/courses.js (#711) | 1.1 KB |
 | **312** | [`admin/customers.html`](../admin/customers.html) | Customers & staff roles | Code: js/admin/customers.js (#712) | 1.1 KB |
 | **313** | [`admin/settings.html`](../admin/settings.html) | Settings (site text, colours, logo, menu, contact) | Code: js/admin/settings.js (#713) | 1.1 KB |
+| **314** | [`admin/account.html`](../admin/account.html) | My account: own password and what I can do (staff) | Code: js/admin/account.js (#715) | 1.2 KB |
 
 ## 4 · DESIGN / STYLE — CSS (400–499) — folder css/
 
@@ -192,6 +193,8 @@ One file per group of public pages.
 | **712** | [`js/admin/customers.js`](../js/admin/customers.js) | Customers & staff | #312 | 5.4 KB |
 | **713** | [`js/admin/settings.js`](../js/admin/settings.js) | Settings | #313 | 19.9 KB |
 | **714** | [`js/admin/crud.js`](../js/admin/crud.js) | Generic list + edit panel (helper) |  | 3.2 KB |
+| **715** | [`js/admin/account.js`](../js/admin/account.js) | My account | #314 | 4.0 KB |
+| **716** | [`js/admin/roles.js`](../js/admin/roles.js) | Roles & permissions: team, add person, per-category toggles (administrator only) | Used by #713 | 14.6 KB |
 
 ## 8 · PICTURES, LOGOS, FONTS, VIDEO (800–899) — folder assets/
 
@@ -375,6 +378,8 @@ Runs on Hostinger beside the pages and replaces Supabase. Secrets are never in t
 | **1023** | [`api/private/.htaccess`](../api/private/.htaccess) | Blocks the uploaded settings file until setup moves it |  | 131 B |
 | **1024** | [`api/check.php`](../api/check.php) | API health check on the server (never prints secrets) | Command line / cron only | 2.5 KB |
 | **1025** | [`api/make-admin.php`](../api/make-admin.php) | Give an account a staff role | Command line / cron only | 1.3 KB |
+| **1027** | [`api/lib/Access.php`](../api/lib/Access.php) | API: permission list and per-action checks; hides bank and payment details from staff |  | 21.6 KB |
+| **1028** | [`api/lib/Staff.php`](../api/lib/Staff.php) | API: add/edit/deactivate staff, my-access, change own password | Administrator only (except own account) | 13.9 KB |
 
 ## Uploading changes to GitHub
 

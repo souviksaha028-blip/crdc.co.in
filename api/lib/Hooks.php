@@ -69,7 +69,7 @@ final class Hooks
             case 'quote_payments':  // quote_payments_guard
                 $q = Db::find('quotes', 'id', $row['quote_id'] ?? '');
                 if (!$q) self::raise('Quotation not found');
-                if (!Ctx::$service && !Ctx::hasPerm('requests')) {
+                if (!Ctx::$service && !Ctx::can('requests.receipts')) {
                     $uid = Ctx::uid();
                     if ($q['user_id'] !== $uid) self::raise('Not your quotation');
                     if (!in_array($q['status'], ['accepted', 'deposit_paid'], true)) self::raise('This quotation is not awaiting payment');
@@ -112,14 +112,10 @@ final class Hooks
                 if (($new['role'] ?? null) !== ($old['role'] ?? null) && !Ctx::$service && !Ctx::isAdmin()) {
                     self::raise('Only an administrator can change roles');
                 }
-                foreach (['permissions', 'designation', 'staff_type'] as $col) {
-                    if (($new[$col] ?? null) !== ($old[$col] ?? null) && !Ctx::$service && !Ctx::isAdmin()) self::raise('Only an administrator can change staff details');
+                foreach (['permissions', 'designation', 'staff_type', 'is_active', 'password_change_required'] as $col) {
+                    if (Store::diff([$col => $old[$col] ?? null], [$col => $new[$col] ?? null]) && !Ctx::$service && !Ctx::isAdmin()) self::raise('Only an administrator can change staff details');
                 }
-                break;
-            case 'entries':         // authors with "own posts" access cannot hand a post to someone else
-                if (($new['author_id'] ?? null) !== ($old['author_id'] ?? null) && !Ctx::$service && !Ctx::hasPerm('content')) {
-                    self::raise('You can only edit your own posts');
-                }
+                if (($old['role'] ?? null) === 'admin' && Store::diff(['a' => (bool) ($old['is_active'] ?? true)], ['a' => (bool) ($new['is_active'] ?? true)])) self::raise('The administrator account cannot be deactivated');
                 break;
             case 'requests':        // requests_stage_notify
                 if (($new['stage'] ?? null) !== ($old['stage'] ?? null)) {
@@ -131,6 +127,19 @@ final class Hooks
                 }
                 break;
             case 'quotes':
+                // Bank and payment details come only from the administrator: when other staff request a payment,
+                // the administrator's saved details (Settings > Bank & payment details) are used.
+                if (!Ctx::$service && !Ctx::isAdmin()) {
+                    if (($new['payment_requested_at'] ?? null) !== ($old['payment_requested_at'] ?? null) && ($new['payment_requested_at'] ?? null) !== null) {
+                        $pd = json_decode((string) (Db::value("SELECT value FROM site_settings WHERE `key` = 'payment_details'") ?? '{}'), true) ?: [];
+                        $new['bank_details'] = trim((string) ($pd['bank_details'] ?? '')) ?: ($old['bank_details'] ?? null);
+                        $new['payment_link'] = trim((string) ($pd['payment_link'] ?? '')) ?: ($old['payment_link'] ?? null);
+                        if (!$new['bank_details'] && !$new['payment_link']) self::raise('The administrator has not saved bank or payment details yet');
+                    } else {
+                        $new['bank_details'] = $old['bank_details'] ?? null;
+                        $new['payment_link'] = $old['payment_link'] ?? null;
+                    }
+                }
                 $new = Quotes::calc($new);
                 break;
             case 'quote_payments':  // quote_payments_review
@@ -162,6 +171,14 @@ final class Hooks
     // -------------------------------------------------------- after update --
     public static function afterUpdate(string $table, array $old, array $new): void
     {
+        if ($table === 'profiles') {   // deactivated or no longer staff: signed out everywhere at once
+            $on = fn($v) => !in_array($v, [false, 0, '0', 'false'], true);
+            $off = !$on($new['is_active'] ?? true) && $on($old['is_active'] ?? true);
+            if ($off) Db::run('DELETE FROM auth_sessions WHERE user_id = ?', [$new['id']]);
+        }
+        if ($table === 'quotes' && ($new['status'] ?? null) === 'sent' && ($old['status'] ?? null) === 'draft') {
+            Db::run("UPDATE requests SET status = 'quoted' WHERE id = ? AND status IN ('new', 'reviewing', 'quoted')", [$new['request_id']]);
+        }
         if ($table === 'quotes') {   // quotes_payment_requested
             if (($new['payment_requested_at'] ?? null) !== ($old['payment_requested_at'] ?? null) && $new['payment_requested_at'] !== null) {
                 Db::run("UPDATE requests SET stage = 'payment_requested' WHERE id = ? AND COALESCE(stage, 'accepted') IN ('accepted', 'payment_review', 'payment_requested')", [$new['request_id']]);

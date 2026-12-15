@@ -261,7 +261,7 @@ final class Booking
     public static function reschedule(string $bookingId, string $start): array
     {
         $uid = Ctx::requireUser()['id'];
-        $staff = Ctx::hasPerm('bookings');
+        $staff = Ctx::can('bookings.reschedule');
         return Db::tx(function () use ($bookingId, $start, $uid, $staff) {
             $cfg = self::settings(true);
             $b = Db::isUuid($bookingId) ? Db::find('bookings', 'id', $bookingId, true) : null;
@@ -290,7 +290,7 @@ final class Booking
     public static function cancel(string $bookingId, ?string $reason): array
     {
         $uid = Ctx::requireUser()['id'];
-        $staff = Ctx::hasPerm('bookings');
+        $staff = Ctx::can('bookings.cancel');
         return Db::tx(function () use ($bookingId, $reason, $uid, $staff) {
             $b = Db::isUuid($bookingId) ? Db::find('bookings', 'id', $bookingId, true) : null;
             if (!$b || ($b['user_id'] !== $uid && !$staff)) self::raise('Booking not found');

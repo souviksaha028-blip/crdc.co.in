@@ -15,7 +15,7 @@ declare(strict_types=1);
 
 namespace Crdc;
 
-foreach (['Http', 'Db', 'Jwt', 'Mail', 'Auth', 'Policy', 'Quotes', 'Hooks', 'Booking', 'Rest', 'Rpc', 'Razorpay', 'Payments', 'Functions', 'Storage', 'Passkey'] as $f) {
+foreach (['Http', 'Db', 'Jwt', 'Mail', 'Auth', 'Access', 'Policy', 'Quotes', 'Hooks', 'Booking', 'Rest', 'Rpc', 'Razorpay', 'Payments', 'Functions', 'Storage', 'Passkey', 'Staff'] as $f) {
     require_once __DIR__ . '/lib/' . $f . '.php';
 }
 

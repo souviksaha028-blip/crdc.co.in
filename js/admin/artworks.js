@@ -2,7 +2,7 @@
 /* CRDC Admin — Artworks (marketplace catalogue) */
 import { esc, url, money, statusBadge } from '../components.js';
 import { SEED } from '../database.js';
-import { area } from './shell.js';
+import { ctx, area } from './shell.js';
 import { crud } from './crud.js';
 import { GST_RATES, cleanCode } from '../hsn.js';
 
@@ -25,9 +25,19 @@ const FIELDS = [
   { key: 'status', label: 'Status', type: 'select', required: true, options: [['draft', 'Draft'], ['published', 'Published'], ['archived', 'Archived']] }, { key: 'sort', label: 'Order', type: 'number' },
 ];
 
+/* Artworks permissions: Edit (title, text, category, series), Manage details, images & prices, Publish or unpublish.
+   Fields this person may not change are shown read-only; the server refuses them anyway. */
+const DETAILS = ['images', 'price_paise', 'price_mode', 'currency', 'shipping_paise', 'shipping_info', 'availability', 'reserved_until', 'hsn', 'gst_rate', 'medium', 'dimensions', 'material', 'edition', 'coa', 'year'];
+const fieldsFor = (rec) => {
+  const isNew = !rec.id;
+  const may = (k) => (k === 'status' ? ctx.can('artworks.publish') : DETAILS.includes(k) ? ctx.can('artworks.details') : (isNew ? ctx.can('artworks.create') : ctx.can('artworks.edit')));
+  return FIELDS.map((f) => (f.section || may(f.key) ? f : { ...f, type: 'readonly' }));
+};
+
 export async function render() {
   await crud({
-    el: area(), table: 'artworks', noun: 'artwork', fields: FIELDS, order: [['sort', true], ['created_at', false]],
+    el: area(), table: 'artworks', noun: 'artwork', fields: fieldsFor, order: [['sort', true], ['created_at', false]],
+    canCreate: ctx.can('artworks.create'), canDelete: ctx.can('artworks.delete'),
     defaults: { status: 'draft', price_mode: 'on_request', availability: 'available', coa: true, images: [], shipping_paise: 0, sort: 0 },
     columns: [
       { label: 'Title', html: (r) => `${r.images?.[0] ? `<img class="tthumb" src="${esc(url(r.images[0]))}" alt="">` : ''}${esc(r.title)}` },
@@ -37,6 +47,7 @@ export async function render() {
     ],
     extraActions: (r) => `<a class="small" href="${url('artwork.html?slug=' + r.slug)}" target="_blank">View</a>`,
     beforeSave: (v) => {
+      if (!ctx.can('artworks.details')) return;   // prices and details are not part of this person's form
       if (v.price_mode === 'fixed' && !(v.price_paise > 0)) throw new Error('A fixed-price artwork needs a price');
       v.hsn = cleanCode(v.hsn, 'HSN code') || null; v.gst_rate = v.gst_rate == null || v.gst_rate === '' ? null : Number(v.gst_rate);
       v.shipping_paise ??= 0; if (v.availability !== 'reserved') v.reserved_until = null;

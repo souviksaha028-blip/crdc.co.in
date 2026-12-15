@@ -11,37 +11,60 @@ import { supabase } from '../database.js';
 import { isConfigured } from '../config.js';
 import { currentProfile, signOut, loginUrl } from '../session.js';
 
+/* Each section and the permission category that opens it (see api/lib/Access.php).
+   Someone sees a section only if the administrator gave them at least one action in it. */
 export const NAV = [
   ['admin-dashboard', 'dashboard.html', 'Dashboard', null],
-  ['admin-content', 'content.html', 'Content', 'content'],
-  ['admin-research', 'research.html', 'Research', 'content'],
+  ['admin-content', 'content.html', 'Content & posts', 'content'],
+  ['admin-research', 'research.html', 'Research', 'research'],
   ['admin-bookings', 'bookings.html', 'Bookings', 'bookings'],
-  ['admin-calendar', 'calendar.html', 'Calendar', 'bookings'],
+  ['admin-calendar', 'calendar.html', 'Calendar', 'calendar'],
   ['admin-requests', 'requests.html', 'Requests & quotes', 'requests'],
-  ['admin-artworks', 'artworks.html', 'Artworks', 'shop'],
-  ['admin-orders', 'orders.html', 'Orders', 'shop'],
+  ['admin-artworks', 'artworks.html', 'Artworks', 'artworks'],
+  ['admin-orders', 'orders.html', 'Orders', 'orders'],
   ['admin-pricing', 'pricing.html', 'Services & pricing', 'pricing'],
-  ['admin-courses', 'courses.html', 'Courses', 'education'],
+  ['admin-courses', 'courses.html', 'Courses', 'courses'],
   ['admin-customers', 'customers.html', 'Customers', 'customers'],
   ['admin-settings', 'settings.html', 'Settings', 'settings'],
+  ['admin-account', 'account.html', 'My account', 'account'],
 ];
 const MODULE = {
   'admin-dashboard': './dashboard.js', 'admin-content': './content.js', 'admin-research': './content.js', 'admin-bookings': './bookings.js',
   'admin-calendar': './calendar.js', 'admin-requests': './requests.js', 'admin-artworks': './artworks.js', 'admin-orders': './orders.js',
   'admin-pricing': './pricing.js', 'admin-courses': './courses.js', 'admin-customers': './customers.js', 'admin-settings': './settings.js',
+  'admin-account': './account.js',
 };
 
-/** Shared context for admin modules */
-export const ctx = { db: null, profile: null, perms: new Set(), levels: {}, can: (p) => ctx.perms.has(p), level: (p) => ctx.levels[p] || null, isAdmin: () => ctx.profile?.role === 'admin' };
+/**
+ * Shared context for admin modules.
+ *   ctx.can('content.publish')  one action          ctx.any('orders')  any action in a category
+ *   ctx.isAdmin()                the administrator (everything, plus the administrator-only settings)
+ * This only decides what is SHOWN. The server checks every request again and refuses anything not allowed.
+ */
+export const ctx = {
+  db: null, profile: null, access: null, perms: new Set(),
+  isAdmin: () => !!ctx.access?.is_admin,
+  can: (p) => ctx.isAdmin() || ctx.perms.has(p),
+  any: (cat) => ctx.isAdmin() || [...ctx.perms].some((p) => p.startsWith(cat + '.')),
+};
+
+/** May this person open a section? */
+export function canOpen(cat) {
+  if (!cat) return true;
+  if (cat === 'account') return !ctx.isAdmin();   // the administrator uses Settings → My password & Face ID
+  if (cat === 'settings') return ctx.isAdmin() || ctx.can('website.edit') || ctx.can('content.pages');
+  return ctx.any(cat);
+}
 
 function frame(page, title, inner) {
-  const items = NAV.filter(([, , , perm]) => !perm || ctx.can(perm));
+  const items = NAV.filter(([, , , cat]) => canOpen(cat));
+  const who = ctx.isAdmin() ? 'Administrator' : [ctx.access?.designation, ctx.access?.staff_type === 'collaborator' ? 'Collaborator' : 'Employee'].filter(Boolean).join(' · ');
   document.querySelector('[data-view]').innerHTML = `
     <div class="admin">
       <aside class="admin-side is-dark">
         <a class="admin-brand" href="${url('admin/dashboard.html')}"><img src="${url('assets/logo/crdc-wordmark-ivory.svg')}" alt="CRDC"><span>Administration</span></a>
         <nav>${items.map(([p, h, l]) => `<a href="${url('admin/' + h)}" ${p === page ? 'aria-current="page"' : ''}>${esc(l)}</a>`).join('')}</nav>
-        <div class="admin-me"><span>${esc(ctx.profile?.full_name || ctx.profile?.email || '')}</span><small>${esc(ctx.profile?.role || '')}</small>
+        <div class="admin-me"><span>${esc(ctx.profile?.full_name || ctx.profile?.email || '')}</span><small>${esc(who || ctx.profile?.role || '')}</small>
           <a href="${url('index.html')}" target="_blank">View site ↗</a><button class="link" data-signout>Sign out</button></div>
       </aside>
       <section class="admin-body-main"><header class="admin-top"><h1 data-admin-title>${esc(title)}</h1><div class="flex" data-admin-actions></div></header>
@@ -71,20 +94,19 @@ export async function boot(page) {
     ctx.db = await supabase();
     ctx.profile = await currentProfile();
     if (!ctx.profile || ctx.profile.role === 'customer') { location.replace(loginUrl('admin')); return; }
-    // Admins: everything. Other staff: the sections an admin picked for them, else their role's defaults.
-    // Levels: 'all', or 'own' (Content only: add, edit and delete their own posts).
-    if (ctx.profile.role === 'admin') {
-      ctx.levels = Object.fromEntries(['content', 'bookings', 'requests', 'shop', 'pricing', 'education', 'customers', 'analytics', 'settings'].map((k) => [k, 'all']));   // administrators: everything
-    } else if (ctx.profile.permissions != null) {
-      ctx.levels = Object.fromEntries(String(ctx.profile.permissions).split(',').filter(Boolean).map((t) => { const [s, l] = t.split(':'); return [s, l === 'own' ? 'own' : 'all']; }));
-    } else {
-      const { data } = await ctx.db.from('role_permissions').select('perm').eq('role', ctx.profile.role);
-      ctx.levels = Object.fromEntries((data || []).map((r) => [r.perm, 'all']));
-    }
-    ctx.perms = new Set(Object.keys(ctx.levels));
+    // What this person may do comes from the server, which also enforces it on every request.
+    const { data: access, error } = await ctx.db.functions.invoke('my-access', { body: {} });
+    if (error || !access?.is_staff) { await ctx.db.auth.signOut(); location.replace(loginUrl('admin')); return; }
+    ctx.access = access;
+    ctx.perms = new Set(access.permissions || []);
+    // Signed in with the initial password the administrator set: choose their own first.
+    if (access.password_change_required && page !== 'admin-account') { location.replace(url('admin/account.html') + '?first=1'); return; }
     const need = NAV.find(([p]) => p === page)?.[3];
     frame(page, title, '<p class="muted">Loading…</p>');
-    if (need && !ctx.can(need)) { area().innerHTML = `<p class="notice error">You do not have access to ${esc(title)}. Ask an administrator to give you access in Settings → Staff & access.</p>`; return; }
+    if (!canOpen(need)) {
+      area().innerHTML = `<p class="notice error">You do not have access to ${esc(title)}.${ctx.isAdmin() ? '' : ' Ask the administrator to give you access in Settings → Roles & permissions.'}</p>`;
+      return;
+    }
     const mod = await import(MODULE[page]);
     await mod.render(page);
   } catch (err) { showError(err, $('[data-admin-error]') || document.querySelector('[data-page-error]')); }

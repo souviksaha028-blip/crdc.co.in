@@ -1,7 +1,8 @@
 // FILE #703 · Dashboard · see docs/FILE-MAP.md
-/* CRDC Admin — Dashboard & analytics (admin_stats RPC, needs "analytics") */
+/* CRDC Admin — Dashboard & analytics (admin_stats RPC, needs "analytics.view").
+   Employees and collaborators see only the panels and shortcuts for their own sections. */
 import { esc, url, money, fmtDate, fmtDateTime, statusBadge, statusLabel } from '../components.js';
-import { ctx, area, setActions } from './shell.js';
+import { ctx, area, setActions, NAV, canOpen } from './shell.js';
 import { table } from './ui.js';
 
 const bars = (rows, label, value, fmt = (v) => v) => {
@@ -21,17 +22,22 @@ function spark(daily, key, fmt) {
 
 export async function render() {
   const db = ctx.db;
-  setActions(ctx.can('analytics') ? `<label class="small">Period <select data-days><option value="7">7 days</option><option value="30" selected>30 days</option><option value="90">90 days</option><option value="365">12 months</option></select></label>` : '');
+  setActions(ctx.can('analytics.view') ? `<label class="small">Period <select data-days><option value="7">7 days</option><option value="30" selected>30 days</option><option value="90">90 days</option><option value="365">12 months</option></select></label>` : '');
   const draw = async (days) => {
     const now = new Date().toISOString();
     const [stats, upcoming, reqs, orders] = await Promise.all([
-      ctx.can('analytics') ? db.rpc('admin_stats', { p_days: days }) : Promise.resolve({ data: null }),
-      ctx.can('bookings') ? db.from('bookings').select('id,code,service_title,customer_name,starts_at,status,mode').in('status', ['confirmed', 'pending_approval']).gte('starts_at', now).order('starts_at').limit(8) : { data: [] },
-      ctx.can('requests') ? db.from('requests').select('id,code,kind,name,subject,status,created_at').in('status', ['new', 'reviewing']).order('created_at', { ascending: false }).limit(8) : { data: [] },
-      ctx.can('shop') ? db.from('orders').select('id,code,status,total_paise,created_at').in('status', ['paid', 'processing']).order('created_at').limit(8) : { data: [] },
+      ctx.can('analytics.view') ? db.rpc('admin_stats', { p_days: days }) : Promise.resolve({ data: null }),
+      ctx.can('bookings.view') ? db.from('bookings').select('id,code,service_title,customer_name,starts_at,status,mode').in('status', ['confirmed', 'pending_approval']).gte('starts_at', now).order('starts_at').limit(8) : { data: [] },
+      ctx.can('requests.view') ? db.from('requests').select('id,code,kind,name,subject,status,created_at').in('status', ['new', 'reviewing']).order('created_at', { ascending: false }).limit(8) : { data: [] },
+      ctx.can('orders.view') ? db.from('orders').select('id,code,status,total_paise,created_at').in('status', ['paid', 'processing']).order('created_at').limit(8) : { data: [] },
     ]);
     const s = stats.data;
+    const mine = ctx.isAdmin() ? [] : NAV.filter(([p, , , cat]) => cat && !['settings', 'account'].includes(cat) && canOpen(cat));
     area().innerHTML = `
+      ${ctx.isAdmin() ? '' : `<div class="card"><h3>Welcome${ctx.profile?.full_name ? ', ' + esc(ctx.profile.full_name.split(' ')[0]) : ''}</h3>
+        ${mine.length ? `<p class="muted small">Your sections:</p><p class="flex">${mine.map(([, h, l]) => `<a class="btn small ghost" href="${url('admin/' + h)}">${esc(l)}</a>`).join('')}</p>`
+          : '<p class="muted">The administrator has not given you any sections yet.</p>'}
+        <p class="small"><a href="${url('admin/account.html')}">My account and password</a></p></div>`}
       ${s ? `<div class="tiles">
         ${[['Visitors', s.visitors], ['Page views', s.views], ['Bookings', s.bookings], ['Orders', s.orders], ['Revenue', money(s.revenue_paise)], ['Enquiries', s.requests], ['Customers', s.customers]]
           .map(([k, v]) => `<div class="stat"><span>${k}</span><strong>${esc(v)}</strong></div>`).join('')}</div>
@@ -44,9 +50,9 @@ export async function render() {
         <div class="card"><h3>Enquiries by type</h3>${bars(Object.entries(s.requests_by_kind || {}), ([k]) => statusLabel(k), ([, v]) => v)}</div>
       </div>` : ''}
       <div class="admin-cols mt-2">
-        ${ctx.can('bookings') ? `<div class="card"><h3>Upcoming sessions <a class="small" href="${url('admin/bookings.html')}">All</a></h3>${table([{ label: 'When', html: (r) => esc(fmtDateTime(r.starts_at, 'Asia/Kolkata')) }, { label: 'Service', key: 'service_title' }, { label: 'Client', key: 'customer_name' }, { label: '', html: (r) => statusBadge(r.status) }], upcoming.data || [], { empty: 'No upcoming sessions.' })}</div>` : ''}
-        ${ctx.can('requests') ? `<div class="card"><h3>New requests <a class="small" href="${url('admin/requests.html')}">All</a></h3>${table([{ label: 'Received', html: (r) => esc(fmtDate(r.created_at, { dateStyle: 'medium' })) }, { label: 'Type', html: (r) => esc(statusLabel(r.kind)) }, { label: 'From', key: 'name' }, { label: '', html: (r) => statusBadge(r.status) }], reqs.data || [], { empty: 'Nothing waiting.' })}</div>` : ''}
-        ${ctx.can('shop') ? `<div class="card"><h3>Orders to ship <a class="small" href="${url('admin/orders.html')}">All</a></h3>${table([{ label: 'Order', key: 'code' }, { label: 'Total', html: (r) => money(r.total_paise) }, { label: '', html: (r) => statusBadge(r.status) }], orders.data || [], { empty: 'Nothing to ship.' })}</div>` : ''}
+        ${ctx.can('bookings.view') ? `<div class="card"><h3>Upcoming sessions <a class="small" href="${url('admin/bookings.html')}">All</a></h3>${table([{ label: 'When', html: (r) => esc(fmtDateTime(r.starts_at, 'Asia/Kolkata')) }, { label: 'Service', key: 'service_title' }, { label: 'Client', key: 'customer_name' }, { label: '', html: (r) => statusBadge(r.status) }], upcoming.data || [], { empty: 'No upcoming sessions.' })}</div>` : ''}
+        ${ctx.can('requests.view') ? `<div class="card"><h3>New requests <a class="small" href="${url('admin/requests.html')}">All</a></h3>${table([{ label: 'Received', html: (r) => esc(fmtDate(r.created_at, { dateStyle: 'medium' })) }, { label: 'Type', html: (r) => esc(statusLabel(r.kind)) }, { label: 'From', key: 'name' }, { label: '', html: (r) => statusBadge(r.status) }], reqs.data || [], { empty: 'Nothing waiting.' })}</div>` : ''}
+        ${ctx.can('orders.view') ? `<div class="card"><h3>Orders to ship <a class="small" href="${url('admin/orders.html')}">All</a></h3>${table([{ label: 'Order', key: 'code' }, { label: 'Total', html: (r) => money(r.total_paise) }, { label: '', html: (r) => statusBadge(r.status) }], orders.data || [], { empty: 'Nothing to ship.' })}</div>` : ''}
       </div>`;
   };
   await draw(30);

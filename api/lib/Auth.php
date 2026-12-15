@@ -12,6 +12,7 @@ final class Ctx
     public static bool $service = false;     // server-side code acting with full rights
     private static ?string $profileRole = null;
     private static ?array $perms = null;
+    private static ?bool $active = null;
 
     public static function reset(): void
     {
@@ -20,6 +21,7 @@ final class Ctx
         self::$service = false;
         self::$profileRole = null;
         self::$perms = null;
+        self::$active = null;
     }
 
     public static function uid(): ?string
@@ -43,48 +45,58 @@ final class Ctx
         return self::$profileRole;
     }
 
+    /** Employees and collaborators can be switched off by the administrator (profiles.is_active = 0). */
+    public static function isActive(): bool
+    {
+        if (!self::$user) return false;
+        if (self::$active === null) {
+            self::$active = (string) (Db::value('SELECT is_active FROM profiles WHERE id = ?', [self::uid()]) ?? '1') !== '0';
+        }
+        return self::$active;
+    }
+
     public static function isStaff(): bool
     {
-        return self::$user !== null && !in_array(self::role(), ['customer', 'anon'], true);
+        return self::$user !== null && !in_array(self::role(), ['customer', 'anon'], true) && self::isActive();
     }
 
     public static function isAdmin(): bool
     {
-        return self::role() === 'admin';
-    }
-
-    /** Full access to a section (edit everything in it). */
-    public static function hasPerm(string $p): bool
-    {
-        return self::level($p) === 'all';
+        return self::$user !== null && self::role() === 'admin' && self::isActive();
     }
 
     /**
-     * Access to a section: 'all', 'own' (add, edit and delete only their own posts; Content only) or null.
-     * Admins have everything their role allows. Other staff: what an admin picked for this person
-     * (profiles.permissions, e.g. "content:own,bookings"), or their role's defaults when nothing was picked.
+     * May the caller do this one action, e.g. can('content.publish')? See Access::CATALOG.
+     * The administrator may do everything. Other staff: exactly the actions an administrator ticked
+     * for them (profiles.permissions). Read from the database on every request, so a change or a
+     * revoked permission applies to the very next request.
      */
-    public static function level(string $p): ?string
+    public static function can(string $perm): bool
     {
-        if (!self::$user) return null;
-        if (self::$perms === null && self::role() === 'admin') {
-            // Administrators always have full access, whatever the role defaults table says.
-            self::$perms = array_fill_keys(['content', 'bookings', 'requests', 'shop', 'pricing', 'education', 'customers', 'analytics', 'settings'], 'all');
-        }
+        if (self::$service) return true;
+        if (!self::isStaff()) return false;
+        if (self::isAdmin()) return true;
+        return in_array($perm, self::perms(), true);
+    }
+
+    /** Any action in a category, e.g. canAny('orders'). */
+    public static function canAny(string $category): bool
+    {
+        if (self::isAdmin()) return true;
+        foreach (self::perms() as $p) if (str_starts_with($p, $category . '.')) return true;
+        return false;
+    }
+
+    /** The caller's permission tokens (all of them for the administrator). */
+    public static function perms(): array
+    {
+        if (!self::isStaff()) return [];
+        if (self::isAdmin()) return Access::all();
         if (self::$perms === null) {
             $own = Db::value('SELECT permissions FROM profiles WHERE id = ?', [self::uid()]);
-            $map = [];
-            if ($own !== null) {
-                foreach (array_filter(explode(',', (string) $own)) as $tok) {
-                    [$sec, $lvl] = array_pad(explode(':', trim($tok), 2), 2, 'all');
-                    $map[$sec] = $lvl === 'own' ? 'own' : 'all';
-                }
-            } else {
-                foreach (Db::all('SELECT perm FROM role_permissions WHERE role = ?', [self::role()]) as $r) $map[$r['perm']] = 'all';
-            }
-            self::$perms = self::isStaff() ? $map : [];
+            self::$perms = $own !== null ? Access::parse((string) $own) : Access::roleDefaults(self::role());
         }
-        return self::$perms[$p] ?? null;
+        return self::$perms;
     }
 
     /** Run $fn with full rights (what the Supabase service_role key did), then restore. */
@@ -99,6 +111,7 @@ final class Ctx
     {
         self::$profileRole = null;
         self::$perms = null;
+        self::$active = null;
     }
 }
 
@@ -119,7 +132,7 @@ final class Auth
         $s = Db::one('SELECT id FROM auth_sessions WHERE id = ? AND user_id = ? AND expires_at > UTC_TIMESTAMP(6)', [$claims['session_id'] ?? '', $claims['sub']]);
         if (!$s) return;
         $u = Db::find('users', 'id', $claims['sub']);
-        if (!$u) return;
+        if (!$u || !self::isActiveAccount($u['id'])) return;   // a deactivated account is treated as signed out
         Ctx::$user = $u;
         Ctx::$sessionId = $s['id'];
     }
@@ -173,6 +186,7 @@ final class Auth
         if (password_needs_rehash((string) $u['password_hash'], PASSWORD_BCRYPT, ['cost' => 10])) {
             Db::run('UPDATE users SET password_hash = ? WHERE id = ?', [password_hash($password, PASSWORD_BCRYPT, ['cost' => 10]), $u['id']]);
         }
+        if (!self::isActiveAccount($u['id'])) self::fail(400, 'user_banned', 'This account has been deactivated. Please contact the CRDC administrator.');
         // Staff accounts sign in in two steps: the right password only sends a code by email.
         if (self::isStaffAccount($u['id'])) {
             self::issueCode($cfg, $u['id'], $email, true);
@@ -189,6 +203,7 @@ final class Auth
         $hash = hash('sha256', $token);
         $s = Db::one('SELECT * FROM auth_sessions WHERE token_hash = ? AND expires_at > UTC_TIMESTAMP(6)', [$hash]);
         if (!$s) self::fail(400, 'refresh_token_not_found', 'Invalid Refresh Token: Refresh Token Not Found');
+        if (!self::isActiveAccount($s['user_id'])) self::fail(400, 'user_banned', 'This account has been deactivated. Please contact the CRDC administrator.');
         $new = self::randomToken();
         Db::run('UPDATE auth_sessions SET token_hash = ?, last_seen_at = UTC_TIMESTAMP(6), expires_at = ? WHERE id = ?',
             [hash('sha256', $new), Db::utc(new \DateTimeImmutable('+' . self::SESSION_TTL . ' seconds')), $s['id']]);
@@ -198,6 +213,7 @@ final class Auth
     /** Create a session row and return the Supabase-shaped session object. */
     public static function startSession(array $cfg, string $userId): array
     {
+        if (!self::isActiveAccount($userId)) self::fail(400, 'user_banned', 'This account has been deactivated. Please contact the CRDC administrator.');
         $refresh = self::randomToken();
         $sid = Db::uuid();
         Db::run('INSERT INTO auth_sessions (id, user_id, token_hash, user_agent, ip, expires_at) VALUES (?, ?, ?, ?, ?, ?)', [
@@ -389,6 +405,12 @@ final class Auth
     }
 
     /** Staff (any role other than customer) use two-step sign-in. */
+    /** False only for an employee or collaborator the administrator has deactivated. */
+    public static function isActiveAccount(string $userId): bool
+    {
+        return (string) (Db::value('SELECT is_active FROM profiles WHERE id = ?', [$userId]) ?? '1') !== '0';
+    }
+
     private static function isStaffAccount(string $userId): bool
     {
         $role = Db::value('SELECT role FROM profiles WHERE id = ?', [$userId]);
@@ -466,14 +488,21 @@ final class Auth
         }
         if (isset($b['password'])) {
             $p = (string) $b['password'];
-            $min = (int) ($cfg['auth']['password_min_length'] ?? 8);
-            if (mb_strlen($p) < $min) self::fail(422, 'weak_password', "Password should be at least $min characters.");
-            if (strlen($p) > 72) self::fail(422, 'weak_password', 'Password should be at most 72 characters.');
+            self::checkPassword($cfg, $p, self::isStaffAccount($u['id']));
             Db::run('UPDATE users SET password_hash = ? WHERE id = ?', [password_hash($p, PASSWORD_BCRYPT, ['cost' => 10]), $u['id']]);
+            Db::run('UPDATE profiles SET password_change_required = 0 WHERE id = ?', [$u['id']]);
             // Sign out every other browser after a password change.
             Db::run('DELETE FROM auth_sessions WHERE user_id = ? AND id <> ?', [$u['id'], Ctx::$sessionId]);
         }
         Http::send(self::userJson(Db::find('users', 'id', $u['id'])));
+    }
+
+    /** Password rules: staff accounts need at least 10 characters. Only the hash is ever stored. */
+    public static function checkPassword(array $cfg, string $p, bool $staff): void
+    {
+        $min = max($staff ? 10 : 0, (int) ($cfg['auth']['password_min_length'] ?? 8));
+        if (mb_strlen($p) < $min) self::fail(422, 'weak_password', "Password should be at least $min characters.");
+        if (strlen($p) > 72) self::fail(422, 'weak_password', 'Password should be at most 72 characters.');
     }
 
     private static function logout(): never

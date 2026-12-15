@@ -165,6 +165,7 @@ final class Rest
         foreach ($rows as $row) {
             $embed = $row['__embed'] ?? [];
             unset($row['__embed']);
+            $row = Access::redact($table, $row);
             if (in_array('*', $sel['cols'], true)) {
                 $r = $row;
                 foreach ($sel['cols'] as $alias => $col) if ($col !== '*') $r[$alias] = $row[$col] ?? null;
@@ -241,6 +242,7 @@ final class Rest
         if (!preg_match('/^[a-z_]+$/', $col) || !Db::hasColumn($table, $col)) {
             throw new HttpError(400, "column $table.$col does not exist", '42703');
         }
+        if (Access::hidden($table, $col)) throw new HttpError(403, "You do not have permission to search by $col", '42501');
         $neg = false;
         if (str_starts_with($expr, 'not.')) { $neg = true; $expr = substr($expr, 4); }
         $dot = strpos($expr, '.');
@@ -340,6 +342,7 @@ final class Rest
             $bits = explode('.', trim($item));
             $col = $bits[0];
             if (!Db::hasColumn($table, $col)) throw new HttpError(400, "column $table.$col does not exist", '42703');
+            if (Access::hidden($table, $col)) throw new HttpError(403, "You do not have permission to sort by $col", '42501');
             $desc = in_array('desc', $bits, true);
             $nullsFirst = in_array('nullsfirst', $bits, true) ? true : (in_array('nullslast', $bits, true) ? false : $desc);
             $parts[] = "(`$col` IS NULL) " . ($nullsFirst ? 'DESC' : 'ASC');
@@ -378,6 +381,7 @@ final class Rest
                 }
                 $row = Hooks::beforeInsert($table, $row);
                 if (!Policy::insert($table, $row)) self::rlsError($table);
+                Access::checkInsert($table, $row);
                 $stored = Db::insertRow($table, $row);
                 $ids[] = $stored[Db::primaryKey($table)] ?? null;
             }
@@ -428,6 +432,7 @@ final class Rest
         if (Policy::update($table) === null || !self::visible($table, Policy::update($table), $old[$key] ?? null, $key)) self::rlsError($table);
         $new = Hooks::beforeUpdate($table, $old, array_merge($old, $changes));
         if (!Policy::updateCheck($table, $new)) self::rlsError($table);
+        Access::checkUpdate($table, $old, $new);
         $row = Db::updateRow($table, $key, $old[$key], Store::diff($old, $new));
         Hooks::afterUpdate($table, $old, $row ?? $new);
         return $new[$key] ?? $old[$key];

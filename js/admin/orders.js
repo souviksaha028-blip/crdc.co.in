@@ -24,10 +24,15 @@ async function open(id) {
     ctx.db.from('payments').select('*').eq('purpose', 'order').eq('ref_id', o.id).eq('status', 'paid').maybeSingle(),
     ctx.db.from('invoices').select('id,number').eq('ref_id', o.id).maybeSingle()]);
   const a = o.shipping_address || {};
+  // Orders permissions: status, delivery information, order updates (notes), cancel. Refunds: administrator only.
+  const statuses = ['paid', 'processing', 'shipped', 'delivered', 'cancelled', 'refunded'].filter((s) => s === o.status
+    || (s === 'cancelled' ? ctx.can('orders.cancel') : s === 'refunded' ? false : ctx.can('orders.status')));
+  const ro = (f, ok) => (ok ? f : { ...f, type: 'readonly' });
+  const del = ctx.can('orders.delivery');
   const fields = [
-    { key: 'status', label: 'Status', type: 'select', required: true, options: ['paid', 'processing', 'shipped', 'delivered', 'cancelled', 'refunded'].map((s) => [s, statusLabel(s)]) },
-    { key: 'tracking.carrier', label: 'Carrier' }, { key: 'tracking.number', label: 'Tracking number' }, { key: 'tracking.url', label: 'Tracking link', type: 'url', full: true },
-    { key: 'tracking.note', label: 'Note to customer', type: 'textarea', rows: 2, full: true }, { key: 'notes', label: 'Internal notes', type: 'textarea', rows: 2, full: true }];
+    ro({ key: 'status', label: 'Status', type: 'select', required: true, options: statuses.map((s) => [s, statusLabel(s)]) }, statuses.length > 1),
+    ro({ key: 'tracking.carrier', label: 'Carrier' }, del), ro({ key: 'tracking.number', label: 'Tracking number' }, del), ro({ key: 'tracking.url', label: 'Tracking link', type: 'url', full: true }, del),
+    ro({ key: 'tracking.note', label: 'Note to customer', type: 'textarea', rows: 2, full: true }, del), ro({ key: 'notes', label: 'Internal notes', type: 'textarea', rows: 2, full: true }, ctx.can('orders.process'))];
   panel({
     title: `Order ${o.code}`,
     body: `<dl class="specs small">${o.items.map((i) => `<dt>Work</dt><dd>${esc(i.title)} — ${money(i.price_paise)}</dd>`).join('')}
@@ -35,7 +40,7 @@ async function open(id) {
       <dt>Invoice</dt><dd>${esc(inv?.number || '—')}</dd>
       <dt>Address</dt><dd>${esc([a.name, a.line1, a.line2, a.city, a.state, a.postcode, a.country].filter(Boolean).join(', '))}<br>${esc(a.phone || '')} · ${esc(a.email || '')}</dd></dl>
       <hr class="matra">${formHTML(fields, o)}<label class="check mt-1"><input type="checkbox" data-email checked> Email the customer about this update</label>`,
-    extra: pay ? `<button type="button" class="btn small ghost" data-refund="${pay.id}">Refund</button>` : '',
+    extra: pay && ctx.isAdmin() ? `<button type="button" class="btn small ghost" data-refund="${pay.id}">Refund</button>` : '',
     onOpen: (d) => d.addEventListener('click', async (e) => {
       const rf = e.target.closest('[data-refund]');
       if (rf && await confirmDialog('Refund this order?', 'The full amount is returned through Razorpay and the customer is emailed. Mark the artwork available again yourself if it returns to stock.', 'Refund')) {
@@ -43,7 +48,7 @@ async function open(id) {
       }
     }),
     onSave: async (d) => {
-      const v = readForm(d.querySelector('[data-scope]'), fields, { tracking: o.tracking || {} });
+      const v = readForm(d.querySelector('[data-scope]'), fields, { status: o.status, tracking: o.tracking || {} });
       must(await ctx.db.from('orders').update(v).eq('id', o.id));
       if ((v.status !== o.status || JSON.stringify(v.tracking) !== JSON.stringify(o.tracking)) && $('[data-email]', d).checked) invoke('notify', { type: 'order_update', id: o.id }).catch(() => {});
       toast('Order updated.', 'success'); await load(); draw();

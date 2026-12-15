@@ -169,3 +169,35 @@ dialog.side-panel form { display: grid; grid-template-rows: auto 1fr auto; heigh
   .qtable .ql-x { align-self: center; text-align: right; }
 }
 .sig-prev { max-height: 70px; max-width: 260px; background: repeating-conic-gradient(#f3f3f3 0 25%, #fff 0 50%) 0 0/12px 12px; border: 1px solid var(--line); border-radius: 4px; padding: 4px; }
+
+/* ---------------------------------------------- Roles & permissions, My account -- */
+.settings-group { display: block; margin: .9rem .8rem .2rem; font: 600 .62rem/1.2 var(--f-sans); letter-spacing: .16em; text-transform: uppercase; color: var(--gold); }
+.settings-group:first-child { margin-top: 0; }
+.roles-head { gap: 1rem; align-items: center; flex-wrap: wrap; }
+.roles-head p { max-width: 46rem; }
+.roles-table td { vertical-align: top; }
+.roles-table .roles-access { min-width: 14rem; }
+.roles-table .roles-access .mt-05 { margin-top: .6rem; }
+.nowrap { white-space: nowrap; }
+.btn.ghost.danger { --b: var(--cinnabar); }
+.perm-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: .7rem; }
+.perm-card { display: grid; gap: .35rem; align-content: start; text-align: left; background: #fff; border: 1px solid var(--line); border-radius: var(--radius); padding: 1rem 1.1rem; cursor: pointer; font: inherit; color: inherit; transition: border-color .2s, box-shadow .2s; }
+.perm-card strong { font: 400 1.15rem/1.2 var(--f-serif); }
+.perm-card:hover, .perm-card:focus-visible { border-color: var(--gold); box-shadow: inset 2px 0 0 var(--gold); }
+.perm-card .perm-count { font-size: .72rem; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+.perm-card.has .perm-count { color: var(--gold); font-weight: 600; }
+.perm-form { max-width: 44rem; background: #fff; }
+.perm-list { list-style: none; margin: .6rem 0; padding: 0; }
+.perm-list li { border-bottom: 1px solid var(--line); }
+.perm-list li:last-child { border-bottom: 0; }
+.switch-row { display: grid; grid-template-columns: auto auto 1fr; gap: .8rem; align-items: center; padding: .7rem .2rem; cursor: pointer; font-size: .95rem; }
+.switch-row input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.switch { width: 2.4rem; height: 1.35rem; border-radius: 1rem; background: #d9d3c6; position: relative; transition: background .2s; }
+.switch::after { content: ""; position: absolute; top: .15rem; left: .15rem; width: 1.05rem; height: 1.05rem; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, .25); transition: transform .2s; }
+.switch-row input:checked + .switch { background: var(--midnight); }
+.switch-row input:checked + .switch::after { transform: translateX(1.05rem); background: var(--gold-soft); }
+.switch-row input:focus-visible + .switch { outline: 2px solid var(--gold); outline-offset: 2px; }
+.account-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr)); gap: 1.2rem; align-items: start; }
+.account-grid .card-lite { background: #fff; }
+.perm-summary { border-bottom: 1px solid var(--line); padding: .45rem 0; }
+.perm-summary summary { cursor: pointer; }

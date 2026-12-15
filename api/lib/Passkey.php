@@ -103,6 +103,7 @@ final class Passkey
     private static function registerOptions(array $cfg): never
     {
         $u = Ctx::requireUser();
+        if (!Ctx::isAdmin()) self::fail(403, 'not_admin', 'Face ID / fingerprint sign-in is available to the administrator only.');
         [, $rpId] = self::origin($cfg);
         $exclude = array_map(fn ($r) => ['type' => 'public-key', 'id' => $r['credential_id']],
             Db::all('SELECT credential_id FROM passkeys WHERE user_id = ?', [$u['id']]));
@@ -121,6 +122,7 @@ final class Passkey
     private static function registerVerify(array $cfg): never
     {
         $u = Ctx::requireUser();
+        if (!Ctx::isAdmin()) self::fail(403, 'not_admin', 'Face ID / fingerprint sign-in is available to the administrator only.');
         $b = Http::json();
         [, $rpId] = self::origin($cfg);
         self::checkClientData($cfg, self::unb64u((string) ($b['clientDataJSON'] ?? '')), 'webauthn.create', 'register', $u['id']);
@@ -199,6 +201,9 @@ final class Passkey
         if (!$ok) { Auth::attemptPublic($ip, false); self::fail(400, 'passkey_invalid', 'Passkey check failed.'); }
         if ($ad['count'] > 0 && $ad['count'] <= (int) $key['sign_count']) { Auth::attemptPublic($ip, false); self::fail(400, 'passkey_cloned', 'This passkey looks copied and was refused.'); }
         Auth::attemptPublic($ip, true);
+        if (Db::value('SELECT role FROM profiles WHERE id = ?', [$key['user_id']]) !== 'admin') {
+            self::fail(400, 'not_admin', 'Face ID / fingerprint sign-in is available to the administrator only. Sign in with your password.');
+        }
         Db::run('UPDATE passkeys SET sign_count = ?, last_used_at = UTC_TIMESTAMP(6) WHERE id = ?', [$ad['count'], $key['id']]);
         Http::send(Auth::startSession($cfg, $key['user_id']));
     }

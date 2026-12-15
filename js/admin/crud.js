@@ -6,7 +6,8 @@ import { ctx } from './shell.js';
 import { table, panel, formHTML, readForm, slugify } from './ui.js';
 
 /**
- * opts: { el, table, select, order:[col,asc], columns, fields, defaults, noun, filter(q) , canDelete, beforeSave(v, rec), afterSave(rec), extraActions(rec) }
+ * opts: { el, table, select, order:[col,asc], columns, fields, defaults, noun, filter(q) , canCreate, canDelete, beforeSave(v, rec), afterSave(rec), extraActions(rec) }
+ * fields may be a function (rec) => fields, to show only what this person may change.
  */
 export function crud(opts) {
   let rows = []; let q = '';
@@ -23,10 +24,11 @@ export function crud(opts) {
   };
   const edit = async (id) => {
     const rec = id ? rows.find((r) => r.id === id) : structuredClone(opts.defaults || {});
+    const fields = typeof opts.fields === 'function' ? opts.fields(rec) : opts.fields;
     panel({
-      title: id ? `Edit ${opts.noun}` : `New ${opts.noun}`, body: formHTML(opts.fields, rec),
+      title: id ? `Edit ${opts.noun}` : `New ${opts.noun}`, body: formHTML(fields, rec),
       onSave: async (d) => {
-        const v = readForm($('[data-scope]', d), opts.fields, {});
+        const v = readForm($('[data-scope]', d), fields, id ? {} : rec);
         if ('slug' in v) v.slug = slugify(v.slug || v.title);
         await opts.beforeSave?.(v, rec);
         Object.keys(v).forEach((k) => v[k] === undefined && delete v[k]);
@@ -36,7 +38,7 @@ export function crud(opts) {
       },
     });
   };
-  opts.el.innerHTML = `<div class="flex between">${opts.toolbar || '<span></span>'}<div class="flex"><input type="search" class="search-input" placeholder="Search" data-crud-q><button class="btn small" data-crud-new>New ${esc(opts.noun)}</button></div></div><div data-crud-list class="mt-1"></div>`;
+  opts.el.innerHTML = `<div class="flex between">${opts.toolbar || '<span></span>'}<div class="flex"><input type="search" class="search-input" placeholder="Search" data-crud-q>${opts.canCreate !== false ? `<button class="btn small" data-crud-new>New ${esc(opts.noun)}</button>` : ''}</div></div><div data-crud-list class="mt-1"></div>`;
   opts.el.addEventListener('click', async (e) => {
     const ed = e.target.closest('[data-crud-edit]'); if (ed) return edit(ed.dataset.crudEdit);
     if (e.target.closest('[data-crud-new]')) return edit(null);

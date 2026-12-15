@@ -3,7 +3,7 @@
    cancellations and refunds. Customers are emailed via the notify function. */
 import { $, esc, url, money, fmtDateTime, statusBadge, statusLabel, toast, showError, confirmDialog } from '../components.js';
 import { must, invoke } from '../database.js';
-import { ctx, area, setActions } from './shell.js';
+import { ctx, area, setActions, canOpen } from './shell.js';
 import { table, panel, formHTML, readForm, signedUrlSafe } from './ui.js';
 
 const TZ = 'Asia/Kolkata';
@@ -34,10 +34,17 @@ async function open(id) {
   const b = rows.find((r) => r.id === id) || must(await ctx.db.from('bookings').select('*').eq('id', id).single());
   const { data: pays } = await ctx.db.from('payments').select('*').eq('purpose', 'booking').eq('ref_id', b.id).order('created_at');
   const paid = (pays || []).find((p) => ['paid', 'refund_pending'].includes(p.status));
+  // Only the changes this person may make (the server checks them again).
+  const allowed = (st) => st === b.status
+    || (st === 'cancelled' && ctx.can('bookings.cancel'))
+    || (['confirmed', 'rejected'].includes(st) && b.status === 'pending_approval' && ctx.can('bookings.approve'))
+    || (['completed', 'no_show', 'confirmed', 'pending_approval'].includes(st) && ctx.can('bookings.edit'));
+  const statuses = ['pending_approval', 'confirmed', 'completed', 'no_show', 'rejected', 'cancelled'].filter(allowed);
+  const ro = (f, ok) => (ok ? f : { ...f, type: 'readonly' });
   const fields = [
-    { key: 'status', label: 'Status', type: 'select', required: true, options: ['pending_approval', 'confirmed', 'completed', 'no_show', 'rejected', 'cancelled'].map((s) => [s, statusLabel(s)]) },
-    { key: 'meeting_link', label: 'Meeting link (online sessions)', type: 'url', full: true },
-    { key: 'admin_notes', label: 'Internal notes', type: 'textarea', full: true },
+    ro({ key: 'status', label: 'Status', type: 'select', required: true, options: statuses.map((s) => [s, statusLabel(s)]) }, statuses.length > 1),
+    ro({ key: 'meeting_link', label: 'Meeting link (online sessions)', type: 'url', full: true }, ctx.can('bookings.edit')),
+    ro({ key: 'admin_notes', label: 'Internal notes', type: 'textarea', full: true }, ctx.can('bookings.edit')),
   ];
   panel({
     title: `${b.code} — ${b.service_title}`,
@@ -49,8 +56,8 @@ async function open(id) {
       ${b.cancel_reason ? `<dt>Cancel reason</dt><dd>${esc(b.cancel_reason)}</dd>` : ''}</dl>
       <hr class="matra">${formHTML(fields, b)}
       <label class="check mt-1"><input type="checkbox" data-email checked> Email the client about this change</label>`,
-    extra: `${['confirmed', 'pending_approval'].includes(b.status) ? '<button type="button" class="btn small ghost" data-resched>Reschedule</button>' : ''}
-      ${paid ? `<button type="button" class="btn small ghost" data-refund="${paid.id}">Refund ${money(paid.amount_paise)}</button>` : ''}`,
+    extra: `${['confirmed', 'pending_approval'].includes(b.status) && ctx.can('bookings.reschedule') ? '<button type="button" class="btn small ghost" data-resched>Reschedule</button>' : ''}
+      ${paid && ctx.isAdmin() ? `<button type="button" class="btn small ghost" data-refund="${paid.id}">Refund ${money(paid.amount_paise)}</button>` : ''}`,
     onOpen: (d) => {
       d.addEventListener('click', async (e) => {
         const f = e.target.closest('[data-file]'); if (f) { const u = await signedUrlSafe(f.dataset.file); if (u) window.open(u, '_blank', 'noopener'); }
@@ -69,9 +76,10 @@ async function open(id) {
     },
     onSave: async (d) => {
       const v = readForm($('[data-scope]', d), fields, {});
+      if (v.status === undefined) v.status = b.status;
       const changed = v.status !== b.status || (v.meeting_link || null) !== (b.meeting_link || null);
       if (['rejected', 'cancelled'].includes(v.status) && v.status !== b.status && b.payment_status === 'paid') {
-        if (!(await confirmDialog('Payment received', 'This booking was paid. After saving, use “Refund” to return the money (or keep it if your terms allow).', 'Continue'))) return false;
+        if (!(await confirmDialog('Payment received', ctx.isAdmin() ? 'This booking was paid. After saving, use “Refund” to return the money (or keep it if your terms allow).' : 'This booking was paid. It will be marked “refund due” for the administrator, who handles refunds.', 'Continue'))) return false;
         v.payment_status = 'refund_pending';
       }
       if (v.status === 'cancelled' && b.status !== 'cancelled') v.cancelled_at = new Date().toISOString();
@@ -83,7 +91,8 @@ async function open(id) {
 }
 
 export async function render() {
-  setActions(`<a class="btn small ghost" href="${url('admin/calendar.html')}">Calendar & availability</a>`);
+  setActions(`${canOpen('calendar') ? `<a class="btn small ghost" href="${url('admin/calendar.html')}">Calendar & availability</a>` : ''}${ctx.can('bookings.settings') ? '<button class="btn small ghost" data-rules>Booking rules</button>' : ''}`);
+  document.querySelector('[data-rules]')?.addEventListener('click', async () => { try { await (await import('./calendar.js')).bookingRulesPanel(); } catch (err) { showError(err); } });
   area().innerHTML = `<div class="flex between"><div class="filters mb-0">${[['upcoming', 'Upcoming'], ['approval', 'Awaiting approval'], ['refunds', 'Refunds due'], ['completed', 'Completed'], ['cancelled', 'Cancelled'], ['', 'All']]
     .map(([k, l]) => `<button class="chip ${k === filter.status ? 'is-active' : ''}" data-f="${k}">${l}</button>`).join('')}</div><input type="search" class="search-input" placeholder="Search name, email, code" data-q></div><div data-list class="mt-1"></div>`;
   await load(); draw();

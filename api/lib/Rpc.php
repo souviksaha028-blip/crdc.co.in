@@ -20,7 +20,7 @@ final class Rpc
             'track_view' => self::trackView($str('p_path'), $str('p_ref'), $str('p_visitor')),
             'is_staff' => Ctx::isStaff(),
             'is_admin' => Ctx::isAdmin(),
-            'has_perm' => Ctx::hasPerm($str('p')),
+            'has_perm' => Ctx::can($str('p')),
             'current_role_name' => Ctx::role(),
             'captcha_required' => Policy::captchaRequired(),
             // signed-in users
@@ -71,7 +71,7 @@ final class Rpc
     /** admin_stats: dashboard numbers for staff with the analytics permission. */
     private static function adminStats(int $days): array
     {
-        if (!Ctx::hasPerm('analytics')) throw new HttpError(400, 'Not permitted', 'P0001');
+        if (!Ctx::can('analytics.view')) throw new HttpError(400, 'Not permitted', 'P0001');
         $days = max(1, min(3650, $days));
         $since = Db::utc(new \DateTimeImmutable("-$days days"));
         $v = fn(string $sql, array $p = []) => (int) Db::value($sql, $p);
