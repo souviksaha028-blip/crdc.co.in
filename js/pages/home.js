@@ -6,6 +6,7 @@ import { $, $$, esc, url, thumb, money, fmtDate, reveal, arrowLink, validate, fo
 import { getSetting, listArtworks, listEntries, listServiceCategories, submitRequest, artCover, artPriceLabel, listCollaborators, listProfessions } from '../database.js';
 import { captchaToken } from '../captcha.js';
 import { diaryCard, entryDay } from '../journal-view.js';
+import { applyDesign } from '../design.js';
 
 /** Fill [data-bind] elements with editable text from Admin → Website → Homepage */
 export function bindText(data, scope = document) {
@@ -83,8 +84,37 @@ async function wordmark() {
   requestAnimationFrame(() => requestAnimationFrame(() => $('.opening').classList.add('is-revealed')));
 }
 
+/**
+ * The homepage design from Admin → Design Studio. In the studio's preview (index.html?design-preview inside the
+ * studio's frame) the studio sends the design being edited instead of the published one.
+ */
+function design() {
+  const preview = new URLSearchParams(location.search).has('design-preview') && window.parent !== window;
+  if (!preview) {
+    getSetting('design:home').then((d) => applyDesign(d)).catch((e) => console.warn('[crdc] design', e.message));
+    return;
+  }
+  document.documentElement.classList.add('ds-preview');
+  let current = null;
+  window.addEventListener('message', (e) => {
+    if (e.origin !== location.origin || e.source !== window.parent || e.data?.type !== 'crdc-design') return;
+    current = e.data.design;
+    applyDesign(current, { preview: true, selected: e.data.selected || null });
+    if (e.data.scroll) document.querySelector(`[data-ds="${CSS.escape(e.data.selected || '')}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+  // Choosing a section in the preview selects it in the studio; links do not leave the preview.
+  document.addEventListener('click', (e) => {
+    const sec = e.target.closest('[data-ds]');
+    if (e.target.closest('a, button, form')) e.preventDefault();
+    if (sec && current) window.parent.postMessage({ type: 'crdc-design-select', id: sec.dataset.ds }, location.origin);
+  }, true);
+  document.addEventListener('submit', (e) => e.preventDefault(), true);
+  window.parent.postMessage({ type: 'crdc-design-ready' }, location.origin);
+}
+
 export async function render() {
   wordmark();
+  design();
   const [home, about, site] = await Promise.all([getSetting('page:home'), getSetting('page:about'), getSetting('site')]);
   bindText(home);
   heroSlideshow(home);

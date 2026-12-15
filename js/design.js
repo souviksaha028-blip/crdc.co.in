@@ -1,0 +1,318 @@
+// FILE #535 · Homepage Design Studio: draws a homepage design (order, visibility, styles, new sections) · see docs/FILE-MAP.md
+/* ==========================================================================
+   CRDC — Homepage design renderer
+
+   The published design (site_settings 'design:home', made in Admin → Design
+   Studio) is applied on top of the hand-written homepage:
+     - the homepage's own sections (data-sec="…") are reordered, hidden and
+       restyled, never rewritten: their wording still comes from Settings → Homepage;
+     - new text, picture, video, live-content and spacer sections are added;
+     - colours, fonts, spacing and backgrounds become CSS scoped to each section.
+   Without a published design the homepage stays exactly as it was.
+
+   Everything here is drawn from plain values (escaped text, checked colours
+   and addresses): the server cleans every design too (api/lib/Design.php).
+   The admin preview calls applyDesign() again on every change, so it can
+   always undo what it did before.
+   ========================================================================== */
+import { $, $$, esc, url, thumb, icon, reveal, fmtDate } from './components.js';
+
+export const BUILTIN = [
+  ['opening', 'Opening (hero & slideshow)'], ['intro', '01 The institution'], ['vision', '02 Founding vision'], ['about', '03–04 About & philosophy'],
+  ['works', '05 Featured artworks'], ['lab', '06 Research laboratory'], ['consultancy', '07 Consultancy'], ['journal', '08 Daily Journal'],
+  ['gallery', '09 Gallery'], ['collab', '10 Collaborations'], ['commission', '11 Commissions'], ['publications', '12 Publications'], ['contact', '13 Contact'],
+];
+export const FEEDS = [
+  ['artworks', 'Featured artworks'], ['artwork_category', 'One artwork category', 'category'], ['artwork_series', 'One artwork series', 'series'],
+  ['artwork_categories', 'All artwork categories'], ['collaborators', 'Collaborator stories'], ['students', 'Student Collaboration'],
+  ['journal', 'Daily Journal'], ['services', 'Consultancy services'], ['workshops', 'Workshops & courses'], ['research', 'Research'], ['exhibitions', 'Exhibitions & events'],
+];
+export const TYPES = { text: 'Text & buttons', image: 'Picture', video: 'Video', feed: 'Live content', spacer: 'Spacer' };
+export const SURFACES = [['', 'As designed'], ['marble', 'Marble (light)'], ['ivory', 'Ivory'], ['parchment', 'Parchment'], ['dark', 'Midnight (dark)'], ['lapis', 'Lapis (blue)']];
+const SURFACE_CLASS = { marble: '', ivory: 'is-ivory', parchment: 'is-parchment', dark: 'is-dark', lapis: 'is-lapis' };
+const FONT = { serif: 'var(--f-serif)', sans: 'var(--f-sans)', matra: 'var(--f-matra)' };
+
+export const builtinLabel = (k) => BUILTIN.find(([x]) => x === k)?.[1] || k;
+export const sectionLabel = (s) => s.label || (s.type === 'builtin' ? builtinLabel(s.key) : s.content?.title || TYPES[s.type] || s.type);
+
+/** The homepage as it is today: every section in its original order, no changes. */
+export function defaultDesign() {
+  return { v: 1, theme: { colors: {} }, lock_theme: false, palettes: [],
+    sections: BUILTIN.map(([k]) => ({ id: k, type: 'builtin', key: k, hidden: false, locked: false, content: {}, style: {} })) };
+}
+
+/** A design worth applying (a published one with sections). */
+export const hasDesign = (d) => !!(d && Array.isArray(d.sections) && d.sections.length);
+
+// --------------------------------------------------------- value checks --
+const COLOR = /^(transparent|#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})|rgba?\(\s*[\d.]+%?\s*,\s*[\d.]+%?\s*,\s*[\d.]+%?\s*(?:[,/]\s*[\d.]+%?\s*)?\)|hsla?\(\s*[\d.]+(?:deg)?\s*,\s*[\d.]+%\s*,\s*[\d.]+%\s*(?:[,/]\s*[\d.]+%?\s*)?\))$/i;
+export const isColor = (v) => typeof v === 'string' && COLOR.test(v.trim());
+const col = (v) => (isColor(v) ? v.trim() : null);
+/** Addresses that are safe inside CSS url("…") and HTML attributes (the server allows the same). */
+export const safeUrl = (v) => (typeof v === 'string' && v && v.length <= 1000 && !/[\s"'()<>\\`{};]/.test(v) && (/^https:\/\/[a-z0-9.-]+(:\d+)?(\/|$)/i.test(v) || (/^\/(?!\/)/.test(v)) || (/^[a-z0-9_][a-z0-9_./%@~+=&?-]*$/i.test(v) && !v.split('?')[0].includes(':') && !v.includes('..'))) ? v : null);
+const num = (v, lo, hi) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : null);
+const POS = /^(center|top|bottom|left|right|top left|top right|bottom left|bottom right|\d{1,3}% \d{1,3}%)$/;
+const pos = (v) => (typeof v === 'string' && POS.test(v) ? v : null);
+
+// --------------------------------------------------------------- styles --
+/** Colour rules for one scope (the whole page or one section). */
+function colorRules(scope, c = {}) {
+  const r = [];
+  const add = (sel, decl) => r.push(`${sel.split(',').map((s) => `${scope} ${s.trim()}`.trim()).join(', ')} { ${decl} }`);
+  if (col(c.bg)) r.push(`${scope} { background-color: ${col(c.bg)}; background-image: none; --bg: ${col(c.bg)}; }`);
+  if (col(c.heading)) add('h1, h2, h3, h4, blockquote', `color: ${col(c.heading)}`);
+  if (col(c.text)) { r.push(`${scope} { color: ${col(c.text)}; --fg: ${col(c.text)}; }`); add('p, li, dd, dt', `color: ${col(c.text)}`); }
+  if (col(c.muted)) r.push(`${scope} { --muted: ${col(c.muted)}; }`);
+  if (col(c.accent)) r.push(`${scope} { --accent: ${col(c.accent)}; }`);
+  if (col(c.border)) r.push(`${scope} { --line: ${col(c.border)}; }`);
+  if (col(c.button_bg) || col(c.button_text)) add('.btn', `${col(c.button_bg) ? `--b: ${col(c.button_bg)}; background: ${col(c.button_bg)}; border-color: ${col(c.button_bg)};` : ''}${col(c.button_text) ? ` color: ${col(c.button_text)};` : ''}`);
+  if (col(c.button_hover_bg) || col(c.button_hover_text)) add('.btn:hover', `${col(c.button_hover_bg) ? `background: ${col(c.button_hover_bg)}; border-color: ${col(c.button_hover_bg)};` : ''}${col(c.button_hover_text) ? ` color: ${col(c.button_hover_text)};` : ''}`);
+  if (col(c.link_hover)) add('a:not(.btn):hover', `color: ${col(c.link_hover)}`);
+  return r;
+}
+
+function bgRules(sel, bg = {}) {
+  const r = [];
+  const img = safeUrl(bg.image); const imgM = safeUrl(bg.image_mobile);
+  const filt = [num(bg.blur, 0, 30) ? `blur(${num(bg.blur, 0, 30)}px)` : '', num(bg.brightness, 20, 200) !== null && bg.brightness !== 100 ? `brightness(${bg.brightness}%)` : '',
+    num(bg.contrast, 20, 200) !== null && bg.contrast !== 100 ? `contrast(${bg.contrast}%)` : '', num(bg.saturate, 0, 200) !== null && bg.saturate !== 100 ? `saturate(${bg.saturate}%)` : ''].filter(Boolean).join(' ');
+  const blur = num(bg.blur, 0, 30) || 0;
+  if (img || imgM) {
+    r.push(`${sel} > .ds-bg > .ds-bg-img { background-image: url("${url(img || imgM)}"); background-position: ${pos(bg.pos) || 'center'}; background-size: ${['cover', 'contain', 'auto'].includes(bg.size) ? bg.size : 'cover'};${filt ? ` filter: ${filt};` : ''}${num(bg.opacity, 0, 100) !== null ? ` opacity: ${bg.opacity / 100};` : ''}${blur ? ` inset: -${blur * 2}px;` : ''}${bg.fixed ? ' background-attachment: fixed;' : ''} }`);
+    if (imgM || pos(bg.pos_mobile)) r.push(`@media (max-width: 700px) { ${sel} > .ds-bg > .ds-bg-img { ${imgM ? `background-image: url("${url(imgM)}");` : ''}${pos(bg.pos_mobile) ? ` background-position: ${pos(bg.pos_mobile)};` : ''} background-attachment: scroll; } }`);
+  }
+  const ov = col(bg.overlay); const g = bg.gradient && col(bg.gradient.from) && col(bg.gradient.to) ? bg.gradient : null;
+  if (ov || g) {
+    const layers = [g ? `linear-gradient(${num(g.angle, 0, 360) ?? 180}deg, ${col(g.from)}, ${col(g.to)})` : '', ov ? `linear-gradient(${ov}, ${ov})` : ''].filter(Boolean).join(', ');
+    r.push(`${sel} > .ds-bg > .ds-bg-ov { background-image: ${layers}; }`);
+  }
+  return r;
+}
+
+const hasBg = (bg = {}) => !!(safeUrl(bg.image) || safeUrl(bg.image_mobile) || col(bg.overlay) || (bg.gradient && col(bg.gradient.from) && col(bg.gradient.to)));
+
+/** All CSS for a design. */
+export function designCss(d) {
+  const r = [];
+  const t = d.theme || {};
+  const c = t.colors || {};
+  r.push(...colorRules('#main', { ...c, bg: null }));
+  if (col(c.bg)) r.push(`body[data-page="home"] { background-color: ${col(c.bg)}; } #main > .section:not(.is-ivory):not(.is-parchment):not(.is-dark):not(.is-lapis) { background-color: ${col(c.bg)}; }`);
+  if (col(c.nav_bg)) r.push(`.site-header.is-solid, .site-header.is-solid.on-dark { background: ${col(c.nav_bg)}; }`);
+  if (col(c.nav_text)) r.push(`.site-header.is-solid, .site-header.is-solid.on-dark { color: ${col(c.nav_text)}; }`);
+  if (col(c.footer_bg)) r.push(`.site-footer { background: ${col(c.footer_bg)}; }`);
+  if (col(c.footer_text)) r.push(`.site-footer, .site-footer a, .site-footer p, .site-footer h2, .site-footer h3 { color: ${col(c.footer_text)}; }`);
+  if (FONT[t.heading_font]) r.push(`#main h1, #main h2, #main h3, #main h4, #main blockquote { font-family: ${FONT[t.heading_font]}; }`);
+  if (FONT[t.body_font]) r.push(`#main { font-family: ${FONT[t.body_font]}; }`);
+  if (num(t.scale, 0.8, 1.3) && t.scale !== 1) r.push(`body[data-page="home"] #main { font-size: ${t.scale * 100}%; }`);
+  for (const s of d.sections || []) {
+    const st = s.style || {};
+    const sel = `#main [data-ds="${s.id}"]`;
+    r.push(...colorRules(sel, st.colors));
+    r.push(...bgRules(sel, st.bg));
+    const decl = [];
+    if (num(st.pad_top, 0, 20) !== null) decl.push(`padding-top: ${st.pad_top}rem`);
+    if (num(st.pad_bottom, 0, 20) !== null) decl.push(`padding-bottom: ${st.pad_bottom}rem`);
+    if (num(st.min_height, 0, 100)) decl.push(`min-height: ${st.min_height}vh`);
+    if (['left', 'center', 'right'].includes(st.align)) decl.push(`text-align: ${st.align}`);
+    if (decl.length) r.push(`${sel} { ${decl.join('; ')}; }`);
+    if (st.align === 'center') r.push(`${sel} .flex, ${sel} .ds-btns { justify-content: center; } ${sel} .section-head h2, ${sel} .ds-text > * { margin-left: auto; margin-right: auto; }`);
+    if (st.align === 'right') r.push(`${sel} .flex, ${sel} .ds-btns { justify-content: flex-end; } ${sel} .ds-text > * { margin-left: auto; }`);
+    const w = { narrow: '860px', normal: null, wide: '1600px', full: 'none' }[st.width];
+    if (w) r.push(`${sel} .wrap { max-width: ${w === 'none' ? 'none' : `calc(${w} + 2 * var(--gutter))`}; }`);
+    const m = [];
+    if (num(st.pad_top_m, 0, 20) !== null) m.push(`padding-top: ${st.pad_top_m}rem`);
+    if (num(st.pad_bottom_m, 0, 20) !== null) m.push(`padding-bottom: ${st.pad_bottom_m}rem`);
+    if (st.hide_mobile) m.push('display: none !important');
+    if (m.length) r.push(`@media (max-width: 700px) { ${sel} { ${m.join('; ')}; } }`);
+    if (st.hide_desktop) r.push(`@media (min-width: 701px) { ${sel} { display: none !important; } }`);
+  }
+  return r.join('\n');
+}
+
+// ------------------------------------------------------ custom sections --
+const paras = (t) => String(t || '').split(/\n{2,}/).map((p) => `<p>${esc(p).replace(/\n/g, '<br>')}</p>`).join('');
+const btnHTML = (b) => (b?.length ? `<div class="flex mt-2 ds-btns reveal">${b.map((x) => (safeUrl(x.href) || /^(mailto:|tel:|#)/.test(x.href || '')
+  ? `<a class="btn ${x.style === 'ghost' ? 'ghost' : x.style === 'gold' ? 'gold' : ''}" href="${esc(/^(mailto:|tel:|#)/.test(x.href) ? x.href : url(x.href))}">${esc(x.label)}</a>` : '')).join('')}</div>` : '');
+const head = (c, link = '') => (c.eyebrow || c.title || c.text || link ? `<div class="section-head ds-head">
+    <div>${c.eyebrow ? `<p class="eyebrow reveal">${esc(c.eyebrow)}</p>` : ''}${c.title ? `<h2 class="reveal">${esc(c.title)}</h2>` : ''}</div>
+    <div>${c.text ? `<div class="muted ds-body">${paras(c.text)}</div>` : ''}${link}</div></div>` : '');
+
+function videoHTML(c) {
+  const src = safeUrl(c.src);
+  if (!src) return '<div class="ds-empty">Choose a video</div>';
+  const yt = /^https:\/\/(?:www\.)?(?:youtube\.com\/watch\?v=|youtu\.be\/|youtube\.com\/shorts\/)([\w-]{6,20})/.exec(src);
+  const vm = /^https:\/\/(?:www\.)?vimeo\.com\/(\d{3,15})/.exec(src);
+  if (yt || vm) {
+    const e = yt ? `https://www.youtube-nocookie.com/embed/${yt[1]}${c.autoplay ? `?autoplay=1&mute=1&loop=1&playlist=${yt[1]}` : ''}` : `https://player.vimeo.com/video/${vm[1]}${c.autoplay ? '?autoplay=1&muted=1&loop=1' : ''}`;
+    return `<div class="frame ratio-16x9"><iframe src="${esc(e)}" title="${esc(c.title || 'Video')}" loading="lazy" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen></iframe></div>`;
+  }
+  return `<div class="frame ratio-16x9"><video src="${esc(url(src))}" ${safeUrl(c.poster) ? `poster="${esc(url(c.poster))}"` : ''} ${c.autoplay ? 'autoplay muted loop playsinline' : 'controls playsinline'} preload="metadata"></video></div>`;
+}
+
+function customHTML(s) {
+  const c = s.content || {};
+  switch (s.type) {
+    case 'text':
+      return `<div class="wrap"><div class="ds-text ds-size-${esc(c.size || 'normal')}">
+        ${c.eyebrow ? `<p class="eyebrow reveal">${esc(c.eyebrow)}</p>` : ''}${c.title ? `<h2 class="reveal">${esc(c.title)}</h2>` : ''}
+        ${c.text ? `<div class="ds-body reveal">${paras(c.text)}</div>` : ''}${btnHTML(c.buttons)}</div></div>`;
+    case 'image': {
+      const img = safeUrl(c.src) ? `<figure class="ds-figure reveal"><img src="${esc(thumb(c.src))}" alt="${esc(c.alt || '')}" loading="lazy">${c.caption ? `<figcaption class="small muted">${esc(c.caption)}</figcaption>` : ''}</figure>` : '<div class="ds-empty">Choose a picture</div>';
+      const words = `<div class="ds-text">${c.eyebrow ? `<p class="eyebrow reveal">${esc(c.eyebrow)}</p>` : ''}${c.title ? `<h2 class="reveal">${esc(c.title)}</h2>` : ''}${c.text ? `<div class="ds-body reveal">${paras(c.text)}</div>` : ''}${btnHTML(c.buttons)}</div>`;
+      const hasWords = c.eyebrow || c.title || c.text || c.buttons?.length;
+      if (c.layout === 'full') return `<div class="ds-full">${img}</div>${hasWords ? `<div class="wrap mt-2">${words}</div>` : ''}`;
+      if (c.layout === 'wide' || !hasWords) return `<div class="wrap">${hasWords ? words : ''}<div class="${hasWords ? 'mt-2' : ''}">${img}</div></div>`;
+      return `<div class="wrap split ${c.layout === 'right' ? 'ds-flip' : ''}">${img}${words}</div>`;
+    }
+    case 'video':
+      return `<div class="wrap">${head(c)}<div class="reveal">${videoHTML(c)}</div>${btnHTML(c.buttons)}</div>`;
+    case 'feed': {
+      const f = FEEDS.find(([k]) => k === c.source) || FEEDS[0];
+      const link = LINKS[f[0]]?.(c.ref);
+      const more = link ? `<a class="link-arrow" href="${esc(url(link))}">${esc(c.link_label || 'See all')} ${icon.arrow}</a>` : '';
+      const cls = c.layout === 'rail' ? 'rail ds-rail' : c.layout === 'list' ? 'grid grid-3 ds-list' : `grid grid-${Math.min(4, Math.max(2, c.limit || 4))} ds-grid`;
+      return `<div class="wrap">${head(c, more)}</div><div class="${c.layout === 'rail' ? '' : 'wrap'}"><div class="${cls}" data-ds-feed><p class="muted small">Loading…</p></div></div>`;
+    }
+    case 'spacer':
+      return '<div class="ds-spacer" aria-hidden="true"></div>';
+    default: return '';
+  }
+}
+
+// ------------------------------------------------------ live content --
+const LINKS = {
+  artworks: () => 'artworks.html', artwork_category: (r) => (r ? `artworks.html?category=${encodeURIComponent(r)}` : 'artworks.html'),
+  artwork_series: (r) => (r ? `artworks.html?series=${encodeURIComponent(r)}` : 'artworks.html'), artwork_categories: () => 'artworks.html',
+  collaborators: () => 'collaborators.html', students: () => 'students.html', journal: () => 'journal.html', services: () => 'consultancy.html',
+  workshops: () => 'education.html', research: () => 'research.html', exhibitions: () => 'exhibitions.html',
+};
+const tile = (href, img, title, meta) => `<a class="work-card" href="${esc(url(href))}">
+  <div class="frame ratio-4x5">${img ? `<img src="${esc(thumb(img))}" alt="" loading="lazy">` : `<span class="collab-initial" aria-hidden="true">${esc(String(title || '?').slice(0, 1))}</span>`}</div>
+  <h3>${esc(title)}</h3>${meta ? `<div class="meta">${esc(meta)}</div>` : ''}</a>`;
+
+const cache = new Map();
+/** The cards of a live-content section (cached while the page is open). */
+export function feedCards(c) {
+  const key = `${c.source}|${c.ref || ''}|${c.limit || 4}`;
+  if (!cache.has(key)) cache.set(key, loadFeed(c).catch((e) => { cache.delete(key); throw e; }));
+  return cache.get(key);
+}
+
+async function loadFeed(c) {
+  const db = await import('./database.js');
+  const n = Math.min(12, Math.max(1, c.limit || 4));
+  const home = () => import('./pages/home.js');
+  switch (c.source) {
+    case 'artworks': {
+      let list = await db.listArtworks({ featured: true, limit: n });
+      if (!list.length) list = await db.listArtworks({ limit: n });
+      const { workCard } = await home(); return list.map(workCard);
+    }
+    case 'artwork_category': case 'artwork_series': {
+      const tax = c.source === 'artwork_category' ? await db.listArtworkCategories() : await db.listArtworkSeries();
+      const t = tax.find((x) => x.slug === c.ref) || (c.ref ? null : tax[0]);
+      if (!t) return [];
+      const list = await db.listArtworks(c.source === 'artwork_category' ? { categoryId: t.id, limit: n } : { seriesId: t.id, limit: n });
+      const { workCard } = await home(); return list.map(workCard);
+    }
+    case 'artwork_categories':
+      return (await db.listArtworkCategories()).slice(0, n).map((x) => tile(`artworks.html?category=${encodeURIComponent(x.slug)}`, x.cover || x.image, x.title || x.name, x.summary || ''));
+    case 'collaborators': {
+      const [people, profs, mod] = await Promise.all([db.listCollaborators({ featured: true, limit: n }), db.listProfessions().catch(() => []), import('./pages/collaborators.js')]);
+      return people.map((p) => mod.collaboratorCard(p, profs.find((x) => x.id === p.profession_id)?.name));
+    }
+    case 'students': {
+      const [r, mod] = await Promise.all([db.invoke('students', { action: 'public_list', limit: n }), import('./pages/students.js')]);
+      return (r.posts || []).slice(0, n).map(mod.studentCard);
+    }
+    case 'journal': {
+      const [list, jv] = await Promise.all([db.listEntries('journal', { order: 'date', limit: n }), import('./journal-view.js')]);
+      return list.map((p) => jv.diaryCard(p, url('post.html?slug=' + encodeURIComponent(p.slug))));
+    }
+    case 'services':
+      return (await db.listServiceCategories()).slice(0, n).map((x) => tile(`consultancy.html#${x.slug}`, x.image, x.title, x.summary));
+    case 'workshops':
+      return (await db.listCourses()).slice(0, n).map((x) => tile(`education.html#${x.slug}`, x.image, x.title, [x.category, x.starts_on ? fmtDate(x.starts_on) : ''].filter(Boolean).join(' · ')));
+    case 'research': case 'exhibitions': {
+      const [list, { leafCard }] = await Promise.all([db.listEntries(c.source, { limit: n }), home()]);
+      const page = c.source === 'research' ? (e) => `research-project.html?slug=${encodeURIComponent(e.slug)}` : (e) => `exhibitions.html#${e.slug}`;
+      return list.map((e) => leafCard({ ...e, publish_at: c.source === 'exhibitions' ? e.publish_at : null }, url(page(e))));
+    }
+    default: return [];
+  }
+}
+
+// -------------------------------------------------------------- apply --
+let saved = null;   // the page as it was before the first applyDesign(): order, classes, hero
+
+function snapshot(main) {
+  if (saved) return;
+  saved = { order: [...main.children], classes: new Map([...main.children].map((el) => [el, el.className])), hero: document.body.dataset.hero };
+}
+
+/** Undo everything applyDesign() did. */
+export function resetDesign(main = $('#main')) {
+  if (!saved) return;
+  $$('[data-ds-custom]', main).forEach((el) => el.remove());
+  $$('.ds-bg', main).forEach((el) => el.remove());
+  for (const el of saved.order) {
+    el.className = saved.classes.get(el) ?? el.className;
+    if (el.hasAttribute('data-ds-hidden')) { el.hidden = false; el.removeAttribute('data-ds-hidden'); }
+    el.removeAttribute('data-ds'); el.removeAttribute('data-ds-selected');
+    main.appendChild(el);
+  }
+  document.body.dataset.hero = saved.hero ?? '';
+  $('#ds-style')?.remove();
+}
+
+/**
+ * Apply a design to the homepage. { preview: true } shows hidden sections faded (Design Studio preview)
+ * and an empty-state for sections that still need a picture.
+ */
+export function applyDesign(d, { main = $('#main'), preview = false, selected = null } = {}) {
+  if (!main) return;
+  snapshot(main);
+  resetDesign(main);
+  if (!hasDesign(d)) return;
+  const byKey = new Map(saved.order.filter((el) => el.dataset.sec).map((el) => [el.dataset.sec, el]));
+  const placed = new Set();
+  const feeds = [];
+  for (const s of d.sections) {
+    let el;
+    if (s.type === 'builtin') {
+      el = byKey.get(s.key);
+      if (!el || placed.has(el)) continue;
+      const sf = s.style?.surface;
+      if (sf !== undefined && sf in SURFACE_CLASS) { el.classList.remove('is-ivory', 'is-parchment', 'is-dark', 'is-lapis'); if (SURFACE_CLASS[sf]) el.classList.add(SURFACE_CLASS[sf]); }
+    } else {
+      el = document.createElement('section');
+      el.className = `section ds-custom ds-${s.type} ${SURFACE_CLASS[s.style?.surface] || ''}`.trim();
+      el.dataset.dsCustom = '';
+      el.innerHTML = customHTML(s);
+      if (s.type === 'feed') feeds.push([el, s.content || {}]);
+    }
+    el.dataset.ds = s.id;
+    if (s.hidden) { el.dataset.dsHidden = ''; if (!preview) el.hidden = true; }
+    if (hasBg(s.style?.bg)) { el.classList.add('ds-has-bg'); el.insertAdjacentHTML('afterbegin', '<div class="ds-bg" aria-hidden="true"><div class="ds-bg-img"></div><div class="ds-bg-ov"></div></div>'); }
+    if (selected && s.id === selected) el.dataset.dsSelected = '';
+    placed.add(el);
+    main.appendChild(el);
+  }
+  // Sections the design does not mention (added to the page later) stay, at the end.
+  for (const el of saved.order) if (!placed.has(el)) main.appendChild(el);
+  // The see-through header belongs to the opening screen: when it is hidden or moved, use the solid header.
+  const first = [...main.children].find((el) => !el.hidden && !el.hasAttribute('data-ds-hidden'));
+  document.body.dataset.hero = first?.dataset.sec === 'opening' ? (saved.hero ?? '') : '';
+  window.crdcHeaderRefresh?.();
+  const style = document.createElement('style'); style.id = 'ds-style'; style.textContent = designCss(d);
+  document.head.appendChild(style);
+  for (const [el, c] of feeds) {
+    feedCards(c).then((cards) => {
+      const box = $('[data-ds-feed]', el); if (!box) return;
+      box.innerHTML = cards.length ? cards.join('') : `<p class="empty">${preview ? 'Nothing published here yet.' : ''}</p>`;
+      reveal(el);
+    }).catch((e) => { const box = $('[data-ds-feed]', el); if (box) box.innerHTML = preview ? `<p class="small muted">Could not load: ${esc(e.message)}</p>` : ''; });
+  }
+  reveal(main);
+}

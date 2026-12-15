@@ -110,6 +110,7 @@ ADMIN = [
     ("content.html", "admin-content", "Content"),
     ("journal.html", "admin-journal", "Daily Journal"),
     ("media.html", "admin-media", "Media Library"),
+    ("design.html", "admin-design", "Homepage Design Studio"),
     ("custom-booking.html", "admin-custom-booking", "Custom booking"),
     ("bookings.html", "admin-bookings", "Bookings"),
     ("calendar.html", "admin-calendar", "Calendar & availability"),

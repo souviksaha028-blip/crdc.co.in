@@ -4,7 +4,7 @@ Every file of the website has a **number**. Source files (HTML, CSS, JS…) also
 
 > **Why the numbers are not in the file names:** a website links its pages by file name (`pages/about/about.html`, `css/style.css`…) and Google already knows these addresses. Renaming to `102-about.html` would break every link, the menu, and the address `crdc.co.in/pages/about/about.html`. So the number lives in this map and inside the file instead.
 
-**Total: 229 files, 25.8 MB.** Biggest: the video #803 (8.7 MB) and the docs screenshot #946 (5.7 MB, not part of the live site).
+**Total: 235 files, 25.8 MB.** Biggest: the video #803 (8.7 MB) and the docs screenshot #946 (5.7 MB, not part of the live site).
 
 ## Quick guide — "I want to change…"
 
@@ -136,6 +136,7 @@ Staff only: crdc.co.in/admin/… Each page's code is in js/admin/ (700s), style 
 | **320** | [`admin/collaborators.html`](../admin/collaborators.html) | Collaboration Management: collaborators and profession categories | Code: js/admin/collaborators.js (#730) | 1.2 KB |
 | **321** | [`admin/students.html`](../admin/students.html) | Student Community admin page | Code: js/admin/students.js (#731) | 1.2 KB |
 | **322** | [`admin/bills.html`](../admin/bills.html) | GST & Invoice admin page | Code: js/admin/bills.js (#732) | 1.2 KB |
+| **323** | [`admin/design.html`](../admin/design.html) | Homepage Design Studio admin page | Code: js/admin/design.js (#733) | 1.2 KB |
 
 ## 4 · DESIGN / STYLE — CSS (400–499) — folder css/
 
@@ -150,6 +151,7 @@ Colours, fonts, spacing, layout.
 | **405** | [`css/customer.css`](../css/customer.css) | Sign-in screens, customer portal, printed invoices | 200s | 11.1 KB |
 | **406** | [`css/admin.css`](../css/admin.css) | Admin portal | 300s | 12.8 KB |
 | **407** | [`css/editor.css`](../css/editor.css) | CRDC Creative Editor (image, video, writing) and upload progress | Loaded on demand by #727 | 13.9 KB |
+| **408** | [`css/design.css`](../css/design.css) | Homepage Design Studio: backgrounds, custom sections, preview marks | index.html, #733 | 2.9 KB |
 
 ## 5 · JAVASCRIPT — SHARED / CORE (500–599) — folder js/
 
@@ -181,6 +183,7 @@ Logic used by many pages.
 | **532** | [`js/pages/clientbooking.js`](../js/pages/clientbooking.js) | Client booking page: confirm & pay, request changes, contact, add to calendar | #136; preview in #728 | 16.0 KB |
 | **533** | [`js/studio.js`](../js/studio.js) | MY STUDIO: enrolment, work editor, preview, history, public profile | #211 | 23.6 KB |
 | **534** | [`js/bills.js`](../js/bills.js) | Draws a manual bill (GST tax invoice or non-GST bill) for screen and print | #732, customer/invoice.html?bill= | 2.0 KB |
+| **535** | [`js/design.js`](../js/design.js) | Draws the saved homepage design (order, hide, colours, backgrounds, custom sections, feeds) | #601, #733 | 22.2 KB |
 
 ## 6 · JAVASCRIPT — PUBLIC PAGE CODE (600–699) — folder js/pages/
 
@@ -234,6 +237,8 @@ One file per group of public pages.
 | **730** | [`js/admin/collaborators.js`](../js/admin/collaborators.js) | Collaboration Management: profiles, story, photographs, rename & merge categories | #320 | 11.0 KB |
 | **731** | [`js/admin/students.js`](../js/admin/students.js) | Student Community: review work, moderate, students, modes, suspend | #321 | 14.2 KB |
 | **732** | [`js/admin/bills.js`](../js/admin/bills.js) | GST & Invoice: bills (type first, draft, issue, cancel, copy), HSN/SAC codes, CSV import | #322 | 33.2 KB |
+| **733** | [`js/admin/design.js`](../js/admin/design.js) | Homepage Design Studio: sections, layout, backgrounds, colours, AI assistant, draft/publish, versions | #323 | 48.2 KB |
+| **734** | [`js/admin/colorpicker.js`](../js/admin/colorpicker.js) | Full colour picker (HSB square, HEX/RGB/HSL, opacity, palettes, recent colours) | #733 | 11.5 KB |
 
 ## 8 · PICTURES, LOGOS, FONTS, VIDEO (800–899) — folder assets/
 
@@ -438,6 +443,7 @@ Runs on Hostinger beside the pages and replaces Supabase. Secrets are never in t
 | **1036** | [`api/lib/Students.php`](../api/lib/Students.php) | API: student enrolment, guardian consent, posts, moderation | functions/v1/students | 53.4 KB |
 | **1037** | [`api/lib/Bills.php`](../api/lib/Bills.php) | API: GST & Invoice (bills, totals, numbering, cancel, HSN/SAC codes, imports) | functions/v1/bills | 31.6 KB |
 | **1038** | [`api/lib/Ai.php`](../api/lib/Ai.php) | API: AI Image Assistant (image edit through the server-side key, preview file, discard, monthly limit, history) | functions/v1/ai | 15.4 KB |
+| **1039** | [`api/lib/Design.php`](../api/lib/Design.php) | API: Homepage Design Studio (safe design format, staff locks, AI design assistant via Claude) | functions/v1/design | 32.5 KB |
 
 ## Uploading changes to GitHub
 

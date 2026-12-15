@@ -27,6 +27,24 @@ Net::$fake = function (string $method, string $url, array $headers, ?string $bod
         $png = substr((string) $body, $from, strpos((string) $body, "\r\n--$bd", $from) - $from);
         return ['status' => 200, 'body' => json_encode(['data' => [['b64_json' => base64_encode($png)]]])];
     }
+    if (str_contains($url, 'api.anthropic.com/v1/messages')) {   // fake Claude: proposes a design, and tries a few things it must not do
+        if (!in_array('x-api-key: sk-ant-test', $headers, true) || !in_array('anthropic-version: 2026-10-21', $headers, true)) return ['status' => 401, 'body' => json_encode(['type' => 'error', 'error' => ['type' => 'authentication_error', 'message' => 'bad key']])];
+        if (($b['model'] ?? '') !== 'claude-opus-5-5' || ($b['output_config']['format']['type'] ?? '') !== 'json_schema' || ($b['fallbacks'] ?? '') !== 'default') return ['status' => 400, 'body' => json_encode(['type' => 'error', 'error' => ['message' => 'unexpected request']])];
+        $msg = (string) ($b['messages'][0]['content'] ?? '');
+        if (str_contains($msg, 'please refuse')) return ['status' => 200, 'body' => json_encode(['content' => [], 'stop_reason' => 'refusal'])];
+        preg_match('/Current homepage design:\n(.*?)\n\nRequest from/s', $msg, $m);
+        $d = json_decode($m[1] ?? '{}', true) ?: [];
+        $d['theme']['colors'] = ['bg' => '#f6f1e7', 'heading' => '#101a3a', 'button_bg' => '#9c7c3c', 'text' => 'url(evil)'];
+        $d['theme']['heading_font'] = 'serif';
+        foreach ($d['sections'] as &$s) { $s['style']['pad_top'] = 8; $s['locked'] = false; }
+        unset($s);
+        $d['sections'] = array_values(array_filter($d['sections'], fn($s) => ($s['key'] ?? '') !== 'works'));   // "deletes" a homepage section
+        array_unshift($d['sections'], ['id' => 'ai-intro', 'type' => 'text', 'content' => ['eyebrow' => 'Welcome', 'title' => 'An elegant museum of materials', 'size' => 'display']],
+            ['id' => 'ai-pic', 'type' => 'image', 'content' => ['src' => 'https://images.example.com/invented.jpg', 'title' => 'Invented picture']],
+            ['id' => 'ai-html', 'type' => 'html', 'content' => ['html' => '<script>alert(1)</script>']]);
+        $text = json_encode(['summary' => 'An elegant, museum-like homepage in ivory, navy and gold.', 'design_json' => json_encode($d)]);
+        return ['status' => 200, 'body' => json_encode(['content' => [['type' => 'thinking', 'thinking' => ''], ['type' => 'text', 'text' => $text]], 'stop_reason' => 'end_turn'])];
+    }
     if (str_contains($url, 'turnstile')) {
         parse_str((string) $body, $form);
         return ['status' => 200, 'body' => json_encode(['success' => ($form['response'] ?? '') === 'good-token'])];

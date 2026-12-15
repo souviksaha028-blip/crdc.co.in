@@ -1,0 +1,514 @@
+<?php
+// FILE #1039 · API: Homepage Design Studio (design format, safety checks, locked sections, AI design assistant) · see docs/FILE-MAP.md
+declare(strict_types=1);
+
+namespace Crdc;
+
+/**
+ * The homepage design lives in site_settings under 'design:home' (publicly readable, like every website section).
+ * It is changed the same way as every other website section:
+ *   - the administrator saves it directly (versioned by Review::directWrite),
+ *   - employees and collaborators save a draft and submit it (functions/v1/drafts); only the administrator publishes.
+ * Every write is cleaned by Design::clean() (Review::cleanData for drafts, Hooks for direct writes), so a design can
+ * only ever hold known section types, colours, numbers and safe web addresses: never HTML, scripts or CSS text.
+ *
+ * functions/v1/design
+ *   status     is the AI design assistant set up, may this person use it, requests this month and the limit
+ *   ai         send the working design and a request ("an elegant art museum homepage in navy and gold") to Claude;
+ *              the answer is a PROPOSED design, cleaned like any other, for preview. Nothing is saved or published.
+ *   ai_result  the person applied or discarded the proposal (usage log)
+ *   limit      administrator: monthly limit of AI design requests
+ *
+ * The Claude API key lives only in the server settings file (crdc-config.php, outside public_html):
+ *   'anthropic' => ['api_key' => 'sk-ant-…', 'model' => 'claude-opus-5-5', 'effort' => 'medium', 'monthly_limit' => 100]
+ */
+final class Design
+{
+    public const KEY = 'design:home';
+    /** The homepage sections that exist in index.html, in their original order. */
+    public const BUILTIN = ['opening', 'intro', 'vision', 'about', 'works', 'lab', 'consultancy', 'journal', 'gallery', 'collab', 'commission', 'publications', 'contact'];
+    public const TYPES = ['builtin', 'text', 'image', 'video', 'feed', 'spacer'];
+    public const FEEDS = ['artworks', 'artwork_category', 'artwork_series', 'artwork_categories', 'collaborators', 'students', 'journal', 'services', 'workshops', 'research', 'exhibitions'];
+    private const SURFACES = ['marble', 'ivory', 'parchment', 'dark', 'lapis'];
+    private const FONTS = ['serif', 'sans', 'matra'];
+    public const THEME_COLORS = ['bg', 'heading', 'text', 'muted', 'accent', 'button_bg', 'button_text', 'button_hover_bg', 'button_hover_text', 'border', 'link_hover',
+        'nav_bg', 'nav_text', 'footer_bg', 'footer_text'];
+    private const SECTION_COLORS = ['bg', 'heading', 'text', 'muted', 'accent', 'button_bg', 'button_text', 'button_hover_bg', 'button_hover_text', 'border', 'link_hover'];
+    private const MAX_SECTIONS = 60;
+    private const URL = 'https://api.anthropic.com/v1/messages';
+    private static array $cfg = [];
+
+    // ============================================================ clean ==
+    /** A safe design: only known keys and values. Anything unknown is dropped. */
+    public static function clean(mixed $d): array
+    {
+        $d = is_array($d) ? $d : [];
+        $out = ['v' => 1, 'theme' => self::theme($d['theme'] ?? []), 'lock_theme' => self::bool($d['lock_theme'] ?? false), 'sections' => [], 'palettes' => []];
+        $seen = [];
+        $builtinSeen = [];
+        foreach (is_array($d['sections'] ?? null) ? array_values($d['sections']) : [] as $s) {
+            if (count($out['sections']) >= self::MAX_SECTIONS) break;
+            $s = self::section($s);
+            if ($s === null || isset($seen[$s['id']])) continue;
+            if ($s['type'] === 'builtin') {
+                if (isset($builtinSeen[$s['key']])) continue;
+                $builtinSeen[$s['key']] = true;
+            }
+            $seen[$s['id']] = true;
+            $out['sections'][] = $s;
+        }
+        foreach (is_array($d['palettes'] ?? null) ? array_slice(array_values($d['palettes']), 0, 12) : [] as $p) {
+            if (!is_array($p)) continue;
+            $cols = array_values(array_filter(array_map([self::class, 'color'], array_slice(is_array($p['colors'] ?? null) ? array_values($p['colors']) : [], 0, 16))));
+            if ($cols) $out['palettes'][] = ['name' => self::str($p['name'] ?? '', 60) ?? 'Palette', 'colors' => $cols];
+        }
+        return $out;
+    }
+
+    private static function section(mixed $s): ?array
+    {
+        if (!is_array($s)) return null;
+        $type = (string) ($s['type'] ?? '');
+        if (!in_array($type, self::TYPES, true)) return null;
+        if ($type === 'builtin') {
+            $key = (string) ($s['key'] ?? $s['id'] ?? '');
+            if (!in_array($key, self::BUILTIN, true)) return null;
+            $id = $key;
+        } else {
+            $id = (string) ($s['id'] ?? '');
+            if (!preg_match('/^[a-z][a-z0-9_-]{0,39}$/i', $id) || in_array($id, self::BUILTIN, true)) $id = 'c' . bin2hex(random_bytes(4));
+        }
+        $out = ['id' => $id, 'type' => $type];
+        if ($type === 'builtin') $out['key'] = $key;
+        if (($l = self::str($s['label'] ?? null, 80)) !== null) $out['label'] = $l;
+        $out['hidden'] = self::bool($s['hidden'] ?? false);
+        $out['locked'] = self::bool($s['locked'] ?? false);
+        $out['content'] = self::content($type, is_array($s['content'] ?? null) ? $s['content'] : []);
+        $out['style'] = self::style(is_array($s['style'] ?? null) ? $s['style'] : []);
+        return $out;
+    }
+
+    private static function content(string $type, array $c): array
+    {
+        $o = [];
+        if ($type === 'builtin' || $type === 'spacer') return $o;
+        foreach (['eyebrow' => 120, 'title' => 300, 'text' => 4000] as $k => $max) if (($v = self::str($c[$k] ?? null, $max, $k === 'text')) !== null) $o[$k] = $v;
+        if (in_array($type, ['text', 'image', 'video'], true)) {
+            $btns = [];
+            foreach (is_array($c['buttons'] ?? null) ? array_slice(array_values($c['buttons']), 0, 4) : [] as $b) {
+                if (!is_array($b)) continue;
+                $label = self::str($b['label'] ?? null, 80);
+                $href = self::href($b['href'] ?? null);
+                if ($label === null || $href === null) continue;
+                $btns[] = ['label' => $label, 'href' => $href, 'style' => self::pick($b['style'] ?? '', ['solid', 'ghost', 'gold'], 'solid')];
+            }
+            if ($btns) $o['buttons'] = $btns;
+        }
+        switch ($type) {
+            case 'image':
+                if ($v = self::url($c['src'] ?? null)) $o['src'] = $v;
+                foreach (['alt' => 300, 'caption' => 300] as $k => $max) if (($v = self::str($c[$k] ?? null, $max)) !== null) $o[$k] = $v;
+                $o['layout'] = self::pick($c['layout'] ?? '', ['full', 'wide', 'left', 'right'], 'left');
+                break;
+            case 'video':
+                if ($v = self::url($c['src'] ?? null)) $o['src'] = $v;
+                if ($v = self::url($c['poster'] ?? null)) $o['poster'] = $v;
+                $o['autoplay'] = self::bool($c['autoplay'] ?? false);
+                break;
+            case 'feed':
+                $o['source'] = self::pick($c['source'] ?? '', self::FEEDS, 'artworks');
+                if (is_string($c['ref'] ?? null) && preg_match('/^[a-z0-9][a-z0-9-]{0,99}$/', $c['ref'])) $o['ref'] = $c['ref'];
+                $o['limit'] = self::num($c['limit'] ?? 4, 1, 12, 4, true);
+                $o['layout'] = self::pick($c['layout'] ?? '', ['grid', 'rail', 'list'], 'grid');
+                if (($v = self::str($c['link_label'] ?? null, 80)) !== null) $o['link_label'] = $v;
+                break;
+        }
+        if ($type === 'text') $o['size'] = self::pick($c['size'] ?? '', ['normal', 'large', 'display'], 'normal');
+        return $o;
+    }
+
+    private static function style(array $s): array
+    {
+        $o = [];
+        if (in_array($s['surface'] ?? '', self::SURFACES, true)) $o['surface'] = $s['surface'];
+        $cols = self::colors($s['colors'] ?? [], self::SECTION_COLORS);
+        if ($cols) $o['colors'] = $cols;
+        $bg = is_array($s['bg'] ?? null) ? $s['bg'] : [];
+        $b = [];
+        foreach (['image', 'image_mobile'] as $k) if ($v = self::url($bg[$k] ?? null)) $b[$k] = $v;
+        foreach (['pos', 'pos_mobile'] as $k) if ($v = self::position($bg[$k] ?? null)) $b[$k] = $v;
+        if (isset($bg['size'])) $b['size'] = self::pick($bg['size'], ['cover', 'contain', 'auto'], 'cover');
+        foreach (['blur' => [0, 30], 'brightness' => [20, 200], 'contrast' => [20, 200], 'saturate' => [0, 200], 'opacity' => [0, 100]] as $k => [$lo, $hi]) {
+            if (isset($bg[$k]) && is_numeric($bg[$k])) $b[$k] = self::num($bg[$k], $lo, $hi, $lo);
+        }
+        if ($v = self::color($bg['overlay'] ?? null)) $b['overlay'] = $v;
+        $g = is_array($bg['gradient'] ?? null) ? $bg['gradient'] : null;
+        if ($g && ($from = self::color($g['from'] ?? null)) && ($to = self::color($g['to'] ?? null))) {
+            $b['gradient'] = ['from' => $from, 'to' => $to, 'angle' => self::num($g['angle'] ?? 180, 0, 360, 180, true)];
+        }
+        if (self::bool($bg['fixed'] ?? false)) $b['fixed'] = true;
+        if ($b) $o['bg'] = $b;
+        foreach (['pad_top', 'pad_bottom', 'pad_top_m', 'pad_bottom_m'] as $k) if (isset($s[$k]) && is_numeric($s[$k])) $o[$k] = self::num($s[$k], 0, 20, 0);
+        if (isset($s['min_height']) && is_numeric($s['min_height'])) $o['min_height'] = self::num($s['min_height'], 0, 100, 0, true);
+        if (in_array($s['align'] ?? '', ['left', 'center', 'right'], true)) $o['align'] = $s['align'];
+        if (in_array($s['width'] ?? '', ['narrow', 'normal', 'wide', 'full'], true)) $o['width'] = $s['width'];
+        foreach (['hide_mobile', 'hide_desktop'] as $k) if (self::bool($s[$k] ?? false)) $o[$k] = true;
+        return $o;
+    }
+
+    private static function theme(mixed $t): array
+    {
+        $t = is_array($t) ? $t : [];
+        $o = ['colors' => self::colors($t['colors'] ?? [], self::THEME_COLORS)];
+        foreach (['heading_font', 'body_font'] as $k) if (in_array($t[$k] ?? '', self::FONTS, true)) $o[$k] = $t[$k];
+        if (isset($t['scale']) && is_numeric($t['scale'])) $o['scale'] = self::num($t['scale'], 0.8, 1.3, 1);
+        return $o;
+    }
+
+    private static function colors(mixed $c, array $keys): array
+    {
+        $o = [];
+        if (!is_array($c)) return $o;
+        foreach ($keys as $k) if ($v = self::color($c[$k] ?? null)) $o[$k] = $v;
+        return $o;
+    }
+
+    /** #hex, rgb()/rgba(), hsl()/hsla() or transparent. */
+    public static function color(mixed $v): ?string
+    {
+        if (!is_string($v)) return null;
+        $v = strtolower(trim($v));
+        $n = '\s*\d{1,3}(?:\.\d+)?';
+        $a = '(?:\s*[,\/]\s*(?:0|1|0?\.\d+|\d{1,3}%))?';
+        if ($v === 'transparent' || preg_match('/^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/', $v)
+            || preg_match("/^rgba?\\($n%?\\s*,$n%?\\s*,$n%?$a\\s*\\)$/", $v)
+            || preg_match("/^hsla?\\($n(?:deg)?\\s*,$n%\\s*,$n%$a\\s*\\)$/", $v)) return $v;
+        return null;
+    }
+
+    /** A picture or video address: https://…, /path or a relative path inside the site. Nothing that could break out of CSS or HTML. */
+    public static function url(mixed $v): ?string
+    {
+        if (!is_string($v)) return null;
+        $s = trim($v);
+        if ($s === '' || strlen($s) > 1000 || preg_match('/[\s"\'()<>\\\\`{};]/', $s)) return null;
+        if (preg_match('#^https://[a-z0-9.-]+(:\d+)?(/|$)#i', $s)) return $s;
+        if (preg_match('#^/(?!/)#', $s) || preg_match('#^[a-z0-9_][a-z0-9_./%@~+=&?-]*$#i', $s) && !str_contains(strtok($s, '?') ?: '', ':') && !str_contains($s, '..')) return $s;
+        return null;
+    }
+
+    /** A button link: like url(), plus mailto:, tel: and #anchors. */
+    private static function href(mixed $v): ?string
+    {
+        if (!is_string($v)) return null;
+        $s = trim($v);
+        if (preg_match('/^(mailto:[^\s"\'<>()\\\\]{3,200}|tel:\+?[0-9 ()-]{3,30}|#[a-z0-9_-]{1,60})$/i', $s)) return $s;
+        return self::url($s);
+    }
+
+    private static function position(mixed $v): ?string
+    {
+        if (!is_string($v)) return null;
+        $v = strtolower(trim($v));
+        if (in_array($v, ['center', 'top', 'bottom', 'left', 'right', 'top left', 'top right', 'bottom left', 'bottom right'], true)) return $v;
+        return preg_match('/^(100|\d{1,2})% (100|\d{1,2})%$/', $v) ? $v : null;
+    }
+
+    private static function str(mixed $v, int $max, bool $multi = false): ?string
+    {
+        if ($v === null || !is_scalar($v) || is_bool($v)) return null;
+        $s = (string) $v;
+        $s = $multi ? preg_replace('/[^\P{C}\n]/u', '', str_replace("\r", '', $s)) : preg_replace('/\p{C}/u', ' ', $s);
+        $s = trim(mb_substr((string) $s, 0, $max));
+        return $s === '' ? null : $s;
+    }
+
+    private static function num(mixed $v, float $lo, float $hi, float $def, bool $int = false): float|int
+    {
+        $n = is_numeric($v) ? (float) $v : $def;
+        $n = max($lo, min($hi, $n));
+        return $int ? (int) round($n) : round($n, 2);
+    }
+
+    private static function pick(mixed $v, array $allowed, string $def): string
+    {
+        return in_array($v, $allowed, true) ? $v : $def;
+    }
+
+    private static function bool(mixed $v): bool
+    {
+        return $v === true || $v === 1 || $v === '1' || $v === 'true';
+    }
+
+    /** Every picture and video address used by a design. */
+    public static function mediaOf(array $d): array
+    {
+        $out = [];
+        foreach ($d['sections'] ?? [] as $s) {
+            foreach (['image', 'image_mobile'] as $k) if (!empty($s['style']['bg'][$k])) $out[] = $s['style']['bg'][$k];
+            foreach (['src', 'poster'] as $k) if (!empty($s['content'][$k])) $out[] = $s['content'][$k];
+        }
+        $out = array_values(array_unique($out));
+        sort($out);
+        return $out;
+    }
+
+    /** JSON with object keys sorted, to compare two values whatever order their keys are in. */
+    private static function canon(mixed $v): string
+    {
+        $sort = function ($x) use (&$sort) {
+            if (!is_array($x)) return $x;
+            if (!array_is_list($x)) ksort($x);
+            return array_map($sort, $x);
+        };
+        return json_encode($sort($v), JSON_UNESCAPED_UNICODE);
+    }
+
+    // ================================================ staff permission ==
+    /**
+     * A draft by an employee or collaborator: locked sections (and a locked theme) stay exactly as published;
+     * pictures and videos only change with "design.media".
+     */
+    public static function staffCheck(mixed $live, array $data): void
+    {
+        $live = self::clean($live);
+        $data = self::clean($data);   // the same shape and key order on both sides (MySQL reorders JSON keys)
+        $byId = [];
+        foreach ($data['sections'] as $s) $byId[$s['id']] = $s;
+        $liveIds = [];
+        foreach ($live['sections'] as $s) {
+            $liveIds[$s['id']] = $s;
+            if (!$s['locked']) continue;
+            $mine = $byId[$s['id']] ?? null;
+            $name = $s['label'] ?? ($s['type'] === 'builtin' ? $s['key'] : 'a section');
+            if ($mine === null) throw new HttpError(403, "“{$name}” is locked by the administrator and cannot be removed", '42501');
+            if (self::canon($mine) !== self::canon($s)) throw new HttpError(403, "“{$name}” is locked by the administrator and cannot be changed", '42501');
+        }
+        foreach ($data['sections'] as $s) {
+            if ($s['locked'] && !($liveIds[$s['id']]['locked'] ?? false)) throw new HttpError(403, 'Only the administrator can lock sections', '42501');
+        }
+        if ($data['lock_theme'] !== $live['lock_theme']) throw new HttpError(403, 'Only the administrator can lock or unlock the colours and fonts', '42501');
+        if ($live['lock_theme'] && (self::canon($data['theme']) !== self::canon($live['theme']) || self::canon($data['palettes']) !== self::canon($live['palettes']))) {
+            throw new HttpError(403, 'The colours and fonts are locked by the administrator', '42501');
+        }
+        if (!Ctx::can('design.media') && self::mediaOf($data) !== self::mediaOf($live)) {
+            throw new HttpError(403, 'You do not have permission to change pictures and videos in the Homepage Design Studio', '42501');
+        }
+    }
+
+    // ============================================================ route ==
+    public static function route(array $cfg): never
+    {
+        self::$cfg = is_array($cfg['anthropic'] ?? null) ? $cfg['anthropic'] : [];
+        Ctx::requireUser();
+        if (!Ctx::isStaff()) throw new HttpError(403, 'Only CRDC staff can use the Homepage Design Studio', '42501');
+        $b = Http::json();
+        Http::send(match ((string) ($b['action'] ?? '')) {
+            'status' => self::status(),
+            'ai' => self::ai($b),
+            'ai_result' => self::aiResult((string) ($b['job_id'] ?? ''), (string) ($b['status'] ?? '')),
+            'limit' => self::setLimit($b['limit'] ?? null),
+            default => throw new HttpError(400, 'Unknown action'),
+        });
+    }
+
+    private static function allowed(): bool
+    {
+        return Ctx::isAdmin() || (Ctx::can('design.ai') && Ctx::can('design.edit'));
+    }
+
+    private static function configured(): bool
+    {
+        return trim((string) (self::$cfg['api_key'] ?? '')) !== '';
+    }
+
+    private static function model(): string
+    {
+        $m = trim((string) (self::$cfg['model'] ?? ''));
+        return preg_match('/^claude-[a-z0-9.-]{1,60}$/', $m) ? $m : 'claude-opus-5-5';
+    }
+
+    private static function limit(): int
+    {
+        $set = Db::value("SELECT value FROM counters WHERE name = 'ai:design_monthly_limit'");
+        if ($set !== null && $set !== false) return (int) $set;
+        return max(0, (int) (self::$cfg['monthly_limit'] ?? 100));
+    }
+
+    private static function used(): int
+    {
+        $start = (new \DateTimeImmutable('first day of this month 00:00', new \DateTimeZone('Asia/Kolkata')))->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d H:i:s');
+        return (int) Db::value("SELECT COUNT(*) FROM ai_jobs WHERE kind = 'design' AND created_at >= ? AND status <> 'error'", [$start]);
+    }
+
+    private static function status(): array
+    {
+        return ['configured' => self::configured(), 'allowed' => self::allowed(), 'admin' => Ctx::isAdmin(), 'provider' => 'anthropic',
+            'model' => self::configured() ? self::model() : null, 'used' => self::used(), 'limit' => self::limit()];
+    }
+
+    private static function setLimit(mixed $v): array
+    {
+        if (!Ctx::isAdmin()) throw new HttpError(403, 'Only the administrator can change the AI limit', '42501');
+        if (!is_numeric($v) || (int) $v < 0 || (int) $v > 100000) throw new HttpError(400, 'Enter a number of requests per month (0 turns the AI design assistant off)', 'P0001');
+        $old = self::limit();
+        Db::run("INSERT INTO counters (name, value) VALUES ('ai:design_monthly_limit', ?) ON DUPLICATE KEY UPDATE value = VALUES(value)", [(int) $v]);
+        Activity::log(['action' => 'design.ai_limit', 'section' => 'design', 'entity' => 'settings', 'entity_id' => 'design-ai', 'old' => ['monthly_limit' => $old], 'new' => ['monthly_limit' => (int) $v]]);
+        return self::status();
+    }
+
+    private static function aiResult(string $id, string $status): array
+    {
+        if (!in_array($status, ['applied', 'discarded'], true)) throw new HttpError(400, 'Applied or discarded?');
+        $j = Db::isUuid($id) ? Db::one("SELECT * FROM ai_jobs WHERE id = ? AND kind = 'design'", [$id]) : null;
+        if (!$j) throw new HttpError(404, 'AI request not found');
+        if ($j['user_id'] !== Ctx::uid() && !Ctx::isAdmin()) throw new HttpError(403, 'This is another person’s AI request', '42501');
+        if ($j['status'] === 'ok') Db::run('UPDATE ai_jobs SET status = ? WHERE id = ?', [$status, $id]);
+        Activity::log(['action' => 'design.ai_' . $status, 'section' => 'design', 'entity' => 'ai_jobs', 'entity_id' => $id, 'detail' => ['prompt' => mb_substr((string) $j['prompt'], 0, 300)]]);
+        return ['ok' => true];
+    }
+
+    // --------------------------------------------------- AI assistant --
+    private static function ai(array $b): array
+    {
+        if (!self::allowed()) throw new HttpError(403, 'You do not have permission to use the AI design assistant. Ask the administrator for "AI design assistant" in Homepage Design Studio.', '42501');
+        if (!self::configured()) throw new HttpError(503, 'The AI design assistant is not set up yet. The administrator needs to add a Claude API key to the server settings.', 'AI_NOT_CONFIGURED');
+        $prompt = trim((string) ($b['prompt'] ?? ''));
+        if (mb_strlen($prompt) < 3) throw new HttpError(400, 'Describe the design you want', 'P0001');
+        if (mb_strlen($prompt) > 2000) throw new HttpError(400, 'The request is too long (2,000 characters at most)', 'P0001');
+        $current = self::clean($b['design'] ?? []);
+        if (!$current['sections']) $current['sections'] = array_map(fn($k) => self::section(['type' => 'builtin', 'key' => $k]), self::BUILTIN);
+
+        $jobId = Db::uuid();
+        $model = self::model();
+        Db::tx(function () use ($jobId, $model, $prompt) {
+            Db::run("INSERT IGNORE INTO counters (name, value) VALUES ('ai:lock', 0)");
+            Db::run("SELECT value FROM counters WHERE name = 'ai:lock' FOR UPDATE");
+            $limit = self::limit();
+            if (self::used() >= $limit) throw new HttpError(429, "The monthly limit of AI design requests ($limit) has been reached. The administrator can raise it.", 'AI_LIMIT');
+            Db::run("INSERT INTO ai_jobs (id, user_id, kind, provider, model, prompt, status) VALUES (?,?,'design','anthropic',?,?,'ok')", [$jobId, Ctx::uid(), $model, $prompt]);
+        });
+        $t0 = microtime(true);
+        try {
+            [$summary, $proposal] = self::callClaude($model, $prompt, $current);
+        } catch (HttpError $e) {
+            Db::run("UPDATE ai_jobs SET status = 'error', error = ?, seconds = ? WHERE id = ?", [mb_substr($e->getMessage(), 0, 500), round(microtime(true) - $t0, 1), $jobId]);
+            Activity::log(['action' => 'design.ai', 'section' => 'design', 'entity' => 'ai_jobs', 'entity_id' => $jobId, 'outcome' => 'failed', 'detail' => ['prompt' => mb_substr($prompt, 0, 300), 'error' => $e->getMessage()]]);
+            throw $e;
+        }
+        $design = self::keepWhatAiMayNotChange($current, self::clean($proposal));
+        Db::run('UPDATE ai_jobs SET seconds = ? WHERE id = ?', [round(microtime(true) - $t0, 1), $jobId]);
+        Activity::log(['action' => 'design.ai', 'section' => 'design', 'entity' => 'ai_jobs', 'entity_id' => $jobId, 'detail' => ['prompt' => mb_substr($prompt, 0, 300), 'model' => $model]]);
+        return ['job_id' => $jobId, 'summary' => $summary, 'design' => $design, 'model' => $model, 'used' => self::used(), 'limit' => self::limit()];
+    }
+
+    /**
+     * The AI proposes; these rules always hold: the homepage's own sections are never deleted (only moved or hidden),
+     * pictures and videos are never invented (only addresses already in the design), locked sections and a locked
+     * theme stay exactly as they are, and lock settings are the administrator's.
+     */
+    private static function keepWhatAiMayNotChange(array $current, array $p): array
+    {
+        $known = array_flip(self::mediaOf($current));
+        $cur = [];
+        foreach ($current['sections'] as $s) $cur[$s['id']] = $s;
+        $out = [];
+        $have = [];
+        foreach ($p['sections'] as $s) {
+            if (isset($cur[$s['id']]) && $cur[$s['id']]['locked']) $s = $cur[$s['id']];
+            elseif (!isset($cur[$s['id']]) && $s['type'] === 'builtin' && isset($have[$s['id']])) continue;
+            else {
+                $s['locked'] = false;
+                foreach (['image', 'image_mobile'] as $k) if (isset($s['style']['bg'][$k]) && !isset($known[$s['style']['bg'][$k]])) unset($s['style']['bg'][$k]);
+                foreach (['src', 'poster'] as $k) if (isset($s['content'][$k]) && !isset($known[$s['content'][$k]])) unset($s['content'][$k]);
+                if (isset($s['style']['bg']) && !$s['style']['bg']) unset($s['style']['bg']);
+            }
+            $have[$s['id']] = true;
+            $out[] = $s;
+        }
+        foreach ($current['sections'] as $s) if (!isset($have[$s['id']]) && ($s['type'] === 'builtin' || $s['locked'])) $out[] = $s['type'] === 'builtin' && !$s['locked'] ? ['hidden' => true] + $s : $s;
+        // Locked sections keep their place.
+        $p['sections'] = $out;
+        $p['lock_theme'] = $current['lock_theme'];
+        if ($current['lock_theme']) { $p['theme'] = $current['theme']; $p['palettes'] = $current['palettes']; }
+        elseif (!$p['palettes']) $p['palettes'] = $current['palettes'];
+        return $p;
+    }
+
+    private const SYSTEM = <<<'TXT'
+You are the design assistant of the CRDC website's Homepage Design Studio. CRDC is an artist-founded institution in West Bengal, India, for visual art, material research, conservation and education (founder: artist and researcher Souvik Saha). Its house style is quiet, museum-like and editorial: serif headings (Cormorant Garamond), a clean sans-serif body (Hanken Grotesk), generous space, natural materials (marble, pigment, paper), deep blues and antique gold on warm ivory.
+
+You receive the current homepage design as JSON and a request from a staff member. Reply with a revised design that fulfils the request, plus a short summary for the staff member. Your design is only a PROPOSAL: a person previews it and decides; the administrator approves before anything is published.
+
+The design format:
+{"theme": {"colors": {...}, "heading_font": "serif|sans|matra", "body_font": "serif|sans|matra", "scale": 0.8-1.3},
+ "palettes": [{"name": "...", "colors": ["#hex", ...]}],
+ "sections": [ ...in page order... ]}
+Theme colour keys (all optional): bg, heading, text, muted, accent, button_bg, button_text, button_hover_bg, button_hover_text, border, link_hover, nav_bg, nav_text, footer_bg, footer_text. Colours are "#rrggbb", "#rrggbbaa", "rgba(r,g,b,a)" or "hsl(h,s%,l%)".
+A section: {"id", "type", "key" (builtin only), "label", "hidden": bool, "content": {...}, "style": {...}}
+ - type "builtin": one of the homepage's own sections; key and id are the same and must never change: opening (hero with slideshow), intro (the institution, pillars), vision (founding vision quote), about (about + philosophy), works (featured artworks rail), lab (research laboratory), consultancy (consultancy services), journal (Daily Journal), gallery, collab (collaborations and our collaborators), commission (commissioned artworks), publications, contact (contact form). Their wording is edited elsewhere; you may reorder, hide/show and restyle them. Never remove them: hide instead.
+ - type "text": content {eyebrow, title, text, size: normal|large|display, buttons: [{label, href, style: solid|ghost|gold}]}
+ - type "image": content {src, alt, caption, eyebrow, title, text, layout: full|wide|left|right, buttons}
+ - type "video": content {src, poster, eyebrow, title, text, autoplay: bool, buttons}
+ - type "feed": live content from the website. content {source, ref, limit 1-12, layout: grid|rail|list, eyebrow, title, text, link_label}. source is one of: artworks (featured artworks), artwork_category (ref = category slug), artwork_series (ref = series slug), artwork_categories (all categories), collaborators (featured collaborator stories), students (Student Collaboration work), journal (Daily Journal), services (consultancy services), workshops (courses and workshops), research (research projects), exhibitions (exhibitions and events).
+ - type "spacer": empty space; use style.min_height.
+ - New sections need a new unique id: a letter followed by letters, digits, - or _ (e.g. "ai-intro-2").
+Section style (all optional): {"surface": marble|ivory|parchment|dark|lapis, "colors": {bg, heading, text, muted, accent, button_bg, button_text, button_hover_bg, button_hover_text, border, link_hover}, "bg": {image, image_mobile, pos, pos_mobile, size: cover|contain|auto, blur 0-30, brightness 20-200, contrast 20-200, saturate 0-200, opacity 0-100, overlay: colour, gradient: {from, to, angle}, fixed: bool}, "pad_top"/"pad_bottom"/"pad_top_m"/"pad_bottom_m": rem 0-20 (the _m values are for phones), "min_height": vh 0-100, "align": left|center|right, "width": narrow|normal|wide|full, "hide_mobile": bool, "hide_desktop": bool}
+
+Rules:
+- Keep every section id that you keep unchanged. Keep sections marked "locked": true exactly as they are and where they are.
+- Never invent picture or video addresses. Use only addresses already in the design; for new pictures, say in the summary which section needs one so the person can upload it.
+- Plain text only: no HTML, Markdown or emoji in any text. Do not invent facts, names, dates, prices or claims about CRDC; new headings and short texts must stay general, and the summary should say that the person should check them.
+- Good contrast: text and buttons must stay readable on their backgrounds (aim for WCAG AA).
+- Design for desktop and phones: use pad_*_m and image_mobile where they help.
+- Return the whole design (every section you keep, in order), not only the changes.
+
+Answer with JSON: {"summary": "2-6 short sentences for the staff member: what you changed and why, and anything they need to do", "design_json": "the complete design as a JSON string"}.
+TXT;
+
+    /** Ask Claude for a design. Returns [summary, design array]. */
+    private static function callClaude(string $model, string $prompt, array $current): array
+    {
+        $effort = in_array(self::$cfg['effort'] ?? '', ['low', 'medium', 'high', 'xhigh', 'max'], true) ? self::$cfg['effort'] : 'medium';
+        $body = [
+            'model' => $model,
+            'max_tokens' => 16000,
+            'system' => self::SYSTEM,
+            'output_config' => [
+                'effort' => $effort,
+                'format' => ['type' => 'json_schema', 'schema' => [
+                    'type' => 'object', 'additionalProperties' => false, 'required' => ['summary', 'design_json'],
+                    'properties' => ['summary' => ['type' => 'string'], 'design_json' => ['type' => 'string']],
+                ]],
+            ],
+            'messages' => [['role' => 'user', 'content' => "Current homepage design:\n" . json_encode($current, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)
+                . "\n\nRequest from " . (Ctx::isAdmin() ? 'the administrator' : 'a staff member') . ":\n" . $prompt]],
+        ];
+        $headers = ['x-api-key: ' . trim((string) self::$cfg['api_key']), 'anthropic-version: 2026-10-21', 'content-type: application/json'];
+        // If the model declines for policy reasons, the API itself retries on a fallback model (set 'fallbacks' => false to turn off).
+        if ((self::$cfg['fallbacks'] ?? true) !== false) { $body['fallbacks'] = 'default'; $headers[] = 'anthropic-beta: server-side-fallback-2026-07-01'; }
+        @set_time_limit(240);
+        $res = Net::request('POST', (string) (self::$cfg['base_url'] ?? self::URL), $headers, json_encode($body, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), 200);
+        $out = json_decode($res['body'], true);
+        if ($res['status'] < 200 || $res['status'] >= 300) {
+            $msg = is_array($out) ? (string) ($out['error']['message'] ?? '') : '';
+            error_log('[crdc] AI design failed: HTTP ' . $res['status'] . ' ' . mb_substr($msg ?: $res['body'], 0, 300));
+            throw new HttpError(502, match (true) {
+                $res['status'] === 401 || $res['status'] === 403 => 'The Claude API key in the server settings was refused. The administrator needs to check it.',
+                $res['status'] === 429 || $res['status'] === 529 => 'The AI service is busy or the account has no credit left. Try again later.',
+                $res['status'] === 400 && $msg !== '' => 'The AI service could not do this: ' . mb_substr($msg, 0, 300),
+                default => 'The AI service did not answer correctly (' . $res['status'] . '). Try again in a moment.',
+            }, 'AI_FAILED');
+        }
+        $stop = is_array($out) ? ($out['stop_reason'] ?? '') : '';
+        if ($stop === 'refusal') throw new HttpError(422, 'The AI declined this request. Try describing the design differently.', 'AI_REFUSED');
+        if ($stop === 'max_tokens') throw new HttpError(502, 'The AI answer was too long. Try a smaller change.', 'AI_FAILED');
+        $text = '';
+        foreach (is_array($out['content'] ?? null) ? $out['content'] : [] as $blk) if (($blk['type'] ?? '') === 'text') $text .= (string) ($blk['text'] ?? '');
+        $j = json_decode($text, true);
+        $design = is_array($j) && is_string($j['design_json'] ?? null) ? json_decode($j['design_json'], true) : null;
+        if (!is_array($design) || !is_array($design['sections'] ?? null)) throw new HttpError(502, 'The AI answer could not be read. Please try again.', 'AI_FAILED');
+        $summary = self::str($j['summary'] ?? '', 2000, true) ?? 'Here is a proposed design.';
+        return [$summary, $design];
+    }
+}

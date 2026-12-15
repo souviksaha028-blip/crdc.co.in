@@ -60,6 +60,16 @@ return [
         'monthly_limit' => 50,           // requests per month for all staff together (the administrator can change it in the editor)
     ],
 
+    // AI design assistant of the Homepage Design Studio (optional). Without an api_key the panel says it is not set up.
+    // The key is only ever read here on the server; it is never sent to browsers.
+    'anthropic' => [
+        'api_key' => '',                 // a Claude API key (platform.claude.com > API keys)
+        'model' => 'claude-opus-5-5',    // the Claude model
+        'effort' => 'medium',            // low, medium, high: how hard the model thinks (higher is slower and costs more)
+        'monthly_limit' => 100,          // design requests per month for all staff together (the administrator can change it in the studio)
+        // 'fallbacks' => false,         // on by default: if the model declines for policy reasons, the API retries on another Claude model
+    ],
+
     // Uploaded files. A folder OUTSIDE public_html, so files are only reachable through the API.
     'storage_dir' => '/home/u000000000/domains/crdc.co.in/crdc-storage',
 ];

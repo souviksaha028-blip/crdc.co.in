@@ -36,6 +36,7 @@ for spec in "crdc-api-test-mariadb mariadb 33091" "crdc-api-test-mysql mysql 330
   'storage_dir' => '$W/storage',
   'test_state_file' => '$W/razorpay.json',
   'ai' => ['api_key' => 'sk-test', 'image_model' => 'gpt-image-2', 'monthly_limit' => 3],
+  'anthropic' => ['api_key' => 'sk-ant-test', 'monthly_limit' => 2],
 ];
 PHP
   CRDC_CONFIG="$W/config.php" php -S 127.0.0.1:$PORT -t "$ROOT" "$ROOT/api/tests/server.php" >"$W/server.log" 2>&1 &

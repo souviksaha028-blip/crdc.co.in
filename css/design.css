@@ -1,0 +1,47 @@
+/* FILE #408 · Homepage Design Studio: added sections, background layers, preview marks · see docs/FILE-MAP.md */
+/* The rules made from a design (colours, spacing, backgrounds) are written at run time by js/design.js. */
+
+/* Background picture, overlay and gradient of a section: behind its content, inside its own stacking context. */
+.ds-has-bg { isolation: isolate; overflow: hidden; }
+.ds-bg { position: absolute; inset: 0; z-index: -1; pointer-events: none; overflow: hidden; }
+.ds-bg-img, .ds-bg-ov { position: absolute; inset: 0; background-repeat: no-repeat; }
+.ds-has-bg.opening .opening-media { z-index: -2; }
+
+/* Added sections */
+.ds-custom .ds-text { max-width: 62ch; }
+.ds-custom .ds-text h2 { max-width: 20ch; }
+.ds-custom .ds-body p { margin: 0 0 1em; }
+.ds-custom .ds-body p:last-child { margin-bottom: 0; }
+.ds-size-large .ds-body { font-size: var(--step-1); line-height: 1.45; }
+.ds-size-display h2 { font-size: var(--step-4); max-width: 16ch; }
+.ds-size-display .ds-body { font-size: var(--step-1); }
+.ds-custom .ds-head { margin-bottom: clamp(1.6rem, 4vh, 3rem); }
+.ds-custom .ds-head .link-arrow { margin-top: 1rem; display: inline-flex; }
+.ds-figure { margin: 0; }
+.ds-figure img { width: 100%; height: auto; display: block; }
+.ds-figure figcaption { margin-top: .6rem; }
+.ds-full .ds-figure img { max-height: 92vh; object-fit: cover; }
+.ds-full figcaption { padding: 0 var(--gutter); }
+.ds-flip > :first-child { order: 2; }
+.ds-custom.ds-spacer { padding: 0; }
+.ds-custom.ds-spacer .ds-spacer { height: clamp(2rem, 6vh, 4rem); }
+.ds-rail { padding-left: var(--gutter); }
+.ds-list { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.ds-custom iframe { width: 100%; height: 100%; border: 0; display: block; }
+.ds-custom video { width: 100%; height: 100%; object-fit: cover; display: block; background: var(--midnight); }
+.ds-empty { display: none; place-items: center; min-height: 220px; border: 1px dashed var(--line); color: var(--muted); font: 500 .8rem/1.2 var(--f-sans); letter-spacing: .14em; text-transform: uppercase; }
+
+/* Design Studio preview: */
+.ds-preview .ds-empty { display: grid; }
+/* Design Studio preview: hidden sections stay visible but faded; the chosen section is outlined. */
+.ds-preview [data-ds-hidden] { opacity: .28; filter: grayscale(1); }
+.ds-preview [data-ds-hidden]::before { content: "Hidden"; position: absolute; top: .8rem; right: .8rem; z-index: 3; padding: .35rem .7rem; background: #9a3e2d; color: #fff; font: 600 .7rem/1 var(--f-sans); letter-spacing: .14em; text-transform: uppercase; }
+.ds-preview [data-ds] { cursor: pointer; }
+.ds-preview [data-ds]:hover { outline: 2px dashed rgba(176, 147, 90, .8); outline-offset: -2px; }
+.ds-preview [data-ds-selected] { outline: 3px solid #b0935a !important; outline-offset: -3px; }
+.ds-preview .reveal { opacity: 1; transform: none; }
+
+@media (max-width: 900px) {
+  .ds-list { grid-template-columns: 1fr; }
+  .ds-flip > :first-child { order: 0; }
+}

@@ -107,7 +107,19 @@ final class Hooks
             case 'collaborators':
                 $row = Collaborators::beforeWrite(null, $row);
                 break;
+            case 'site_settings':
+                $row = self::cleanSetting($row);
+                break;
         }
+        return $row;
+    }
+
+    /** The homepage design is cleaned on every write, the administrator's included (Design.php). */
+    private static function cleanSetting(array $row): array
+    {
+        if (($row['key'] ?? null) !== Design::KEY) return $row;
+        $v = $row['value'] ?? [];
+        $row['value'] = Design::clean(is_string($v) ? json_decode($v, true) : $v);
         return $row;
     }
 
@@ -121,6 +133,9 @@ final class Hooks
                 break;
             case 'collaborators':
                 $new = Collaborators::beforeWrite($old, $new);
+                break;
+            case 'site_settings':
+                $new = self::cleanSetting($new);
                 break;
             case 'profiles':        // profiles_guard
                 if (($new['role'] ?? null) !== ($old['role'] ?? null) && !Ctx::$service && !Ctx::isAdmin()) {

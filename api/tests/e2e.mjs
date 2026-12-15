@@ -569,7 +569,7 @@ await step('collaborator: own posts only; changes and revocations apply at once;
 await step('website sections: each has its own permission; Full access never reaches administrator-only settings', async () => {
   const cat = ok(await manage(boss, { action: 'catalog' }));
   const web = cat.filter((c) => c.group === 'Website management').map((c) => c.label);
-  assert.deepEqual(web, ['Site & Contact', 'Colours & Logo', 'Navigation', 'Footer', 'Homepage', 'About', 'Founding Story', 'Founder', 'Fellowship Page',
+  assert.deepEqual(web, ['Site & Contact', 'Colours & Logo', 'Navigation', 'Footer', 'Homepage', 'About', 'Founding Story', 'Founder', 'Fellowship Page', 'Homepage Design Studio',
     'Privacy & Terms', 'Support Contacts (on Bills)', 'Bills: Letterhead, GST, PAN & Bank Account', 'Import Starter Content']);
   assert.equal(JSON.stringify(cat).includes('publish'), false, 'publishing is never a staff permission');
   ok(await boss.from('site_settings').upsert([{ key: 'page:home', value: { title: 'Welcome', hero_images: ['media/a.jpg'] } }, { key: 'nav', value: [{ label: 'Home', href: 'index.html' }] }]));
@@ -1279,6 +1279,115 @@ await step('AI Image Assistant: permission, key stays on the server, result save
   assert.ok((await boss.from('ai_jobs').select('*')).error, 'the usage log is not in the data API');
   const log = await mysql("SELECT COUNT(*) FROM audit_log WHERE action = 'ai.image_edit'");
   assert.equal(Number(log), 5, 'every request is in the activity history');
+});
+
+const design = (c, body) => c.functions.invoke('design', { body });
+const homeDesign = async () => ok(await anon.from('site_settings').select('value').eq('key', 'design:home').single()).value;
+const copy = (v) => JSON.parse(JSON.stringify(v));
+const saveDesign = (c, data) => drafts(c, { action: 'save', kind: 'site_settings', op: 'update', target_id: 'design:home', data });
+await step('Homepage Design Studio: only safe values are stored; the administrator publishes; every version is kept', async () => {
+  const dirty = { theme: { colors: { bg: '#0d1530', heading: 'red;}body{display:none', text: 'rgba(241, 235, 223, .9)' }, heading_font: 'comic' },
+    sections: [
+      { id: 'opening', type: 'builtin', key: 'opening', locked: true, style: { pad_top: 99, bg: { image: 'javascript:alert(1)', overlay: '#00000080', blur: 4 } } },
+      { id: 'hello', type: 'text', content: { title: '<script>alert(1)</script>Welcome', text: 'Line one', buttons: [{ label: 'Book', href: 'javascript:alert(1)' }, { label: 'Visit', href: 'pages/booking/booking.html', style: 'gold' }] }, style: { surface: 'dark' } },
+      { id: 'x', type: 'html', content: { html: '<b>hi</b>' } },
+      { id: 'pic', type: 'image', content: { src: 'https://example.com/a.jpg"onerror="x', alt: 'A' }, style: { bg: { image: '/api/storage/v1/object/public/media/originals/2026-12/a.jpg' } } },
+      { id: 'works', type: 'builtin', key: 'works', hidden: true },
+      { id: 'works2', type: 'builtin', key: 'works' },
+      { id: 'feed1', type: 'feed', content: { source: 'students', limit: 50 } },
+    ] };
+  ok(await boss.from('site_settings').upsert({ key: 'design:home', value: dirty }));
+  const pub = await homeDesign();
+  assert.equal(pub.theme.colors.bg, '#0d1530'); assert.equal(pub.theme.colors.heading, undefined, 'CSS text is never stored'); assert.equal(pub.theme.heading_font, undefined);
+  assert.deepEqual(pub.sections.map((x) => x.id), ['opening', 'hello', 'pic', 'works', 'feed1'], 'unknown types and duplicate homepage sections are dropped');
+  const [op, hello, pic, , feed] = pub.sections;
+  assert.equal(op.style.pad_top, 20); assert.equal(op.style.bg.image, undefined); assert.equal(op.style.bg.overlay, '#00000080'); assert.equal(op.locked, true);
+  assert.equal(hello.content.title, '<script>alert(1)</script>Welcome', 'text stays plain text (the page escapes it)');
+  assert.deepEqual(hello.content.buttons, [{ label: 'Visit', href: 'pages/booking/booking.html', style: 'gold' }], 'javascript: links are dropped');
+  assert.equal(pic.content.src, undefined); assert.equal(pic.style.bg.image, '/api/storage/v1/object/public/media/originals/2026-12/a.jpg');
+  assert.equal(feed.content.limit, 12);
+  const v = ok(await review(boss, { action: 'versions', kind: 'site_settings', target_id: 'design:home' }));
+  assert.equal(v[0].action, 'created'); assert.equal(v[0].section, 'design');
+});
+
+await step('Homepage Design Studio: staff need the permission, save drafts only, cannot touch locked sections; the administrator approves', async () => {
+  const pub = await homeDesign();
+  assert.equal(st(await design(sam, { action: 'status' })), 403, 'customers cannot use it');
+  await denied(saveDesign(nina, pub), 'needs Homepage Design Studio: edit');
+  ok(await manage(boss, { action: 'update', user_id: ninaId, category: 'design', actions: ['design.view', 'design.edit'] }));
+  await denied(nina.from('site_settings').upsert({ key: 'design:home', value: pub }), 'staff never write the live design');
+  const touch = copy(pub); touch.sections[0].style.pad_top = 2;
+  const no = await denied(saveDesign(nina, touch), 'a locked section cannot be changed');
+  assert.match(JSON.stringify(await no.error.context.json()), /locked by the administrator/);
+  const gone = copy(pub); gone.sections = gone.sections.filter((x) => x.id !== 'opening');
+  await denied(saveDesign(nina, gone), 'a locked section cannot be removed');
+  const lock = copy(pub); lock.sections[1].locked = true;
+  await denied(saveDesign(nina, lock), 'only the administrator locks');
+  const lockTheme = copy(pub); lockTheme.lock_theme = true;
+  await denied(saveDesign(nina, lockTheme), 'only the administrator locks the theme');
+  const pic = copy(pub); pic.sections[1].style.bg = { image: '/api/storage/v1/object/public/media/originals/2026-12/b.jpg' };
+  await denied(saveDesign(nina, pic), 'pictures need Homepage Design Studio: pictures and videos');
+  // Allowed: reorder (the locked section moves with the others, unchanged), restyle, add a section
+  const mine = copy(pub); mine.sections.reverse();
+  mine.sections.find((x) => x.id === 'hello').style.pad_top = 3;
+  mine.sections.push({ id: 'staff-note', type: 'text', content: { title: 'From the studio' } });
+  const rev = ok(await saveDesign(nina, mine)).revision;
+  assert.equal(rev.section, 'design');
+  ok(await drafts(nina, { action: 'submit', id: rev.id }));
+  assert.equal((await homeDesign()).sections[0].id, 'opening', 'nothing changes before approval');
+  ok(await review(boss, { action: 'approve', id: rev.id }));
+  const live = await homeDesign();
+  assert.equal(live.sections.at(-1).id, 'staff-note'); assert.equal(live.sections.find((x) => x.id === 'hello').style.pad_top, 3);
+  assert.deepEqual(live.sections.find((x) => x.id === 'opening'), pub.sections[0], 'the locked section is unchanged');
+  // With the pictures permission, a picture can be proposed
+  ok(await manage(boss, { action: 'update', user_id: ninaId, category: 'design', actions: ['design.view', 'design.edit', 'design.media'] }));
+  const pic2 = copy(live); pic2.sections.find((x) => x.id === 'hello').style.bg = { image: '/api/storage/v1/object/public/media/originals/2026-12/b.jpg', blur: 3 };
+  const r2 = ok(await saveDesign(nina, pic2)).revision;
+  ok(await drafts(nina, { action: 'discard', id: r2.id }));
+  // Version history: put the administrator's first design back
+  const vs = ok(await review(boss, { action: 'versions', kind: 'site_settings', target_id: 'design:home' }));
+  assert.ok(vs.some((x) => x.action === 'published'));
+  ok(await review(boss, { action: 'restore', version_id: vs.find((x) => x.action === 'created').id }));
+  assert.equal((await homeDesign()).sections.some((x) => x.id === 'staff-note'), false, 'restored');
+  const log = await mysql("SELECT COUNT(*) FROM audit_log WHERE section = 'design'");
+  assert.ok(Number(log) >= 4, 'who changed the homepage design is in the activity log');
+});
+
+await step('Homepage Design Studio: AI design assistant proposes (Claude, key on the server), never publishes or invents pictures', async () => {
+  const pub = await homeDesign();
+  const imgUsed = ok(await ai(nina, { action: 'status' })).used;
+  assert.equal(ok(await design(nina, { action: 'status' })).allowed, false);
+  assert.equal(st(await design(nina, { action: 'ai', prompt: 'Create an elegant art museum homepage', design: pub })), 403, 'needs the AI permission');
+  ok(await manage(boss, { action: 'update', user_id: ninaId, category: 'design', actions: ['design.view', 'design.edit', 'design.ai'] }));
+  const s0 = ok(await design(nina, { action: 'status' }));
+  assert.equal(s0.configured, true); assert.equal(s0.allowed, true); assert.equal(s0.model, 'claude-opus-5-5'); assert.equal(s0.limit, 2);
+  assert.ok(!JSON.stringify(s0).includes('sk-ant-test'), 'the key never leaves the server');
+  await denied(design(nina, { action: 'ai', prompt: 'x', design: pub }), 'a request is required');
+  const r = ok(await design(nina, { action: 'ai', prompt: 'Create an elegant art museum homepage. Use dark navy, antique gold and warm ivory', design: pub }));
+  assert.match(r.summary, /elegant/);
+  assert.ok(!JSON.stringify(r).includes('sk-ant-test'));
+  const d = r.design;
+  assert.equal(d.theme.colors.heading, '#101a3a'); assert.equal(d.theme.colors.text, undefined, 'unsafe values are dropped');
+  assert.equal(d.sections[0].id, 'ai-intro');
+  assert.equal(d.sections.find((x) => x.id === 'ai-pic').content.src, undefined, 'no invented pictures');
+  assert.ok(!d.sections.some((x) => x.type === 'html'));
+  assert.equal(d.sections.find((x) => x.id === 'works').hidden, true, 'homepage sections are hidden, never deleted');
+  assert.deepEqual(d.sections.find((x) => x.id === 'opening'), pub.sections.find((x) => x.id === 'opening'), 'locked sections stay as they are');
+  assert.equal(d.sections.find((x) => x.id === 'pic').style.bg.image, pub.sections.find((x) => x.id === 'pic').style.bg.image, 'pictures already in the design may stay');
+  assert.deepEqual(await homeDesign(), pub, 'a proposal is never published by itself');
+  assert.equal(st(await design(emma, { action: 'ai_result', job_id: r.job_id, status: 'applied' })), 403);
+  ok(await design(nina, { action: 'ai_result', job_id: r.job_id, status: 'applied' }));
+  // A refusal is shown and not counted
+  assert.equal(st(await design(nina, { action: 'ai', prompt: 'please refuse this', design: pub })), 422);
+  assert.equal(ok(await design(nina, { action: 'status' })).used, 1);
+  ok(await design(nina, { action: 'ai', prompt: 'Calmer, with more space', design: pub }));
+  assert.equal(st(await design(nina, { action: 'ai', prompt: 'One more', design: pub })), 429, 'monthly limit');
+  assert.equal(st(await design(nina, { action: 'limit', limit: 50 })), 403);
+  assert.equal(ok(await design(boss, { action: 'limit', limit: 5 })).limit, 5);
+  ok(await design(nina, { action: 'ai', prompt: 'One more', design: pub }));
+  assert.equal(ok(await ai(nina, { action: 'status' })).used, imgUsed, 'design requests do not count towards the image AI limit');
+  assert.equal(Number(await mysql("SELECT COUNT(*) FROM ai_jobs WHERE kind = 'design'")), 4);
+  assert.equal(Number(await mysql("SELECT COUNT(*) FROM audit_log WHERE action = 'design.ai'")), 4);
 });
 
 await step('administrator: full access, sees bank details, old section permissions still understood', async () => {

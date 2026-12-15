@@ -32,6 +32,7 @@ export const NAV = [
   ['admin-pricing', 'pricing.html', 'Services & pricing', 'pricing'],
   ['admin-courses', 'courses.html', 'Courses', 'courses'],
   ['admin-media', 'media.html', 'Media Library', 'media'],
+  ['admin-design', 'design.html', 'Homepage Design Studio', 'design'],
   ['admin-customers', 'customers.html', 'Customers', 'customers'],
   ['admin-settings', 'settings.html', 'Settings', 'settings'],
   ['admin-account', 'account.html', 'My account', 'account'],
@@ -43,6 +44,7 @@ const MODULE = {
   'admin-account': './account.js', 'admin-approvals': './approvals.js', 'admin-activity': './activity.js',
   'admin-journal': './journal.js', 'admin-media': './media.js', 'admin-custom-booking': './custombooking.js',
   'admin-collaborators': './collaborators.js', 'admin-students': './students.js', 'admin-bills': './bills.js',
+  'admin-design': './design.js',
 };
 
 /**

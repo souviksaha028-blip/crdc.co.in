@@ -73,7 +73,7 @@ final class Ai
     private static function used(): int
     {
         $start = (new \DateTimeImmutable('first day of this month 00:00', new \DateTimeZone('Asia/Kolkata')))->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d H:i:s');
-        return (int) Db::value("SELECT COUNT(*) FROM ai_jobs WHERE created_at >= ? AND status <> 'error'", [$start]);
+        return (int) Db::value("SELECT COUNT(*) FROM ai_jobs WHERE kind = 'image_edit' AND created_at >= ? AND status <> 'error'", [$start]);
     }
 
     private static function status(): array
@@ -250,7 +250,7 @@ final class Ai
     private static function history(): array
     {
         if (!Ctx::isAdmin()) throw new HttpError(403, 'Only the administrator can see every AI request', '42501');
-        $rows = Db::all('SELECT j.id, j.model, j.prompt, j.masked, j.status, j.error, j.result_id, j.seconds, j.created_at, p.full_name, p.email
+        $rows = Db::all('SELECT j.id, j.kind, j.model, j.prompt, j.masked, j.status, j.error, j.result_id, j.seconds, j.created_at, p.full_name, p.email
                          FROM ai_jobs j LEFT JOIN profiles p ON p.id = j.user_id ORDER BY j.created_at DESC LIMIT 100');
         return ['jobs' => array_map(fn($r) => ['created_at' => Db::isoOut($r['created_at']), 'masked' => (bool) $r['masked']] + $r, $rows)] + self::status();
     }
