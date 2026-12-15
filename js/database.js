@@ -262,11 +262,11 @@ export async function listCourses() {
  * Upload files to the private uploads bucket. Signed-in users write into
  * their own folder; visitors into anon/ (write-only). Returns [{path,name,size,type}].
  */
-export async function uploadFiles(files, { bucket = CONFIG.UPLOADS_BUCKET } = {}) {
+export async function uploadFiles(files, { bucket = CONFIG.UPLOADS_BUCKET, folder: dir = null } = {}) {
   if (!files?.length) return [];
   const db = await supabase();
   const { data: { user } } = await db.auth.getUser();
-  const folder = bucket === CONFIG.MEDIA_BUCKET ? new Date().toISOString().slice(0, 7) : (user ? user.id : 'anon');
+  const folder = dir || (bucket === CONFIG.MEDIA_BUCKET ? new Date().toISOString().slice(0, 7) : (user ? user.id : 'anon'));
   const out = [];
   for (const f of files) {
     if (f.size > CONFIG.MAX_UPLOAD_MB * 1024 * 1024) throw new Error(`${f.name} is larger than ${CONFIG.MAX_UPLOAD_MB} MB`);

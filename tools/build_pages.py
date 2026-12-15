@@ -82,6 +82,11 @@ PUBLIC = [
     ("collaborators.html", "collaborators", "Our Collaborators", "Artists, researchers, craftspeople and institutions who work with CRDC.",
      dict(eyebrow="Collaborators", title="Work made in company.", lede="Artists, researchers, makers and institutions who work alongside CRDC.")),
     ("collaborator.html", "collaborator", "Collaborator", "A CRDC collaborator and the story of the work made together.", None),
+    ("students.html", "students", "Student Collaboration", "Work by students who study and make with CRDC: painting, research, projects and process.",
+     dict(eyebrow="Student collaboration", title="Work from the next studio.", lede="Paintings, projects, research and process by students working with CRDC. Each work stays its maker’s own.")),
+    ("student-work.html", "student-work", "Student work", "A work by a CRDC student.", None),
+    ("student.html", "student", "Student", "A student working with CRDC.", None),
+    ("guardian.html", "guardian", "Guardian approval", "A parent or guardian approves a CRDC student account.", None),
     ("education.html", "education", "Education & Workshops", "Classes, workshops and programmes in drawing, painting, materials and conservation at CRDC.",
      dict(eyebrow="Education & workshops", title="Learning with the materials.", lede="Workshops, classes and programmes for artists and students.", image="assets/images/ui/thankyou-sketch.jpg")),
 ]
@@ -94,6 +99,7 @@ CUSTOMER = [
     ("bookings.html", "customer-bookings", "My bookings", "Your consultations."),
     ("orders.html", "customer-orders", "My orders", "Your artwork orders."),
     ("requests.html", "customer-requests", "My requests & quotes", "Commission and material requests."),
+    ("studio.html", "customer-studio", "MY STUDIO", "Your CRDC student studio."),
     ("profile.html", "customer-profile", "Profile", "Your profile."),
     ("invoice.html", "customer-invoice", "Invoice", "Invoice."),
 ]
@@ -108,6 +114,7 @@ ADMIN = [
     ("bookings.html", "admin-bookings", "Bookings"),
     ("calendar.html", "admin-calendar", "Calendar & availability"),
     ("artworks.html", "admin-artworks", "Artworks"),
+    ("students.html", "admin-students", "Student Community"),
     ("collaborators.html", "admin-collaborators", "Collaboration Management"),
     ("orders.html", "admin-orders", "Orders"),
     ("pricing.html", "admin-pricing", "Services & pricing"),
@@ -181,7 +188,7 @@ def main():
 </body>
 </html>
 """
-        private = file in ("client-booking.html",)   # personal pages opened from a private link: never indexed
+        private = file in ("client-booking.html", "guardian.html")   # personal pages opened from a private link: never indexed
         write(ROOT / page_path(file), head(title, desc, "../../", ("pages.css",), "noindex, nofollow" if private else None) + body)
 
     # Alias kept for the suggested file name in the brief
@@ -239,7 +246,7 @@ def main():
     urls = ["/"] + [f"/{page_path(p[0])}" for p in PUBLIC if p[0] not in detail and p[0] not in ("cart.html", "checkout.html", "booking.html")]
     write(ROOT / "sitemap" / "sitemap.xml", '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
           + "".join(f"  <url><loc>{SITE}{u}</loc></url>\n" for u in urls) + "</urlset>\n")
-    write(ROOT / "robots" / "robots.txt", f"User-agent: *\nDisallow: /admin/\nDisallow: /customer/\nDisallow: /pages/checkout/\nDisallow: /pages/cart/\nDisallow: /pages/client-booking/\n\nSitemap: {SITE}/sitemap/sitemap.xml\n")
+    write(ROOT / "robots" / "robots.txt", f"User-agent: *\nDisallow: /admin/\nDisallow: /customer/\nDisallow: /pages/checkout/\nDisallow: /pages/cart/\nDisallow: /pages/client-booking/\nDisallow: /pages/guardian/\n\nSitemap: {SITE}/sitemap/sitemap.xml\n")
     print("pages written")
 
 

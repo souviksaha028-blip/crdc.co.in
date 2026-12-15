@@ -18,7 +18,7 @@ let db; let user; let profile; let tz;
 
 const NAV = [
   ['customer-dashboard', 'dashboard.html', 'Overview'], ['customer-bookings', 'bookings.html', 'Bookings'], ['customer-orders', 'orders.html', 'Orders'],
-  ['customer-requests', 'requests.html', 'Commissions & purchases'], ['customer-profile', 'profile.html', 'Profile & documents'],
+  ['customer-requests', 'requests.html', 'Commissions & purchases'], ['customer-studio', 'studio.html', 'MY STUDIO'], ['customer-profile', 'profile.html', 'Profile & documents'],
 ];
 function layout(page, title, inner) {
   view().innerHTML = `<section class="portal-wrap is-ivory"><div class="wrap portal-grid">
@@ -411,7 +411,14 @@ async function invoice() {
   </div></section>`;
 }
 
-const PAGES = { 'customer-dashboard': dashboard, 'customer-bookings': bookings, 'customer-orders': orders, 'customer-requests': requests, 'customer-profile': profilePage, 'customer-invoice': invoice, 'customer-quotation': quotation };
+/* ------------------------------------------------------------ MY STUDIO -- */
+async function studioPage() {
+  layout('customer-studio', 'MY STUDIO', '<p class="muted">Loading…</p>');
+  const { studio } = await import('./studio.js');
+  await studio(pane(), { user, profile });
+}
+
+const PAGES = { 'customer-studio': studioPage, 'customer-dashboard': dashboard, 'customer-bookings': bookings, 'customer-orders': orders, 'customer-requests': requests, 'customer-profile': profilePage, 'customer-invoice': invoice, 'customer-quotation': quotation };
 export async function render(page) {
   if (!isConfigured()) {
     view().innerHTML = `<section class="portal-wrap is-ivory"><div class="wrap wrap-narrow"><h1>My CRDC</h1>${configNotice('Customer accounts — bookings, orders, quotations, invoices and documents —')}

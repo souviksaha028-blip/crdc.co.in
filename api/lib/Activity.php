@@ -174,6 +174,7 @@ final class Activity
             'site_settings' => Access::settingCat((string) ($row['key'] ?? '')) ?? 'settings',
             'artworks', 'artwork_categories', 'artwork_series' => 'artworks',
             'collaborators', 'professions' => 'collaborators',
+            'student_profiles', 'student_posts' => 'students',
             'services', 'service_categories' => 'pricing',
             'courses', 'course_registrations' => 'courses',
             'bookings', 'booking_settings' => 'bookings',

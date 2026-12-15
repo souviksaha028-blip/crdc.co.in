@@ -19,10 +19,11 @@ const MODULES = {
   consultancy: './pages/consultancy.js', service: './pages/consultancy.js', booking: './booking.js',
   artworks: './pages/shop.js', artwork: './pages/shop.js', cart: './pages/shop.js', checkout: './pages/shop.js',
   collaborators: './pages/collaborators.js', collaborator: './pages/collaborators.js',
+  students: './pages/students.js', student: './pages/students.js', 'student-work': './pages/students.js', guardian: './pages/students.js',
   education: './pages/education.js', 'client-booking': './pages/clientbooking.js',
   'customer-login': './auth.js', 'customer-register': './auth.js', 'customer-reset': './auth.js',
   'customer-dashboard': './customer.js', 'customer-bookings': './customer.js', 'customer-orders': './customer.js',
-  'customer-requests': './customer.js', 'customer-profile': './customer.js', 'customer-invoice': './customer.js', 'customer-quotation': './customer.js',
+  'customer-requests': './customer.js', 'customer-studio': './customer.js', 'customer-profile': './customer.js', 'customer-invoice': './customer.js', 'customer-quotation': './customer.js',
   'admin-login': './auth.js',
 };
 

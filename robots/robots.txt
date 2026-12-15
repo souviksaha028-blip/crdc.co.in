@@ -4,5 +4,6 @@ Disallow: /customer/
 Disallow: /pages/checkout/
 Disallow: /pages/cart/
 Disallow: /pages/client-booking/
+Disallow: /pages/guardian/
 
 Sitemap: https://crdc.co.in/sitemap/sitemap.xml

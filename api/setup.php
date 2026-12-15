@@ -237,6 +237,10 @@ try {
     $hadCollab = (int) $pdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'collaborators'")->fetchColumn();
     $pdo->exec((string) file_get_contents(dirname(__DIR__) . '/database/mysql/collaborators.sql'));
     if (!$hadCollab) $say('database upgraded: collaborators and profession categories added');
+    // Student Community: student profiles, guardian consent, MY STUDIO work and its history.
+    $hadStudents = (int) $pdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'student_profiles'")->fetchColumn();
+    $pdo->exec((string) file_get_contents(dirname(__DIR__) . '/database/mysql/students.sql'));
+    if (!$hadStudents) $say('database upgraded: student community added');
     // Once: the Daily Journal and the Creative Editor became their own permission categories. Staff keep
     // what they could do before (journal posts were part of Content & Posts; images part of each section).
     $done = (int) $pdo->query("SELECT COUNT(*) FROM counters WHERE name = 'upgrade:studio-perms'")->fetchColumn();

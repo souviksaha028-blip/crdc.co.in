@@ -35,6 +35,7 @@ final class Functions
             'booking-link' => CustomBooking::client($cfg),
             'media' => Media::route($cfg),
             'professions' => Collaborators::route(),
+            'students' => Students::route(),
             default => throw new HttpError(404, 'Function not found'),
         };
     }

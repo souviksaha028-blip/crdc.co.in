@@ -102,7 +102,7 @@ final class Storage
     private static function canWrite(string $b, string $name): bool
     {
         if (Ctx::$service) return true;
-        if ($b === 'media') return self::mediaWriter($name);
+        if ($b === 'media') return self::mediaWriter($name) || Students::mayUpload($name);   // students: pictures in their own folder only
         $folder = explode('/', $name)[0];
         if (Ctx::uid() === null) return $folder === 'anon';
         return $folder === Ctx::uid() || Ctx::can('requests.status');

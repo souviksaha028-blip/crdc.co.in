@@ -117,6 +117,12 @@ final class Access
             'professions' => 'Rename profession categories (merging stays with the administrator)',
             'delete' => 'Ask to delete collaborators (the administrator approves)',
         ], 'Work'],
+        'students' => ['Student Community', 'Student accounts, their MY STUDIO work and the public student pages. How each student’s work goes live (approval, direct or restricted) and suspending accounts stay with the administrator.', [
+            'view' => 'View students and their work, including drafts',
+            'moderate' => 'Approve, request changes to or reject student work',
+            'hide' => 'Hide, hold, archive and restore student work on the website',
+            'delete' => 'Delete student work',
+        ], 'Work'],
         'media' => ['Creative Editor & Media Library', 'The CRDC Creative Editor (images, video, writing) and the central Media Library. Original uploads are always kept unchanged.', [
             'image' => 'Use the image editor',
             'video' => 'Use the video editor',
@@ -181,7 +187,7 @@ final class Access
     private const FULL_ONLY = ['content.edit_all', 'content.delete', 'content.categories', 'research.edit_all', 'research.delete', 'research.settings',
         'bookings.cancel', 'bookings.settings', 'bookings.links', 'journal.edit_all', 'journal.categories',
         'media.edit_original', 'media.edit_all', 'media.delete', 'calendar.delete', 'calendar.settings', 'requests.quote_approve', 'requests.receipts', 'requests.delete',
-        'artworks.delete', 'artworks.price', 'artworks.taxonomy', 'collaborators.professions', 'collaborators.delete', 'orders.cancel'];
+        'artworks.delete', 'artworks.price', 'artworks.taxonomy', 'collaborators.professions', 'collaborators.delete', 'students.delete', 'orders.cancel'];
 
     public static function level(string $token): string
     {

@@ -85,6 +85,10 @@ What every visitor sees at crdc.co.in. Page body text/pictures come from the Adm
 | **136** | [`pages/client-booking/client-booking.html`](../pages/client-booking/client-booking.html) | Your booking: the client reviews, confirms & pays a custom booking from a private link (never indexed) | Code: js/pages/clientbooking.js (#532) | 1.3 KB |
 | **137** | [`pages/collaborators/collaborators.html`](../pages/collaborators/collaborators.html) | Our Collaborators: everyone, filtered by profession and status | Code: js/pages/collaborators.js (#608) | 1.6 KB |
 | **138** | [`pages/collaborator/collaborator.html`](../pages/collaborator/collaborator.html) | One collaborator: profile and the story of the work together | Code: #608 | 1.2 KB |
+| **139** | [`pages/students/students.html`](../pages/students/students.html) | Student Collaboration: published student work with filters | Code: js/pages/students.js (#609) | 1.7 KB |
+| **140** | [`pages/student-work/student-work.html`](../pages/student-work/student-work.html) | One student work | Code: #609 | 1.1 KB |
+| **141** | [`pages/student/student.html`](../pages/student/student.html) | One student and their published work | Code: #609 | 1.1 KB |
+| **142** | [`pages/guardian/guardian.html`](../pages/guardian/guardian.html) | Parent or guardian approves a student account (private, noindex) | Code: #609 | 1.3 KB |
 
 ## 2 · CUSTOMER PORTAL (200–299) — folder customer/
 
@@ -102,6 +106,7 @@ Customer's own account: crdc.co.in/customer/… All use js/customer.js (#514) or
 | **208** | [`customer/quotation.html`](../customer/quotation.html) | One quotation (view / pay) | Code: #514 + #511 | 1.2 KB |
 | **209** | [`customer/invoice.html`](../customer/invoice.html) | Printable invoice / bill | Code: #514 + js/hsn.js (#518) | 1.1 KB |
 | **210** | [`customer/profile.html`](../customer/profile.html) | My profile | Code: #514 | 1.1 KB |
+| **211** | [`customer/studio.html`](../customer/studio.html) | MY STUDIO: student enrolment, works, drafts, history | Code: js/studio.js (#533) | 1.2 KB |
 
 ## 3 · ADMIN PORTAL (300–399) — folder admin/
 
@@ -129,6 +134,7 @@ Staff only: crdc.co.in/admin/… Each page's code is in js/admin/ (700s), style 
 | **318** | [`admin/journal.html`](../admin/journal.html) | Daily Journal: entries list and block editor | Code: js/admin/journal.js (#720) | 1.2 KB |
 | **319** | [`admin/custom-booking.html`](../admin/custom-booking.html) | Custom bookings: configure, price, client links | Code: js/admin/custombooking.js (#728) | 1.2 KB |
 | **320** | [`admin/collaborators.html`](../admin/collaborators.html) | Collaboration Management: collaborators and profession categories | Code: js/admin/collaborators.js (#730) | 1.2 KB |
+| **321** | [`admin/students.html`](../admin/students.html) | Student Community admin page | Code: js/admin/students.js (#731) | 1.2 KB |
 
 ## 4 · DESIGN / STYLE — CSS (400–499) — folder css/
 
@@ -172,6 +178,7 @@ Logic used by many pages.
 | **520** | [`js/vendor/LICENSE-dompurify.txt`](../js/vendor/LICENSE-dompurify.txt) | Licence of #516 |  | 11.1 KB |
 | **531** | [`js/journal-view.js`](../js/journal-view.js) | Daily Journal on the website: blocks, diary cards, entry layout | Used by journal, entry and home pages, #720 | 6.1 KB |
 | **532** | [`js/pages/clientbooking.js`](../js/pages/clientbooking.js) | Client booking page: confirm & pay, request changes, contact, add to calendar | #136; preview in #728 | 16.0 KB |
+| **533** | [`js/studio.js`](../js/studio.js) | MY STUDIO: enrolment, work editor, preview, history, public profile | #211 | 23.6 KB |
 
 ## 6 · JAVASCRIPT — PUBLIC PAGE CODE (600–699) — folder js/pages/
 
@@ -187,6 +194,7 @@ One file per group of public pages.
 | **606** | [`js/pages/education.js`](../js/pages/education.js) | Education & workshops | #129 | 4.5 KB |
 | **607** | [`js/pages/forms.js`](../js/pages/forms.js) | Contact, Collaborations, Fellowship, Commissions, Materials forms | #130–134 | 19.0 KB |
 | **608** | [`js/pages/collaborators.js`](../js/pages/collaborators.js) | Our Collaborators list, profile & story page; card used on the homepage | #137, #138, homepage | 8.9 KB |
+| **609** | [`js/pages/students.js`](../js/pages/students.js) | Student list, work, student and guardian pages | #139-#142 | 11.1 KB |
 
 ## 7 · JAVASCRIPT — ADMIN PORTAL CODE (700–799) — folder js/admin/
 
@@ -222,6 +230,7 @@ One file per group of public pages.
 | **728** | [`js/admin/custombooking.js`](../js/admin/custombooking.js) | Custom bookings: client, session, price & advance, private link actions, payments | #319 | 30.0 KB |
 | **729** | [`js/editor/videoplay.js`](../js/editor/videoplay.js) | Plays videos with their edit recipe and display mode on the website | Journal pages, approvals | 5.3 KB |
 | **730** | [`js/admin/collaborators.js`](../js/admin/collaborators.js) | Collaboration Management: profiles, story, photographs, rename & merge categories | #320 | 11.0 KB |
+| **731** | [`js/admin/students.js`](../js/admin/students.js) | Student Community: review work, moderate, students, modes, suspend | #321 | 14.2 KB |
 
 ## 8 · PICTURES, LOGOS, FONTS, VIDEO (800–899) — folder assets/
 
@@ -354,6 +363,7 @@ Runs on Supabase, not on the website host. Change only if you know SQL/Deno.
 | **927** | [`database/mysql/studio.sql`](../database/mysql/studio.sql) | Tables for the Media Library (media_assets) and video processing (media_jobs) | Applied by api/setup.php | 3.9 KB |
 | **928** | [`database/mysql/artworks.sql`](../database/mysql/artworks.sql) | Tables for artwork categories and series (Artwork Management) | Applied by api/setup.php | 2.5 KB |
 | **929** | [`database/mysql/collaborators.sql`](../database/mysql/collaborators.sql) | Tables for collaborators and their profession categories | Applied by api/setup.php | 3.5 KB |
+| **930** | [`database/mysql/students.sql`](../database/mysql/students.sql) | Tables for student profiles, codes, posts and post history | Applied by api/setup.php | 5.7 KB |
 
 ## 10 · TOOLS, GUIDES, SITE FILES (930–999)
 
@@ -419,6 +429,7 @@ Runs on Hostinger beside the pages and replaces Supabase. Secrets are never in t
 | **1033** | [`api/lib/Artworks.php`](../api/lib/Artworks.php) | API: Artwork Management rules (categories & series, status flags, hidden prices, photographs) | Used by Hooks, Access, Review | 11.6 KB |
 | **1034** | [`api/backup.php`](../api/backup.php) | Database backup before an upgrade (plain PHP dump outside public_html) | Command line / cron only | 2.5 KB |
 | **1035** | [`api/lib/Collaborators.php`](../api/lib/Collaborators.php) | API: collaborators, automatic profession categories, rename & merge | functions/v1/professions | 11.7 KB |
+| **1036** | [`api/lib/Students.php`](../api/lib/Students.php) | API: student enrolment, guardian consent, posts, moderation | functions/v1/students | 53.4 KB |
 
 ## Uploading changes to GitHub
 

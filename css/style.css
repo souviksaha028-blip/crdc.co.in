@@ -600,3 +600,42 @@ dialog.modal::backdrop { background: rgba(13, 21, 48, .6); }
 .collab-strip { display: grid; grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr)); gap: .6rem; }
 .collab-strip .frame img { width: 100%; height: 100%; object-fit: cover; }
 .our-collaborators .oc-head { display: flex; justify-content: space-between; align-items: end; gap: 1rem; flex-wrap: wrap; }
+
+/* MY STUDIO and student pages (js/studio.js, js/pages/students.js) */
+.studio-head { display: flex; justify-content: space-between; align-items: end; gap: 1rem; flex-wrap: wrap; }
+.studio-works { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: 1.4rem; }
+.studio-card .frame { background: var(--parchment-2); display: grid; place-items: center; }
+.studio-card .frame img { width: 100%; height: 100%; object-fit: cover; }
+.studio-blank { font-size: .8rem; color: var(--muted); }
+.studio-meta h3 { font-size: var(--step-1); margin: .6rem 0 .3rem; }
+.studio-history li { padding: .5rem 0; border-bottom: 1px solid var(--line, rgba(0,0,0,.1)); }
+.student-terms { background: var(--parchment-2); padding: .8rem 1rem; }
+.student-terms summary { cursor: pointer; font-weight: 600; }
+.student-filters { align-items: end; gap: 1rem; }
+.student-filters input[type=search] { margin-left: .4rem; }
+.studio-actions { display: flex; flex-wrap: wrap; gap: .35rem 1rem; align-items: baseline; }
+.studio-actions > *, .studio-actions > button.link { font-size: .82rem; padding: 0; margin: 0; min-height: 0; line-height: 1.6; }
+/* MY STUDIO editor (customer area does not load admin.css) */
+dialog.studio-editor { border: 0; padding: 0; margin: 0 0 0 auto; height: 100vh; max-height: 100vh; width: min(760px, 100vw); max-width: 100vw; background: var(--marble); color: var(--ink); box-shadow: var(--shadow); }
+dialog.studio-editor::backdrop { background: rgba(13, 21, 48, .6); }
+.studio-editor .sp-form { display: flex; flex-direction: column; height: 100%; }
+.studio-editor .sp-head { display: flex; justify-content: space-between; align-items: center; padding: 1.1rem 1.6rem; border-bottom: 1px solid var(--line); }
+.studio-editor .sp-head h2 { margin: 0; font-size: var(--step-2, 1.8rem); }
+.studio-editor .sp-head .icon-btn { font-size: 1.5rem; background: none; border: 0; cursor: pointer; }
+.studio-editor .sp-body { flex: 1; overflow: auto; padding: 1.4rem 1.6rem 2rem; }
+.studio-editor .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1.2rem 1.2rem; }
+.studio-editor .form-grid .full { grid-column: 1 / -1; }
+.studio-editor .sp-foot { display: flex; flex-wrap: wrap; gap: .6rem; justify-content: flex-end; align-items: center; padding: 1rem 1.6rem; border-top: 1px solid var(--line); background: var(--parchment-2, #efe6d6); }
+.studio-editor .sp-foot [data-st] { margin-right: auto; }
+.studio-editor .flex { display: flex; gap: .8rem; align-items: center; flex-wrap: wrap; }
+.studio-editor img[hidden] { display: none; }
+.st-cover { width: 96px; height: 120px; object-fit: cover; }
+.st-tools { display: flex; flex-wrap: wrap; gap: .35rem; margin-bottom: .4rem; }
+.st-tools .btn { padding: .35rem .7rem; }
+.st-area { min-height: 180px; padding: .8rem 1rem; background: var(--paper, #fbf8f2); border: 1px solid var(--line); }
+.studio-editor .img-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: .8rem; }
+.studio-editor .img-item { display: grid; gap: .3rem; }
+.studio-editor .img-item img { width: 100%; aspect-ratio: 1; object-fit: cover; }
+@media (max-width: 640px) { .studio-editor .form-grid { grid-template-columns: 1fr; } }
+@media (max-width: 640px) { .student-filters { display: grid; grid-template-columns: 1fr 1fr; gap: .8rem; } .student-filters > * { min-width: 0; } .student-filters label { display: grid; gap: .3rem; } .student-filters select, .student-filters input { width: 100%; margin-left: 0 !important; box-sizing: border-box; } .student-filters > :nth-child(3) { grid-column: 1 / -1; } }
+.studio-editor .st-rt, .studio-editor .st-area { width: 100%; box-sizing: border-box; }

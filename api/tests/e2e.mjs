@@ -991,6 +991,144 @@ await step('collaborators: rename a category (permission), merge two (administra
   assert.equal(await mysql("SELECT COUNT(*) FROM audit_log WHERE action IN ('profession.rename', 'profession.merge')"), '2');
 });
 
+// ------------------------------------------------------------------------------ Student Community --
+const stu = (c, body) => c.functions.invoke('students', { body });
+const sam = client(), mia = client(), kid = client();
+let samId, miaId, samPost;
+const linkIn = async (to, re) => {
+  for (let i = 0; i < 20; i++) {
+    const list = await (await fetch(`${MAIL}/api/v1/search?query=${encodeURIComponent('to:' + to)}`)).json();
+    const m = (list.messages || []).find((x) => re.test(x.Subject));
+    if (m) { const full = await (await fetch(`${MAIL}/api/v1/message/${m.ID}`)).json(); return decodeURIComponent(full.HTML.match(/#t=([A-Za-z0-9_%-]+)/)[1]); }
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  throw new Error('no link email arrived');
+};
+const yearsAgo = (y, extraDays = 0) => { const d = new Date(); d.setFullYear(d.getFullYear() - y); d.setDate(d.getDate() - extraDays); return d.toISOString().slice(0, 10); };
+const terms = { accept_terms: true, accept_privacy: true, accept_licence: true };
+
+await step('students: email code, terms and age are checked before a studio opens', async () => {
+  samId = ok(await sam.auth.signUp({ email: 'sam@example.com', password: pw })).user.id;
+  ok(await sam.auth.signInWithPassword({ email: 'sam@example.com', password: pw }));
+  assert.equal(ok(await stu(sam, { action: 'me' })).student, null);
+  const t0 = Date.now() - 1000;
+  ok(await stu(sam, { action: 'send_code' }));
+  const code = await codeFor('sam@example.com', t0);
+  await denied(stu(sam, { action: 'enrol', code, display_name: 'Sam Roy', birth_date: yearsAgo(22), accept_terms: true }), 'all three agreements are needed');
+  await denied(stu(sam, { action: 'enrol', code: '000000', display_name: 'Sam Roy', birth_date: yearsAgo(22), ...terms }), 'a wrong code is refused');
+  const me = ok(await stu(sam, { action: 'enrol', code, display_name: 'Sam Roy', birth_date: yearsAgo(22), institution: 'Govt. Art College', city: 'Kolkata', ...terms }));
+  assert.equal(me.student.status, 'active'); assert.equal(me.student.publish_mode, 'approval'); assert.equal(me.student.show_city, true);
+  await denied(stu(sam, { action: 'enrol', code, display_name: 'Again', birth_date: yearsAgo(22), ...terms }), 'enrol once only');
+  ok(await kid.auth.signUp({ email: 'kid@example.com', password: pw })); ok(await kid.auth.signInWithPassword({ email: 'kid@example.com', password: pw }));
+  const t1 = Date.now() - 1000; ok(await stu(kid, { action: 'send_code' }));
+  const r = await stu(kid, { action: 'enrol', code: await codeFor('kid@example.com', t1), display_name: 'Kid', birth_date: yearsAgo(12, 300), ...terms });
+  assert.equal(r.error?.context?.status, 403, 'under 13 cannot enrol');
+  await denied(stu(boss, { action: 'send_code' }), 'staff accounts are not students');
+  assert.ok((await anon.from('student_profiles').select('*')).error, 'student tables are not in the data API');
+});
+
+await step('students: 13 to 17 wait for a guardian; private details stay private', async () => {
+  miaId = ok(await mia.auth.signUp({ email: 'mia@example.com', password: pw })).user.id;
+  ok(await mia.auth.signInWithPassword({ email: 'mia@example.com', password: pw }));
+  const t0 = Date.now() - 1000; ok(await stu(mia, { action: 'send_code' }));
+  const code = await codeFor('mia@example.com', t0);
+  await denied(stu(mia, { action: 'enrol', code, display_name: 'Mia', birth_date: yearsAgo(15), guardian_email: 'mia@example.com', guardian_name: 'Mum', ...terms }), 'the guardian needs their own email');
+  const me = ok(await stu(mia, { action: 'enrol', code, display_name: 'Mia K', birth_date: yearsAgo(15), city: 'Howrah', institution: 'St. Paul School', guardian_email: 'parent@example.com', guardian_name: 'Rina K', ...terms }));
+  assert.equal(me.student.status, 'pending_guardian'); assert.equal(me.student.show_city, false, 'minors: city and school hidden');
+  const d = ok(await stu(mia, { action: 'save_post', data: { title: 'Ink study' } })).post;   // drafts are fine while waiting
+  await denied(stu(mia, { action: 'submit', id: d.id }), 'nothing is published before the guardian answers');
+  await denied(stu(mia, { action: 'update_profile', show_city: true }), 'a minor cannot make their city public');
+  const old = await linkIn('parent@example.com', /approve/i);
+  ok(await stu(mia, { action: 'resend_guardian' }));
+  await new Promise((r) => setTimeout(r, 600));
+  const list = await (await fetch(`${MAIL}/api/v1/search?query=${encodeURIComponent('to:parent@example.com')}`)).json();
+  assert.equal(list.messages.length, 2, 'a second link was sent');
+  const latest = await (await fetch(`${MAIL}/api/v1/message/${list.messages[0].ID}`)).json();
+  const token = decodeURIComponent(latest.HTML.match(/#t=([A-Za-z0-9_%-]+)/)[1]);
+  assert.notEqual(token, old);
+  assert.equal((await stu(anon, { action: 'guardian_decide', token: old, decision: 'approve' })).error?.context?.status, 409, 'the replaced link no longer works');
+  const view = ok(await stu(anon, { action: 'guardian_view', token }));
+  assert.equal(view.student.display_name, 'Mia K'); assert.equal(view.student.age, 15); assert.ok(!('birth_date' in view.student));
+  assert.equal((await stu(anon, { action: 'guardian_view', token: 'x'.repeat(43) })).error?.context?.status, 404);
+  ok(await stu(anon, { action: 'guardian_decide', token, decision: 'approve' }));
+  assert.equal(ok(await stu(mia, { action: 'me' })).student.status, 'active');
+  assert.ok(await codeless('mia@example.com', /studio is open/i), 'the student is told');
+  assert.equal((await stu(anon, { action: 'guardian_decide', token, decision: 'decline' })).error?.context?.status, 409, 'answered once');
+});
+
+await step('students: approval mode (A): CRDC approves; private work and pictures stay safe', async () => {
+  await denied(sam.storage.from('media').upload(`students/${miaId}/x.jpg`, new Uint8Array([1, 2, 3]), { contentType: 'image/jpeg' }), 'only their own folder');
+  await denied(sam.storage.from('media').upload(`students/${samId}/x.html`, new Uint8Array([1, 2, 3]), { contentType: 'text/html' }), 'pictures only');
+  ok(await sam.storage.from('media').upload(`students/${samId}/study.jpg`, new Uint8Array([255, 216, 255, 224]), { contentType: 'image/jpeg' }));
+  await denied(sam.storage.from('media').upload(`students/${samId}/study.jpg`, new Uint8Array([1]), { contentType: 'image/jpeg', upsert: true }), 'no overwriting');
+  await denied(stu(sam, { action: 'save_post', data: { title: 'X', cover: 'assets/images/works/ruin.jpg' } }), 'pictures from their own studio only');
+  samPost = ok(await stu(sam, { action: 'save_post', data: { title: 'Pigment Field', kind: 'artwork', discipline: 'Painting', year: 2026, summary: 'Ochre on gesso',
+    cover: `students/${samId}/study.jpg`, body: '<p onclick="steal()">Hello <script>alert(1)</script><a href="javascript:x">bad</a> <a href="https://example.com">good</a></p><iframe src="https://evil"></iframe>' } })).post;
+  assert.ok(!/script|onclick|javascript|iframe/i.test(samPost.body), 'unsafe HTML removed: ' + samPost.body);
+  assert.ok(samPost.body.includes('href="https://example.com"'));
+  assert.ok(samPost.cover.includes(`students/${samId}/study.jpg`));
+  assert.equal(ok(await stu(anon, { action: 'public_list' })).total, 0, 'drafts are private');
+  ok(await stu(sam, { action: 'submit', id: samPost.id }));
+  assert.equal(ok(await stu(anon, { action: 'public_list' })).total, 0, 'not public before approval');
+  await denied(stu(mia, { action: 'save_post', id: samPost.id, data: { title: 'Mine now' } }), 'another student cannot touch it');
+  await denied(stu(nina, { action: 'moderate', id: samPost.id, decision: 'approve' }), 'moderating needs students.moderate');
+  ok(await manage(boss, { action: 'update', user_id: ninaId, category: 'students', actions: ['students.view', 'students.moderate'] }));
+  const staffList = ok(await stu(nina, { action: 'admin_list' })).students;
+  const mrow = staffList.find((s) => s.display_name === 'Mia K');
+  assert.equal(mrow.age_group, '13–17'); assert.ok(!('guardian_email' in mrow) && !('email' in mrow) && !('age' in mrow), 'staff do not see personal details');
+  assert.equal(ok(await stu(boss, { action: 'admin_list' })).students.find((s) => s.display_name === 'Mia K').guardian_email, 'parent@example.com', 'the administrator does');
+  assert.equal(ok(await stu(nina, { action: 'admin_posts' })).posts.filter((p) => p.title === 'Ink study').length, 0, 'drafts stay private from CRDC too');
+  await denied(stu(nina, { action: 'moderate', id: samPost.id, decision: 'request_changes' }), 'feedback needed');
+  ok(await stu(nina, { action: 'moderate', id: samPost.id, decision: 'request_changes', feedback: 'Add the size.' }));
+  ok(await stu(sam, { action: 'save_post', id: samPost.id, data: { summary: 'Ochre on gesso, 30 × 40 cm' } }));
+  ok(await stu(sam, { action: 'submit', id: samPost.id }));
+  ok(await stu(nina, { action: 'moderate', id: samPost.id, decision: 'approve' }));
+  const pub = ok(await stu(anon, { action: 'public_list' }));
+  assert.equal(pub.total, 1); assert.equal(pub.posts[0].student.institution, 'Govt. Art College');
+  assert.ok(!('birth_date' in pub.posts[0].student) && !('user_id' in pub.posts[0].student) && !('id' in pub.posts[0]));
+  assert.deepEqual(pub.filters.disciplines, ['Painting']);
+  assert.equal(ok(await stu(anon, { action: 'public_post', slug: pub.posts[0].slug })).post.title, 'Pigment Field');
+  const hist = ok(await stu(sam, { action: 'history', id: samPost.id })).history;
+  assert.deepEqual(hist.map((h) => h.action).slice(0, 4), ['approve', 'submit', 'edit', 'request_changes']);
+  // Editing published work in approval mode takes it off the site until approved again.
+  const e = ok(await stu(sam, { action: 'save_post', id: samPost.id, data: { title: 'Pigment Field I' } }));
+  assert.equal(e.post.status, 'draft'); assert.ok(e.note);
+  assert.equal(ok(await stu(anon, { action: 'public_list' })).total, 0);
+  ok(await stu(sam, { action: 'submit', id: samPost.id })); ok(await stu(boss, { action: 'moderate', id: samPost.id, decision: 'approve' }));
+});
+
+await step('students: direct (B) and restricted (C) modes, hide/hold, suspend; administrator-only rules', async () => {
+  await denied(stu(nina, { action: 'set_mode', user_id: miaId, mode: 'direct' }), 'modes are administrator-only');
+  ok(await stu(boss, { action: 'set_mode', user_id: miaId, mode: 'direct' }));
+  const p = ok(await stu(mia, { action: 'save_post', data: { title: 'River Sketch', summary: 'Pencil' } })).post;
+  assert.equal(ok(await stu(mia, { action: 'submit', id: p.id })).post.status, 'published', 'direct mode publishes at once');
+  const mp = ok(await stu(anon, { action: 'public_student', slug: 'mia-k' }));
+  assert.equal(mp.posts.length, 1); assert.ok(!('city' in mp.student) && !('institution' in mp.student), 'a minor’s city and school stay hidden');
+  await denied(stu(nina, { action: 'moderate', id: p.id, decision: 'hide' }), 'hiding needs students.hide');
+  ok(await manage(boss, { action: 'update', user_id: ninaId, category: 'students', actions: ['students.view', 'students.moderate', 'students.hide'] }));
+  ok(await stu(nina, { action: 'moderate', id: p.id, decision: 'hold' }));
+  assert.equal(ok(await stu(anon, { action: 'public_student', slug: 'mia-k' })).posts.length, 0, 'held work leaves the site');
+  await denied(stu(mia, { action: 'save_post', id: p.id, data: { title: 'Changed' } }), 'held work is locked');
+  await denied(stu(mia, { action: 'delete_post', id: p.id }), 'and cannot be deleted by the student');
+  ok(await stu(nina, { action: 'moderate', id: p.id, decision: 'restore' }));
+  ok(await stu(boss, { action: 'set_mode', user_id: miaId, mode: 'restricted' }));
+  const q = ok(await stu(mia, { action: 'save_post', data: { title: 'Private work' } })).post;
+  assert.equal((await stu(mia, { action: 'submit', id: q.id })).error?.context?.status, 403, 'restricted: keep work, cannot publish');
+  await denied(stu(nina, { action: 'suspend', user_id: samId }), 'suspending is administrator-only');
+  ok(await stu(boss, { action: 'suspend', user_id: samId, reason: 'Copyright check' }));
+  assert.equal(ok(await stu(anon, { action: 'public_list' })).posts.filter((x) => x.title.startsWith('Pigment')).length, 0, 'a suspended student’s work leaves the site');
+  await denied(stu(sam, { action: 'save_post', data: { title: 'While suspended' } }), 'a suspended student cannot work');
+  await denied(sam.storage.from('media').upload(`students/${samId}/later.jpg`, new Uint8Array([1]), { contentType: 'image/jpeg' }), 'or upload');
+  ok(await stu(boss, { action: 'reactivate', user_id: samId }));
+  assert.equal(ok(await stu(anon, { action: 'public_list' })).posts.filter((x) => x.title.startsWith('Pigment')).length, 1);
+  await denied(stu(nina, { action: 'admin_delete_post', id: p.id }), 'deleting needs students.delete');
+  ok(await stu(boss, { action: 'admin_delete_post', id: p.id }));
+  const log = await mysql("SELECT GROUP_CONCAT(DISTINCT action ORDER BY action) FROM audit_log WHERE section = 'students'");
+  for (const a of ['student.enrol', 'student.guardian_approved', 'student.submit', 'student.approve', 'student.publish_direct', 'student.hold', 'student.mode', 'student.suspend', 'student.reactivate', 'student.admin_delete']) {
+    assert.ok(log.includes(a), `activity log has ${a}`);
+  }
+});
+
 await step('administrator: full access, sees bank details, old section permissions still understood', async () => {
   const tax = ok(await boss.from('site_settings').select('value').eq('key', 'tax').single()).value;
   assert.equal(tax.account_no, '123456789012');
