@@ -55,7 +55,7 @@ export function crud(opts) {
       return v;
     };
     const d = panel({
-      title: reviewing ? `Review — ${rec.title || opts.noun}` : rev ? `Draft — ${rec.title || 'new ' + opts.noun}` : id ? `Edit ${opts.noun}` : `New ${opts.noun}`,
+      title: reviewing ? `Review — ${(rec.title || rec.name) || opts.noun}` : rev ? `Draft — ${(rec.title || rec.name) || 'new ' + opts.noun}` : id ? `Edit ${opts.noun}` : `New ${opts.noun}`,
       body: (staff ? draftBar(rev) : reviewing ? `<div class="draft-bar">${statusPill(rev.status)} <span class="small">Correct it if needed, then “Approve & publish”.</span></div>` : '') + formHTML(fields, rec),
       saveLabel: staff ? 'Save draft' : reviewing ? 'Save as admin draft' : 'Save',
       extra: staff ? (editable || rev?.status === 'pending' ? draftButtons(rev) : '') : reviewing ? '<button type="button" class="btn small gold" data-approve>Approve & publish</button>' : (kind && id ? '<button type="button" class="btn ghost small" data-history>History</button>' : ''),
@@ -72,7 +72,7 @@ export function crud(opts) {
     if (staff) saveDraft = wireDraft(d, { getRev: () => rev, setRev: (r) => { rev = r; }, collect, base: id ? { kind, target_id: id } : { kind, op: 'create' }, done: () => { d.close(); d.remove(); api.reload(); } });
     d.addEventListener('click', async (e) => {
       try {
-        if (e.target.closest('[data-history]')) await historyPanel(kind, id, { title: `History — ${rec.title || opts.noun}`, onRestored: () => { d.close(); d.remove(); api.reload(); } });
+        if (e.target.closest('[data-history]')) await historyPanel(kind, id, { title: `History — ${(rec.title || rec.name) || opts.noun}`, onRestored: () => { d.close(); d.remove(); api.reload(); } });
         if (e.target.closest('[data-approve]')) {
           await review('approve', { id: rev.id, data: await collect() });
           toast('Approved and published.', 'success'); d.close(); d.remove(); location.href = url('admin/approvals.html');
@@ -90,7 +90,7 @@ export function crud(opts) {
     if (hi) return historyPanel(kind, hi.dataset.crudHist, { onRestored: () => api.reload() }).catch(showError);
     const del = e.target.closest('[data-crud-del]');
     if (del && staff) {
-      try { if (await requestDelete(kind, del.dataset.crudDel, rows.find((r) => r.id === del.dataset.crudDel)?.title || opts.noun)) await api.reload(); } catch (err) { showError(err); }
+      try { if (await requestDelete(kind, del.dataset.crudDel, rows.find((r) => r.id === del.dataset.crudDel)?.title || rows.find((r) => r.id === del.dataset.crudDel)?.name || opts.noun)) await api.reload(); } catch (err) { showError(err); }
       return;
     }
     if (del && await confirmDialog(`Delete this ${opts.noun}?`, kind ? 'It is removed from the website. You can recover it later from Pending approvals → Deleted content.' : 'This cannot be undone.', 'Delete')) {

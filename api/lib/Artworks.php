@@ -1,5 +1,5 @@
 <?php
-// FILE #1031 · API: Artwork Management rules (categories & series, status flags, hidden prices, supporting photographs) · see docs/FILE-MAP.md
+// FILE #1033 · API: Artwork Management rules (categories & series, status flags, hidden prices, supporting photographs) · see docs/FILE-MAP.md
 declare(strict_types=1);
 
 namespace Crdc;

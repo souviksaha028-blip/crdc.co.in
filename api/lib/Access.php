@@ -109,6 +109,14 @@ final class Access
         'analytics' => ['Analytics', 'Visits and totals on the dashboard.', [
             'view' => 'View analytics',
         ], 'Work'],
+        'collaborators' => ['Collaboration Management', 'Collaborators (no login needed), their profession categories, profiles and story pages.', [
+            'view' => 'View collaborators, including drafts',
+            'create' => 'Add collaborators (as a draft for approval)',
+            'edit' => 'Edit collaborator profiles and stories (as a draft for approval)',
+            'media' => 'Add and edit photographs, videos and their work (as a draft for approval)',
+            'professions' => 'Rename profession categories (merging stays with the administrator)',
+            'delete' => 'Ask to delete collaborators (the administrator approves)',
+        ], 'Work'],
         'media' => ['Creative Editor & Media Library', 'The CRDC Creative Editor (images, video, writing) and the central Media Library. Original uploads are always kept unchanged.', [
             'image' => 'Use the image editor',
             'video' => 'Use the video editor',
@@ -173,7 +181,7 @@ final class Access
     private const FULL_ONLY = ['content.edit_all', 'content.delete', 'content.categories', 'research.edit_all', 'research.delete', 'research.settings',
         'bookings.cancel', 'bookings.settings', 'bookings.links', 'journal.edit_all', 'journal.categories',
         'media.edit_original', 'media.edit_all', 'media.delete', 'calendar.delete', 'calendar.settings', 'requests.quote_approve', 'requests.receipts', 'requests.delete',
-        'artworks.delete', 'artworks.price', 'artworks.taxonomy', 'orders.cancel'];
+        'artworks.delete', 'artworks.price', 'artworks.taxonomy', 'collaborators.professions', 'collaborators.delete', 'orders.cancel'];
 
     public static function level(string $token): string
     {
@@ -393,6 +401,11 @@ final class Access
                 if (($row['status'] ?? 'draft') === 'published') self::deny('Only the administrator publishes. Submit it for approval.');
                 self::checkArtworkCols(array_diff(self::filled($table, $row), ['status', 'st_available']), true);
                 break;
+            case 'collaborators':
+                if (($row['status'] ?? 'draft') === 'published' || !empty($row['featured'])) self::deny('Only the administrator publishes or features. Submit it for approval.');
+                if (!Ctx::can('collaborators.create')) self::deny('You do not have permission to add collaborators');
+                if (array_intersect(['photo', 'photos', 'videos', 'works'], self::filled($table, $row)) && !Ctx::can('collaborators.media')) self::deny('You do not have permission to add photographs or videos');
+                break;
             case 'artwork_categories':
             case 'artwork_series':
                 if (($row['status'] ?? 'draft') === 'published') self::deny('Only the administrator publishes. Submit it for approval.');
@@ -427,6 +440,11 @@ final class Access
             case 'artworks':
                 if (array_intersect(['status', 'featured', 'sort'], $ch)) self::deny('Only the administrator publishes, features or reorders artworks. Submit it for approval.');
                 self::checkArtworkCols($ch, false);
+                break;
+            case 'collaborators':
+                if (array_intersect(['status', 'featured', 'sort'], $ch)) self::deny('Only the administrator publishes, features or reorders collaborators. Submit it for approval.');
+                if (array_intersect(['photo', 'photos', 'videos', 'works'], $ch) && !Ctx::can('collaborators.media')) self::deny('You do not have permission to change photographs or videos');
+                if (array_diff($ch, ['photo', 'photos', 'videos', 'works', 'profession_id']) && !Ctx::can('collaborators.edit')) self::deny('You do not have permission to edit collaborators');
                 break;
             case 'artwork_categories':
             case 'artwork_series':
@@ -517,6 +535,7 @@ final class Access
             if (array_key_exists('link_token_enc', $row)) $row['link_token_enc'] = null;
         }
         if ($table === 'artworks') return Artworks::redact($row);
+        if ($table === 'collaborators') return Collaborators::redact($row);
         if (Ctx::$service || Ctx::isAdmin()) return $row;
         $owner = Ctx::uid() !== null && ($row['user_id'] ?? null) === Ctx::uid();
         switch ($table) {

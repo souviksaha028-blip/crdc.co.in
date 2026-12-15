@@ -18,6 +18,7 @@ const MODULES = {
   journal: './pages/archive.js', post: './pages/archive.js', gallery: './pages/archive.js', encyclopedia: './pages/archive.js', library: './pages/archive.js', interviews: './pages/archive.js',
   consultancy: './pages/consultancy.js', service: './pages/consultancy.js', booking: './booking.js',
   artworks: './pages/shop.js', artwork: './pages/shop.js', cart: './pages/shop.js', checkout: './pages/shop.js',
+  collaborators: './pages/collaborators.js', collaborator: './pages/collaborators.js',
   education: './pages/education.js', 'client-booking': './pages/clientbooking.js',
   'customer-login': './auth.js', 'customer-register': './auth.js', 'customer-reset': './auth.js',
   'customer-dashboard': './customer.js', 'customer-bookings': './customer.js', 'customer-orders': './customer.js',

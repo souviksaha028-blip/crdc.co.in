@@ -233,6 +233,10 @@ try {
         $pdo->exec("INSERT INTO counters (name, value) VALUES ('upgrade:artwork-perms', 1)");
         if ($n) $say("permissions upgraded: artwork images and prices kept for $n staff member(s)");
     }
+    // Collaboration Management: collaborators (no login) and their profession categories.
+    $hadCollab = (int) $pdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'collaborators'")->fetchColumn();
+    $pdo->exec((string) file_get_contents(dirname(__DIR__) . '/database/mysql/collaborators.sql'));
+    if (!$hadCollab) $say('database upgraded: collaborators and profession categories added');
     // Once: the Daily Journal and the Creative Editor became their own permission categories. Staff keep
     // what they could do before (journal posts were part of Content & Posts; images part of each section).
     $done = (int) $pdo->query("SELECT COUNT(*) FROM counters WHERE name = 'upgrade:studio-perms'")->fetchColumn();

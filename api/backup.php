@@ -1,5 +1,5 @@
 <?php
-// FILE #1032 · API: database backup before an upgrade (command line only) · see docs/FILE-MAP.md
+// FILE #1034 · API: database backup before an upgrade (command line only) · see docs/FILE-MAP.md
 //
 //   php /home/<user>/domains/<domain>/public_html/api/backup.php
 // Writes an SQL dump of the site's database (tables and rows, in plain PHP: no shell tools

@@ -187,6 +187,28 @@ export async function getArtwork(slug) {
 }
 export const artworkCategories = () => SEED.ARTWORK_CATEGORIES;
 
+/* -------------------------------------------------------- collaborators -- */
+/* Collaborators and their profession categories (api/lib/Collaborators.php). Nothing in preview mode. */
+export async function listProfessions() {
+  if (!isConfigured()) return [];
+  return (await invoke('professions', { action: 'list' })).professions || [];
+}
+export async function listCollaborators(opts = {}) {
+  if (!isConfigured()) return [];
+  const db = await supabase();
+  let q = db.from('collaborators').select('*').eq('status', 'published').order('sort').order('name');
+  if (opts.professionId) q = q.eq('profession_id', opts.professionId);
+  if (opts.collabStatus) q = q.eq('collab_status', opts.collabStatus);
+  if (opts.featured) q = q.eq('featured', true);
+  if (opts.limit) q = q.limit(opts.limit);
+  return must(await q);
+}
+export async function getCollaborator(slug) {
+  if (!isConfigured()) return null;
+  const db = await supabase();
+  return must(await db.from('collaborators').select('*').eq('slug', slug).maybeSingle());
+}
+
 /* ---------------------------------------------------------- consultancy -- */
 export async function listServiceCategories() {
   if (!isConfigured()) return SEED.SERVICE_CATEGORIES.map(withId).sort(byOrder);

@@ -18,7 +18,7 @@ final class Policy
     /** Tables the data API serves at all. Login tables and counters are never exposed. */
     public const TABLES = [
         'role_permissions', 'profiles', 'site_settings', 'entries', 'service_categories', 'services', 'booking_settings',
-        'availability_rules', 'availability_exceptions', 'bookings', 'artworks', 'artwork_categories', 'artwork_series', 'orders', 'requests', 'quotes',
+        'availability_rules', 'availability_exceptions', 'bookings', 'artworks', 'artwork_categories', 'artwork_series', 'collaborators', 'professions', 'orders', 'requests', 'quotes',
         'quote_payments', 'request_updates', 'courses', 'course_registrations', 'payments', 'invoices', 'notifications',
         'newsletter_subscribers', 'page_views', 'audit_log', 'content_revisions', 'content_versions',
     ];
@@ -100,6 +100,8 @@ final class Policy
             'bookings' => self::or(Ctx::uid() ? ["`user_id` = ? AND `status` <> 'draft'", [Ctx::uid()]] : null, self::when(self::any('bookings.view', 'calendar.view')),
                 self::p('bookings.custom') && Ctx::uid() ? ["`kind` = 'custom' AND (`created_by` = ? OR `assigned_to` = ?)", [Ctx::uid(), Ctx::uid()]] : null),
             'artworks', 'artwork_categories', 'artwork_series' => self::any('artworks.view', 'artworks.taxonomy') ? self::ALL : ["`status` = 'published'", []],
+            'collaborators' => self::p('collaborators.view') ? self::ALL : ["`status` = 'published'", []],
+            'professions' => self::p('collaborators.view') ? self::ALL : ['`merged_into` IS NULL', []],
             'orders' => self::or(self::own(), self::when(self::p('orders.view'))),
             'requests' => self::or(self::own(), self::when(self::p('requests.view'))),
             'quotes' => self::p('requests.view') ? self::ALL : (Ctx::uid() ? ["`user_id` = ? AND `status` <> 'draft'", [Ctx::uid()]] : null),
@@ -130,7 +132,7 @@ final class Policy
             'role_permissions' => Ctx::isAdmin(),
             'site_settings' => self::settingsWrite((string) ($row['key'] ?? '')),
             // Public website content: employees and collaborators save drafts for approval instead (Review.php).
-            'entries', 'service_categories', 'services', 'artworks', 'artwork_categories', 'artwork_series', 'courses' => Ctx::isAdmin(),
+            'entries', 'service_categories', 'services', 'artworks', 'artwork_categories', 'artwork_series', 'collaborators', 'courses' => Ctx::isAdmin(),
             'availability_rules' => self::p('calendar.settings'),
             'availability_exceptions' => self::p('calendar.add'),
             'requests' => (($row['user_id'] ?? null) === null || $row['user_id'] === $uid) && !self::captchaRequired(),
@@ -153,7 +155,7 @@ final class Policy
             'role_permissions' => self::when(Ctx::isAdmin()),
             'profiles' => self::or(self::own('id'), self::when(Ctx::isAdmin())),
             'site_settings' => self::settingsRows(),
-            'entries', 'service_categories', 'services', 'artworks', 'artwork_categories', 'artwork_series', 'courses' => self::when(Ctx::isAdmin()),
+            'entries', 'service_categories', 'services', 'artworks', 'artwork_categories', 'artwork_series', 'collaborators', 'courses' => self::when(Ctx::isAdmin()),
             'booking_settings' => self::when(self::p('bookings.settings')),
             'availability_rules' => self::when(self::p('calendar.settings')),
             'availability_exceptions' => self::when(self::p('calendar.edit')),
@@ -189,7 +191,7 @@ final class Policy
         return match ($table) {
             'role_permissions' => self::when(Ctx::isAdmin()),
             'site_settings' => self::settingsRows(),
-            'entries', 'service_categories', 'services', 'artworks', 'artwork_categories', 'artwork_series', 'courses' => self::when(Ctx::isAdmin()),
+            'entries', 'service_categories', 'services', 'artworks', 'artwork_categories', 'artwork_series', 'collaborators', 'courses' => self::when(Ctx::isAdmin()),
             'availability_rules' => self::when(self::p('calendar.settings')),
             'availability_exceptions' => self::when(self::p('calendar.delete')),
             'requests' => self::when(self::p('requests.delete')),

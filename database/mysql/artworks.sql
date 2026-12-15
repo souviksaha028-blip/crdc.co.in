@@ -1,4 +1,4 @@
--- FILE #927 · Artwork categories and series (Artwork Management) · see docs/FILE-MAP.md
+-- FILE #928 · Artwork categories and series (Artwork Management) · see docs/FILE-MAP.md
 -- Visitors browse ARTWORK CATEGORY -> ARTWORK SERIES -> INDIVIDUAL ARTWORKS.
 -- Both tables are public website content: staff save drafts, the administrator approves (api/lib/Review.php).
 -- Safe to run again (api/setup.php runs it on every upgrade).

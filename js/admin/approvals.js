@@ -17,7 +17,7 @@ const TABS = [
   ['approved', 'Approved', ['approved']], ['rejected', 'Rejected', ['rejected']], ['all', 'All', ['all']], ['deleted', 'Deleted content', null],
 ];
 const OP = { create: 'New', update: 'Changes', delete: 'Deletion request', import: 'Import' };
-const KIND = { entries: 'Content', artworks: 'Artwork', artwork_series: 'Artwork series', artwork_categories: 'Artwork category', services: 'Service', service_categories: 'Service category', courses: 'Course', site_settings: 'Website section', import: 'Starter content' };
+const KIND = { entries: 'Content', artworks: 'Artwork', artwork_series: 'Artwork series', artwork_categories: 'Artwork category', collaborators: 'Collaborator', services: 'Service', service_categories: 'Service category', courses: 'Course', site_settings: 'Website section', import: 'Starter content' };
 let tab = 'pending'; let rows = [];
 const sectionLabel = (k) => ctx.access?.catalog?.find((c) => c.key === k)?.label || ({ settings: 'Settings', approvals: 'Approvals' }[k] || k);
 const typeLabel = (t, role) => (role === 'admin' || t === 'administrator' ? 'Administrator' : t === 'collaborator' ? 'Collaborator' : 'Employee');

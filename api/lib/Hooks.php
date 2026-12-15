@@ -23,6 +23,7 @@ final class Hooks
         'booking_settings' => ['daily_breaks' => '[{"start":"13:00","end":"14:00"}]'],
         'bookings' => ['attachments' => '[]'],
         'artworks' => ['images' => '[]'],
+        'collaborators' => ['social' => '[]', 'photos' => '[]', 'videos' => '[]', 'works' => '[]'],
         'artwork_series' => ['photos' => '[]', 'videos' => '[]', 'related_research' => '[]', 'related_artworks' => '[]'],
         'orders' => ['items' => '[]', 'shipping_address' => '{}', 'tracking' => '{}'],
         'requests' => ['data' => '{}', 'attachments' => '[]'],
@@ -103,6 +104,9 @@ final class Hooks
             case 'artworks':
                 $row = Artworks::beforeWrite(null, $row);
                 break;
+            case 'collaborators':
+                $row = Collaborators::beforeWrite(null, $row);
+                break;
         }
         return $row;
     }
@@ -114,6 +118,9 @@ final class Hooks
         switch ($table) {
             case 'artworks':
                 $new = Artworks::beforeWrite($old, $new);
+                break;
+            case 'collaborators':
+                $new = Collaborators::beforeWrite($old, $new);
                 break;
             case 'profiles':        // profiles_guard
                 if (($new['role'] ?? null) !== ($old['role'] ?? null) && !Ctx::$service && !Ctx::isAdmin()) {

@@ -18,10 +18,10 @@ namespace Crdc;
 final class Review
 {
     /** Tables shown on the public website. */
-    public const TABLES = ['entries', 'artworks', 'artwork_categories', 'artwork_series', 'services', 'service_categories', 'courses', 'site_settings'];
+    public const TABLES = ['entries', 'artworks', 'artwork_categories', 'artwork_series', 'collaborators', 'services', 'service_categories', 'courses', 'site_settings'];
     private const KINDS = [...self::TABLES, 'import'];
     private const OPEN = ['draft', 'changes_requested', 'withdrawn'];
-    private const LABELS = ['entries' => 'Content', 'artworks' => 'Artwork', 'artwork_categories' => 'Artwork category', 'artwork_series' => 'Artwork series', 'services' => 'Service', 'service_categories' => 'Service category',
+    private const LABELS = ['entries' => 'Content', 'artworks' => 'Artwork', 'artwork_categories' => 'Artwork category', 'artwork_series' => 'Artwork series', 'collaborators' => 'Collaborator', 'services' => 'Service', 'service_categories' => 'Service category',
         'courses' => 'Course', 'site_settings' => 'Website section', 'import' => 'Starter content import'];
 
     private static function deny(string $msg): never
@@ -328,7 +328,7 @@ final class Review
                 return [$target, self::version($kind, $target, self::live($kind, $target), 'published', $rev['id'])];
             }
             $row = is_array($data) ? $data : [];
-            if (in_array($kind, ['entries', 'artworks', 'artwork_categories', 'artwork_series', 'courses'], true) && !in_array($row['status'] ?? '', ['published', 'scheduled', 'closed'], true)) $row['status'] = 'published';
+            if (in_array($kind, ['entries', 'artworks', 'artwork_categories', 'artwork_series', 'collaborators', 'courses'], true) && !in_array($row['status'] ?? '', ['published', 'scheduled', 'closed'], true)) $row['status'] = 'published';
             // A requested publication date (Daily Journal "Schedule publication"): published automatically then.
             $when = $kind === 'entries' && is_array($row['data'] ?? null) ? ($row['data']['schedule_at'] ?? null) : null;
             if ($when && ($row['status'] ?? '') === 'published' && strtotime((string) $when) > time()) { $row['status'] = 'scheduled'; $row['publish_at'] = Db::isoOut(Db::utc((string) $when)); }
@@ -337,7 +337,7 @@ final class Review
                 if ($kind === 'entries') $row['author_id'] = $rev['author_id'];
                 $row['id'] = $target ?? Db::uuid();
                 // Two people may have chosen the same web address while drafting: keep both, the later one gets -2, -3…
-                if (in_array($kind, ['entries', 'artworks', 'artwork_categories', 'artwork_series', 'courses', 'services', 'service_categories'], true) && !empty($row['slug']) && is_string($row['slug'])) {
+                if (in_array($kind, ['entries', 'artworks', 'artwork_categories', 'artwork_series', 'collaborators', 'courses', 'services', 'service_categories'], true) && !empty($row['slug']) && is_string($row['slug'])) {
                     $base = $row['slug'];
                     $taken = fn($s) => $kind === 'entries'
                         ? Db::value('SELECT 1 FROM entries WHERE collection = ? AND slug = ?', [(string) ($row['collection'] ?? ''), $s])
@@ -446,6 +446,11 @@ final class Review
                 } else {
                     Access::checkUpdate('artworks', $live, array_merge($live, $row, ['status' => $live['status'], 'featured' => $live['featured'] ?? false, 'sort' => $live['sort'] ?? 0]));
                 }
+                return;
+            case 'collaborators':
+                if ($op === 'create') Access::checkInsert('collaborators', ['status' => 'draft'] + $row);
+                elseif ($op === 'delete') { if (!Ctx::can('collaborators.delete')) self::deny('You do not have permission to delete collaborators'); }
+                else Access::checkUpdate('collaborators', $live, array_merge($live, $row, ['status' => $live['status'], 'featured' => $live['featured'] ?? false, 'sort' => $live['sort'] ?? 0]));
                 return;
             case 'artwork_categories':
             case 'artwork_series':

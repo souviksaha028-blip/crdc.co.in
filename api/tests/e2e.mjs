@@ -920,6 +920,77 @@ await step('artworks: old category and series words become real categories and s
   assert.equal(await mysql("SELECT category_id FROM artwork_series WHERE slug = 'green-after-rain'"), a.category_id);
 });
 
+// ---------------------------------------------------------------------- Collaboration Management --
+const profs = (c, body) => c.functions.invoke('professions', { body });
+let collabId;
+await step('collaborators: typed professions become one category each, whatever the spelling', async () => {
+  const a = ok(await boss.from('collaborators').insert({ slug: 'meera', name: 'Meera Das', profession: '  photographers ', website: 'meera.example.com',
+    social: [{ label: 'Instagram', url: 'https://instagram.com/meera' }, { label: 'empty', url: '' }], status: 'published', featured: true,
+    photos: [{ src: 'media/edited/2026-12/m1.jpg', caption: 'At work', featured: true }, { src: 'media/edited/2026-12/m2.jpg', public: false, featured: true }] }).select().single());
+  collabId = a.id;
+  assert.equal(a.profession, 'Photographers'); assert.ok(a.profession_id);
+  assert.equal(a.website, 'https://meera.example.com', 'a bare address gets https://');
+  assert.equal(a.social.length, 1, 'empty links dropped');
+  assert.equal(a.photos[1].featured, false, 'a private photograph cannot be featured');
+  const b = ok(await boss.from('collaborators').insert({ slug: 'arun', name: 'Arun', profession: 'PHOTOGRAPHER', status: 'published' }).select().single());
+  assert.equal(b.profession_id, a.profession_id, 'capitals and plurals land in the same category');
+  ok(await boss.from('collaborators').insert({ slug: 'lena', name: 'Lena', profession: 'Stone-carver', status: 'draft' }));
+  ok(await boss.from('collaborators').insert({ slug: 'ravi', name: 'Ravi', profession: 'stone carvers', status: 'published' }));
+  assert.equal(await mysql('SELECT COUNT(*) FROM professions'), '2');
+  assert.equal(await mysql("SELECT COUNT(*) FROM audit_log WHERE action = 'profession.create'"), '2', 'new categories are logged');
+  await denied(boss.from('collaborators').insert({ slug: 'bad', name: 'Bad', website: 'javascript:alert(1)' }).then((r) => r), 'only web addresses');
+  await denied(boss.from('collaborators').insert({ slug: 'noname', name: ' ' }).then((r) => r), 'a name is needed');
+});
+
+await step('collaborators: visitors see published profiles and public photographs only', async () => {
+  const list = ok(await anon.from('collaborators').select('slug').order('slug'));
+  assert.deepEqual(list.map((r) => r.slug), ['arun', 'meera', 'ravi'], 'drafts are not public');
+  const m = ok(await anon.from('collaborators').select('photos').eq('slug', 'meera').single());
+  assert.equal(m.photos.length, 1, 'private photograph removed for visitors');
+  const pub = ok(await profs(anon, { action: 'list' })).professions;
+  assert.deepEqual(pub.map((p) => [p.name, p.count]).sort(), [['Photographers', 2], ['Stone-carver', 1]]);
+  assert.ok(!('total' in pub[0]), 'visitors do not see draft counts');
+  assert.ok((await anon.from('collaborators').insert({ slug: 'x', name: 'X' })).error, 'visitors cannot add anyone');
+});
+
+await step('collaborators: staff need each permission and only save drafts; the administrator publishes', async () => {
+  await denied(drafts(nina, { action: 'save', kind: 'collaborators', op: 'create', data: { slug: 'sana', name: 'Sana', profession: 'Weaver' } }), 'needs collaborators.create');
+  ok(await manage(boss, { action: 'update', user_id: ninaId, category: 'collaborators', actions: ['collaborators.view', 'collaborators.create', 'collaborators.edit'] }));
+  assert.ok((await nina.from('collaborators').insert({ slug: 'direct', name: 'Direct', status: 'published' })).error, 'staff never write public content directly');
+  await denied(drafts(nina, { action: 'save', kind: 'collaborators', op: 'create', data: { slug: 'sana', name: 'Sana', photos: [{ src: 'media/x.jpg' }] } }), 'photographs need collaborators.media');
+  assert.ok((await nina.from('collaborators').update({ featured: false }).eq('id', collabId)).error || (await mysql(`SELECT featured FROM collaborators WHERE id = '${collabId}'`)) === '1', 'featuring is administrator-only');
+  const d = ok(await drafts(nina, { action: 'save', kind: 'collaborators', op: 'create', data: { slug: 'sana', name: 'Sana', profession: 'Weavers', story: '<p>Looms.</p>' } })).revision;
+  assert.equal(d.title, 'Sana', 'drafts are named after the collaborator');
+  assert.equal(await mysql("SELECT COUNT(*) FROM professions WHERE norm_key = 'weaver'"), '0', 'no category until it is published');
+  ok(await drafts(nina, { action: 'submit', id: d.id }));
+  assert.equal(ok(await anon.from('collaborators').select('id').eq('slug', 'sana')).length, 0, 'not public before approval');
+  ok(await review(boss, { action: 'approve', id: d.id }));
+  const s = ok(await anon.from('collaborators').select('profession, profession_id, story, featured').eq('slug', 'sana').single());
+  assert.equal(s.profession, 'Weavers'); assert.ok(s.profession_id); assert.equal(s.featured, false);
+  assert.equal(ok(await nina.from('collaborators').select('slug').eq('slug', 'lena')).length, 1, 'staff with view see drafts');
+});
+
+await step('collaborators: rename a category (permission), merge two (administrator only); old names keep working', async () => {
+  const all = ok(await profs(boss, { action: 'list' })).professions;
+  const photo = all.find((p) => p.name === 'Photographers'); const stone = all.find((p) => p.name === 'Stone-carver'); const weave = all.find((p) => p.name === 'Weavers');
+  assert.equal(stone.total, 2, 'staff see drafts in the count');
+  await denied(profs(nina, { action: 'rename', id: stone.id, name: 'Stone carving' }), 'rename needs collaborators.professions');
+  ok(await manage(boss, { action: 'update', user_id: ninaId, category: 'collaborators', actions: ['collaborators.view', 'collaborators.create', 'collaborators.edit', 'collaborators.professions'] }));
+  ok(await profs(nina, { action: 'rename', id: stone.id, name: 'Sculptors' }));
+  const clash = await profs(nina, { action: 'rename', id: weave.id, name: 'sculptor' });
+  assert.equal(clash.error?.context?.status, 409, 'a name that already exists asks for a merge');
+  await denied(profs(nina, { action: 'merge', from_id: weave.id, into_id: stone.id }), 'merging is administrator-only');
+  const m = ok(await profs(boss, { action: 'merge', from_id: stone.id, into_id: photo.id }));
+  assert.equal(m.moved, 2);
+  const left = ok(await profs(boss, { action: 'list' })).professions.map((p) => p.name).sort();
+  assert.deepEqual(left, ['Photographers', 'Weavers'], 'the merged category disappears');
+  const t = ok(await boss.from('collaborators').insert({ slug: 'tara', name: 'Tara', profession: 'Stone carver', status: 'published' }).select().single());
+  assert.equal(t.profession_id, photo.id, 'its first name files people under the kept category');
+  const u = ok(await boss.from('collaborators').insert({ slug: 'uma', name: 'Uma', profession: 'sculptor', status: 'published' }).select().single());
+  assert.equal(u.profession_id, photo.id, 'so does the name it was renamed to');
+  assert.equal(await mysql("SELECT COUNT(*) FROM audit_log WHERE action IN ('profession.rename', 'profession.merge')"), '2');
+});
+
 await step('administrator: full access, sees bank details, old section permissions still understood', async () => {
   const tax = ok(await boss.from('site_settings').select('value').eq('key', 'tax').single()).value;
   assert.equal(tax.account_no, '123456789012');

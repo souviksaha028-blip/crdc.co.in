@@ -3,7 +3,7 @@
    CRDC — Homepage
    ========================================================================== */
 import { $, $$, esc, url, thumb, money, fmtDate, reveal, arrowLink, validate, formData, setBusy, notice, showError, icon } from '../components.js';
-import { getSetting, listArtworks, listEntries, listServiceCategories, submitRequest, artCover, artPriceLabel } from '../database.js';
+import { getSetting, listArtworks, listEntries, listServiceCategories, submitRequest, artCover, artPriceLabel, listCollaborators, listProfessions } from '../database.js';
 import { captchaToken } from '../captcha.js';
 import { diaryCard, entryDay } from '../journal-view.js';
 
@@ -21,6 +21,22 @@ export function workCard(a) {
     <h3>${esc(a.title)}</h3>
     <div class="meta">${esc([a.medium, a.dimensions, a.year].filter(Boolean).join(' · '))}</div>
     <span class="price">${price}</span></a>`;
+}
+
+/** Our Collaborators: the people the administrator featured, and the photographs chosen for the homepage. */
+async function ourCollaborators() {
+  const box = $('[data-our-collaborators]');
+  if (!box) return;
+  const people = await listCollaborators({ featured: true, limit: 8 });
+  if (!people.length) return;
+  const profs = await listProfessions().catch(() => []);
+  const { collaboratorCard } = await import('./collaborators.js');
+  const pics = people.flatMap((c) => (c.photos || []).filter((p) => p?.src && p.featured && p.public !== false).map((p) => ({ ...p, who: c }))).slice(0, 8);
+  box.innerHTML = `<div class="oc-head"><div><p class="eyebrow">Our Collaborators</p><h3 class="h3 mb-0">Made in company.</h3></div>
+      <a class="link-arrow" href="${url('collaborators.html')}">All collaborators ${icon.arrow}</a></div>
+    <div class="grid grid-4 mt-1">${people.map((c) => collaboratorCard(c, profs.find((p) => p.id === c.profession_id)?.name)).join('')}</div>
+    ${pics.length ? `<div class="collab-strip mt-3">${pics.map((p) => `<a class="frame ratio-1" href="${url('collaborator.html?slug=' + encodeURIComponent(p.who.slug))}" title="${esc(p.caption || p.who.name)}"><img src="${esc(thumb(p.src))}" alt="${esc(p.caption || p.who.name)}" loading="lazy"></a>`).join('')}</div>` : ''}`;
+  box.hidden = false;
 }
 
 export function leafCard(e, href, dark = false) {
@@ -113,6 +129,8 @@ export async function render() {
   $('[data-gallery]').innerHTML = gallery.slice(0, 8).map((g) => `
     <button class="tile" data-lightbox="home" data-src="${esc(url(g.cover))}" data-title="${esc(g.title)}" data-caption="${esc(g.summary || '')}">
       <img src="${esc(thumb(g.cover))}" alt="${esc(g.title)}" loading="lazy"><span class="tile-cap"><strong>${esc(g.title)}</strong><span>${esc(g.summary || '')}</span></span></button>`).join('');
+
+  ourCollaborators().catch((e) => console.warn('[crdc] collaborators', e.message));
 
   $('[data-publications]').innerHTML = pubs.length ? pubs.map((p) => leafCard({ ...p, category: p.category, publish_at: null }, url('publications.html#' + p.slug))).join('') : '<p class="empty">Forthcoming.</p>';
 

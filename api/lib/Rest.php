@@ -27,6 +27,7 @@ final class Rest
         ['artwork_series', 'category_id', 'artwork_categories', 'id'],
         ['artworks', 'series_id', 'artwork_series', 'id'],
         ['artworks', 'category_id', 'artwork_categories', 'id'],
+        ['collaborators', 'profession_id', 'professions', 'id'],
     ];
 
     private const MAX_ROWS = 1000;

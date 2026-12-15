@@ -40,6 +40,7 @@ export function editorUrl(r) {
     case 'artworks': return `admin/artworks.html?${q}`;
     case 'artwork_series': return `admin/artworks.html?tab=series&${q}`;
     case 'artwork_categories': return `admin/artworks.html?tab=categories&${q}`;
+    case 'collaborators': return `admin/collaborators.html?${q}`;
     case 'services': case 'service_categories': return `admin/pricing.html?${q}`;
     case 'courses': return `admin/courses.html?${q}`;
     case 'site_settings': return `admin/settings.html?${q}`;

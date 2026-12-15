@@ -79,6 +79,9 @@ PUBLIC = [
     ("artwork.html", "artwork", "Artwork", "An original artwork from CRDC.", None),
     ("cart.html", "cart", "Cart", "Your selected artworks.", dict(eyebrow="Cart", title="Your selection.", lede="")),
     ("checkout.html", "checkout", "Checkout", "Secure checkout.", dict(eyebrow="Checkout", title="Checkout.", lede="Payment is processed securely by Razorpay and verified by CRDC before your order is confirmed.")),
+    ("collaborators.html", "collaborators", "Our Collaborators", "Artists, researchers, craftspeople and institutions who work with CRDC.",
+     dict(eyebrow="Collaborators", title="Work made in company.", lede="Artists, researchers, makers and institutions who work alongside CRDC.")),
+    ("collaborator.html", "collaborator", "Collaborator", "A CRDC collaborator and the story of the work made together.", None),
     ("education.html", "education", "Education & Workshops", "Classes, workshops and programmes in drawing, painting, materials and conservation at CRDC.",
      dict(eyebrow="Education & workshops", title="Learning with the materials.", lede="Workshops, classes and programmes for artists and students.", image="assets/images/ui/thankyou-sketch.jpg")),
 ]
@@ -105,6 +108,7 @@ ADMIN = [
     ("bookings.html", "admin-bookings", "Bookings"),
     ("calendar.html", "admin-calendar", "Calendar & availability"),
     ("artworks.html", "admin-artworks", "Artworks"),
+    ("collaborators.html", "admin-collaborators", "Collaboration Management"),
     ("orders.html", "admin-orders", "Orders"),
     ("pricing.html", "admin-pricing", "Services & pricing"),
     ("requests.html", "admin-requests", "Requests & quotations"),
