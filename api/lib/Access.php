@@ -78,11 +78,14 @@ final class Access
             'receipts' => 'Confirm or reject payment receipts from clients',
             'delete' => 'Delete requests',
         ], 'Work'],
-        'artworks' => ['Artworks', 'Artworks shown and sold on the website.', [
-            'view' => 'View artworks, including drafts',
+        'artworks' => ['Artwork Management', 'Artworks, artwork categories and series, supporting photographs, status and prices.', [
+            'view' => 'View artworks, categories and series, including drafts and hidden prices',
             'create' => 'Add new artworks (as a draft for approval)',
-            'edit' => 'Edit artworks: title, text, category, series (as a draft for approval)',
-            'details' => 'Edit artwork details, images and prices (as a draft for approval)',
+            'edit' => 'Edit artworks: title, artist, texts, story, category, series (as a draft for approval)',
+            'details' => 'Edit artwork details and status: medium, dimensions, edition, provenance, Available / Sold Out… (as a draft for approval)',
+            'images' => 'Upload, edit, reorder and caption supporting photographs (as a draft for approval)',
+            'price' => 'Change prices, “Show price to public”, HSN and GST (as a draft for approval)',
+            'taxonomy' => 'Add and edit artwork categories and series (as a draft for approval)',
             'delete' => 'Ask to delete artworks (the administrator approves)',
         ], 'Work'],
         'orders' => ['Orders', 'Artwork orders paid on the website.', [
@@ -170,7 +173,7 @@ final class Access
     private const FULL_ONLY = ['content.edit_all', 'content.delete', 'content.categories', 'research.edit_all', 'research.delete', 'research.settings',
         'bookings.cancel', 'bookings.settings', 'bookings.links', 'journal.edit_all', 'journal.categories',
         'media.edit_original', 'media.edit_all', 'media.delete', 'calendar.delete', 'calendar.settings', 'requests.quote_approve', 'requests.receipts', 'requests.delete',
-        'artworks.delete', 'orders.cancel'];
+        'artworks.delete', 'artworks.price', 'artworks.taxonomy', 'orders.cancel'];
 
     public static function level(string $token): string
     {
@@ -306,7 +309,8 @@ final class Access
 
     /** Column defaults a new row may repeat without needing a permission (the database would set them anyway). */
     private const DEFAULTS = [
-        'artworks' => ['price_mode' => 'on_request', 'currency' => 'INR', 'availability' => 'available', 'shipping_paise' => 0, 'coa' => true],
+        'artworks' => ['price_mode' => 'on_request', 'currency' => 'INR', 'availability' => 'available', 'shipping_paise' => 0, 'coa' => true,
+            'st_available' => true, 'st_sold_out' => false, 'st_part_of_larger' => false, 'st_enquiry_image' => false, 'st_enquiry_price' => false, 'show_price' => false],
     ];
 
     /** For a new row: the columns given a real value (not empty, not the default). */
@@ -352,8 +356,25 @@ final class Access
         if (array_diff($ni, $oi) && !self::canEntryMedia($c)) self::deny('You do not have permission to add images here');
         if (array_diff($nv, $ov) && !self::canEntryMedia($c, true)) self::deny('You do not have permission to add videos here');
     }
-    private const ARTWORK_DETAILS = ['images', 'price_paise', 'price_mode', 'currency', 'shipping_paise', 'shipping_info', 'availability', 'reserved_until',
-        'hsn', 'gst_rate', 'medium', 'dimensions', 'material', 'edition', 'coa', 'year'];
+    /** Artwork columns and the action each needs; anything else on an artwork is 'artworks.edit'. */
+    private static function artworkPerm(string $col): string
+    {
+        if (in_array($col, Artworks::PRICE, true)) return 'artworks.price';
+        if (in_array($col, Artworks::IMAGES, true)) return 'artworks.images';
+        if (in_array($col, Artworks::DETAILS, true)) return 'artworks.details';
+        return 'artworks.edit';
+    }
+
+    private static function checkArtworkCols(array $cols, bool $new): void
+    {
+        $names = ['artworks.price' => 'prices', 'artworks.images' => 'photographs', 'artworks.details' => 'artwork details and status', 'artworks.edit' => 'artworks'];
+        foreach ($cols as $c) {
+            if (in_array($c, ['category', 'series'], true)) continue;   // follow category_id / series_id
+            $p = self::artworkPerm($c);
+            if ($new && $p === 'artworks.edit') continue;              // covered by artworks.create
+            if (!Ctx::can($p)) self::deny('You do not have permission to change ' . $names[$p]);
+        }
+    }
 
     /** A new row from the data API: the per-action rules Policy::insert cannot see. */
     public static function checkInsert(string $table, array $row): void
@@ -370,7 +391,12 @@ final class Access
                 break;
             case 'artworks':
                 if (($row['status'] ?? 'draft') === 'published') self::deny('Only the administrator publishes. Submit it for approval.');
-                if (array_intersect(self::ARTWORK_DETAILS, self::filled($table, $row)) && !Ctx::can('artworks.details')) self::deny('You do not have permission to set artwork details, images or prices');
+                self::checkArtworkCols(array_diff(self::filled($table, $row), ['status', 'st_available']), true);
+                break;
+            case 'artwork_categories':
+            case 'artwork_series':
+                if (($row['status'] ?? 'draft') === 'published') self::deny('Only the administrator publishes. Submit it for approval.');
+                if (!Ctx::can('artworks.taxonomy')) self::deny('You do not have permission to manage artwork categories and series');
                 break;
             case 'quotes':
                 if (array_intersect(['bank_details', 'payment_link'], self::filled($table, $row))) self::deny('Only the administrator can set bank or payment details');
@@ -400,8 +426,12 @@ final class Access
 
             case 'artworks':
                 if (array_intersect(['status', 'featured', 'sort'], $ch)) self::deny('Only the administrator publishes, features or reorders artworks. Submit it for approval.');
-                if (array_intersect(self::ARTWORK_DETAILS, $ch) && !Ctx::can('artworks.details')) self::deny('You do not have permission to change artwork details, images or prices');
-                if (array_diff($ch, self::ARTWORK_DETAILS) && !Ctx::can('artworks.edit')) self::deny('You do not have permission to edit artworks');
+                self::checkArtworkCols($ch, false);
+                break;
+            case 'artwork_categories':
+            case 'artwork_series':
+                if (array_intersect(['status', 'sort'], $ch)) self::deny('Only the administrator publishes or reorders. Submit it for approval.');
+                if (!Ctx::can('artworks.taxonomy')) self::deny('You do not have permission to manage artwork categories and series');
                 break;
 
             case 'bookings':
@@ -467,6 +497,7 @@ final class Access
     {
         // The private booking link's token is never read through the data API, not even by the administrator.
         if ($table === 'bookings' && in_array($col, ['link_token_hash', 'link_token_enc'], true)) return !Ctx::$service;
+        if ($table === 'artworks') return Artworks::hiddenColumn($col);
         if (Ctx::$service || Ctx::isAdmin()) return false;
         return match ($table) {
             'quotes' => in_array($col, ['bank_details', 'payment_link', 'tax'], true),
@@ -485,6 +516,7 @@ final class Access
             if (array_key_exists('link_token_hash', $row)) $row['link_token_hash'] = null;
             if (array_key_exists('link_token_enc', $row)) $row['link_token_enc'] = null;
         }
+        if ($table === 'artworks') return Artworks::redact($row);
         if (Ctx::$service || Ctx::isAdmin()) return $row;
         $owner = Ctx::uid() !== null && ($row['user_id'] ?? null) === Ctx::uid();
         switch ($table) {

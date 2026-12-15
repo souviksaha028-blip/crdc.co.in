@@ -280,3 +280,8 @@ dialog.modal.modal-wide { max-width: min(1200px, calc(100vw - 2rem)); }
 .cb-body h2 { margin-top: 1.8rem; }
 .cb-changes textarea { width: 100%; }
 .cb-contact { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .6rem; }
+
+/* Artwork Management: category and series pages */
+.series-page .artist-statement { border-left: 2px solid var(--gold); padding: .4rem 0 .4rem 1.4rem; max-width: 46rem; }
+.series-page .artist-statement .prose { font-size: 1.08rem; }
+.taxon-card p { color: var(--muted); }

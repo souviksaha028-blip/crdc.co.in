@@ -362,7 +362,22 @@ CREATE TABLE IF NOT EXISTS artworks (
   updated_at     DATETIME(6)  NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
   hsn            VARCHAR(8)   NULL,
   gst_rate       DECIMAL(5,2) NULL,
+  -- Artwork Management (database/mysql/artworks.sql has the categories and series) ----------
+  artist         VARCHAR(255) NULL,
+  story          MEDIUMTEXT   NULL,
+  provenance     MEDIUMTEXT   NULL,
+  notes          MEDIUMTEXT   NULL,
+  category_id    CHAR(36)     NULL,
+  series_id      CHAR(36)     NULL,
+  st_available       TINYINT(1) NOT NULL DEFAULT 1,   -- five independent status flags
+  st_sold_out        TINYINT(1) NOT NULL DEFAULT 0,
+  st_part_of_larger  TINYINT(1) NOT NULL DEFAULT 0,
+  st_enquiry_image   TINYINT(1) NOT NULL DEFAULT 0,
+  st_enquiry_price   TINYINT(1) NOT NULL DEFAULT 0,
+  show_price         TINYINT(1) NOT NULL DEFAULT 0,   -- 0: the price never leaves the server for visitors
   UNIQUE KEY artworks_slug_uq (slug),
+  KEY artworks_category_idx (category_id, sort),
+  KEY artworks_series_idx (series_id, sort),
   CONSTRAINT artworks_price_chk CHECK ((price_paise IS NULL OR price_paise >= 0) AND shipping_paise >= 0),
   CONSTRAINT artworks_price_mode_chk CHECK (price_mode IN ('fixed', 'on_request', 'contact')),
   CONSTRAINT artworks_fixed_price_chk CHECK (price_mode <> 'fixed' OR price_paise IS NOT NULL),

@@ -9,7 +9,7 @@
    from their account.
    ========================================================================== */
 import { $, $$, esc, url, thumb, reveal, arrowLink } from '../components.js';
-import { getSetting, listArtworks } from '../database.js';
+import { getSetting, listArtworks, artCover } from '../database.js';
 import { formHTML, bindRequestForm, contactFields, collect } from '../formkit.js';
 
 const view = () => $('[data-view]');
@@ -153,7 +153,7 @@ async function commissions() {
       <div class="sticky">
         <p class="eyebrow"><span class="folio-n">02</span> Request a commission</p>
         <h2>Tell us about the work.</h2>
-        <div class="grid grid-3 mt-2 mini-works">${works.map((w) => `<figure class="frame ratio-1"><img src="${esc(thumb(w.images?.[0]))}" alt="${esc(w.title)}" loading="lazy"></figure>`).join('')}</div>
+        <div class="grid grid-3 mt-2 mini-works">${works.map((w) => `<figure class="frame ratio-1"><img src="${esc(thumb(artCover(w)))}" alt="${esc(w.title)}" loading="lazy"></figure>`).join('')}</div>
       </div>
       <div data-form></div>
     </div></section>`;

@@ -24,7 +24,7 @@ export const NAV = [
   ['admin-custom-booking', 'custom-booking.html', 'Custom booking', 'bookings', 'admin-bookings'],   // opened from Bookings; not in the menu
   ['admin-calendar', 'calendar.html', 'Calendar', 'calendar'],
   ['admin-requests', 'requests.html', 'Requests & quotes', 'requests'],
-  ['admin-artworks', 'artworks.html', 'Artworks', 'artworks'],
+  ['admin-artworks', 'artworks.html', 'Artwork Management', 'artworks'],
   ['admin-orders', 'orders.html', 'Orders', 'orders'],
   ['admin-pricing', 'pricing.html', 'Services & pricing', 'pricing'],
   ['admin-courses', 'courses.html', 'Courses', 'courses'],

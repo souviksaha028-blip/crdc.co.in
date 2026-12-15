@@ -24,6 +24,9 @@ final class Rest
         ['invoices', 'payment_id', 'payments', 'id'],
         ['bookings', 'service_id', 'services', 'id'],
         ['services', 'category', 'service_categories', 'slug'],
+        ['artwork_series', 'category_id', 'artwork_categories', 'id'],
+        ['artworks', 'series_id', 'artwork_series', 'id'],
+        ['artworks', 'category_id', 'artwork_categories', 'id'],
     ];
 
     private const MAX_ROWS = 1000;

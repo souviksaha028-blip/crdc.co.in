@@ -7,7 +7,7 @@
    reserves the works so two collectors cannot buy the same piece.
    ========================================================================== */
 import { $, $$, esc, url, thumb, qs, money, safeHTML, arrowLink, reveal, notice, showError, setBusy, validate, updateCartCount, configNotice } from '../components.js';
-import { listArtworks, getArtwork, artworkCategories } from '../database.js';
+import { listArtworks, getArtwork, listArtworkCategories, getArtworkCategory, listArtworkSeries, getArtworkSeries, listEntries, artImages, artCover, artFlags } from '../database.js';
 import { isConfigured } from '../config.js';
 import { currentProfile, loginUrl } from '../session.js';
 import { pay } from '../payment.js';
@@ -27,76 +27,153 @@ export const cart = {
 // refuses artwork payments too.) Set ONLINE_ART_SALES = true only if Razorpay
 // approves artwork sales on this account.
 const ONLINE_ART_SALES = false;
-const buyable = (a) => ONLINE_ART_SALES && a.price_mode === 'fixed' && a.availability === 'available' && a.price_paise > 0;
+const buyable = (a) => ONLINE_ART_SALES && a.price_mode === 'fixed' && a.availability === 'available' && !artFlags(a).sold && artFlags(a).showPrice && a.price_paise > 0;
 
 /* ----------------------------------------------------------- listing ---- */
+/* Visitors browse ARTWORK CATEGORY → ARTWORK SERIES → INDIVIDUAL ARTWORKS:
+   artworks.html · artworks.html?category=<slug> · artworks.html?series=<slug> · artwork.html?slug=<slug> */
+const strip = (html) => String(html || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+const crumbs = (parts) => `<nav class="breadcrumbs"><a href="${url('artworks.html')}">Artworks</a>${parts.filter(Boolean).map(([href, label]) => `<span>/</span>${href ? `<a href="${url(href)}">${esc(label)}</a>` : `<span aria-current="page">${esc(label)}</span>`}`).join('')}</nav>`;
+const tile = (href, img, title, meta, text) => `<a class="work-card taxon-card" href="${url(href)}">
+    <div class="frame ratio-4x5 contain">${img ? `<img src="${esc(thumb(img))}" alt="" loading="lazy">` : ''}</div>
+    <h3>${esc(title)}</h3>${meta ? `<div class="meta">${esc(meta)}</div>` : ''}${text ? `<p class="small muted mt-05">${esc(text.slice(0, 160))}${text.length > 160 ? '…' : ''}</p>` : ''}</a>`;
+const enquiryBand = `<section class="section is-parchment"><div class="wrap band"><h2>Looking for something made for you?</h2><div class="flex"><a class="btn" href="${url('commissions.html')}">Commission a work</a></div></div></section>`;
+
 async function artworks() {
-  const rows = await listArtworks();
-  const cats = artworkCategories().filter((c) => rows.some((r) => r.category === c.slug));
+  if (qs('series')) return seriesPage(qs('series'));
+  if (qs('category')) return categoryPage(qs('category'));
+  const [cats, works] = await Promise.all([listArtworkCategories(), listArtworks()]);
+  const coverOf = (c) => c.cover || artCover(works.find((w) => w.category_id === c.id && artCover(w)) || {});
+  const shown = cats.filter((c) => c.cover || works.some((w) => w.category_id === c.id));
   view().innerHTML = `<section class="section is-ivory"><div class="wrap">
-    <div class="flex between shop-bar">
-      <div class="filters mb-0" role="toolbar" aria-label="Category"><button class="chip is-active" data-cat="">All works</button>${cats.map((c) => `<button class="chip" data-cat="${esc(c.slug)}">${esc(c.label)}</button>`).join('')}</div>
-      <label class="check small"><input type="checkbox" data-available> Available only</label>
+    <div class="section-head"><div><p class="eyebrow">Artworks</p><h2>Browse by category.</h2></div></div>
+    <div class="grid grid-3 mt-2">${shown.map((c) => tile(`artworks.html?category=${encodeURIComponent(c.slug)}`, coverOf(c), c.title, `${works.filter((w) => w.category_id === c.id).length} works`, c.summary || strip(c.description))).join('') || '<p class="empty">No artworks published yet.</p>'}</div>
+    <p class="small muted mt-3">All originals are accompanied by a signed certificate of authenticity.</p>
+  </div></section>${enquiryBand}`;
+  reveal(view());
+}
+
+async function categoryPage(slug) {
+  const cat = await getArtworkCategory(slug);
+  if (!cat) { notFound('This category is not available.'); return; }
+  document.title = `${cat.title} — Artworks — CRDC`;
+  const [series, works] = await Promise.all([listArtworkSeries({ categoryId: cat.id }), listArtworks({ categoryId: cat.id })]);
+  const loose = works.filter((w) => !w.series_id || !series.some((s) => s.id === w.series_id));
+  const coverOf = (s) => s.cover || artCover(works.find((w) => w.series_id === s.id && artCover(w)) || {});
+  view().innerHTML = `<section class="section is-ivory"><div class="wrap">
+    ${crumbs([[null, cat.title]])}
+    <div class="section-head mt-1"><div><p class="eyebrow">Category</p><h1 class="h2">${esc(cat.title)}</h1></div></div>
+    ${cat.description ? `<div class="prose wrap-narrow">${safeHTML(cat.description)}</div>` : cat.summary ? `<p class="lede">${esc(cat.summary)}</p>` : ''}
+    ${series.length ? `<h2 class="h4 mt-3">Series</h2><div class="grid grid-3 mt-1">${series.map((s) => tile(`artworks.html?series=${encodeURIComponent(s.slug)}`, coverOf(s), s.title, [s.artist, s.year, `${works.filter((w) => w.series_id === s.id).length} works`].filter(Boolean).join(' · '), strip(s.introduction || s.artist_statement))).join('')}</div>` : ''}
+    ${loose.length ? `<h2 class="h4 mt-3">${series.length ? 'Individual works' : 'Works'}</h2><div class="grid grid-3 mt-1">${loose.map(workCard).join('')}</div>` : ''}
+    ${!series.length && !loose.length ? '<p class="empty">No works in this category yet.</p>' : ''}
+  </div></section>${enquiryBand}`;
+  reveal(view());
+}
+
+async function seriesPage(slug) {
+  const s = await getArtworkSeries(slug);
+  if (!s) { notFound('This series is not available.'); return; }
+  document.title = `${s.title} — Artworks — CRDC`;
+  const [cats, works] = await Promise.all([listArtworkCategories(), listArtworks({ seriesId: s.id })]);
+  const cat = cats.find((c) => c.id === s.category_id);
+  const related = s.related_artworks?.length ? await listArtworks({ ids: s.related_artworks }) : [];
+  const research = s.related_research?.length ? (await listEntries('research').catch(() => [])).filter((e) => s.related_research.includes(e.slug)) : [];
+  const photos = (s.photos || []).map((p) => (typeof p === 'string' ? { src: p } : p)).filter((p) => p.src);
+  view().innerHTML = `<section class="section is-ivory series-page"><div class="wrap">
+    ${crumbs([cat && [`artworks.html?category=${encodeURIComponent(cat.slug)}`, cat.title], [null, s.title]])}
+    <div class="split top mt-1">
+      <div><p class="eyebrow">Series${s.year ? ' · ' + esc(s.year) : ''}</p><h1 class="h2">${esc(s.title)}</h1>${s.artist ? `<p class="muted">${esc(s.artist)}</p>` : ''}</div>
+      ${s.cover ? `<div class="frame contain"><img src="${esc(url(s.cover))}" alt="${esc(s.title)}"></div>` : '<div></div>'}
     </div>
-    <div class="grid grid-3 mt-2" data-grid></div>
-    <p class="small muted mt-3">All originals are accompanied by a signed certificate of authenticity. Works marked “price on request” can be enquired about from their page.</p>
+    ${s.artist_statement ? `<div class="artist-statement mt-2"><p class="eyebrow">Artist statement</p><div class="prose">${safeHTML(s.artist_statement)}</div></div>` : ''}
+    ${s.introduction ? `<div class="prose mt-2">${safeHTML(s.introduction)}</div>` : ''}
+    ${s.concept ? `<h2 class="h4 mt-2">Concept</h2><div class="prose">${safeHTML(s.concept)}</div>` : ''}
   </div></section>
-  <section class="section is-parchment"><div class="wrap band"><h2>Looking for something made for you?</h2><div class="flex"><a class="btn" href="${url('commissions.html')}">Commission a work</a></div></div></section>`;
-  const st = { cat: qs('category') || '', avail: false };
-  const draw = () => {
-    const f = rows.filter((a) => (!st.cat || a.category === st.cat) && (!st.avail || a.availability === 'available'));
-    $('[data-grid]').innerHTML = f.map(workCard).join('') || '<p class="empty">No works in this selection.</p>';
-  };
-  $$('[data-cat]').forEach((b) => { b.classList.toggle('is-active', b.dataset.cat === st.cat); b.onclick = () => { st.cat = b.dataset.cat; $$('[data-cat]').forEach((x) => x.classList.toggle('is-active', x === b)); draw(); }; });
-  $('[data-available]').onchange = (e) => { st.avail = e.target.checked; draw(); };
-  draw();
+  <section class="section is-parchment"><div class="wrap">
+    <div class="section-head"><div><p class="eyebrow">The works</p><h2>${esc(s.title)}</h2></div></div>
+    <div class="grid grid-3">${works.map(workCard).join('') || '<p class="empty">No works published in this series yet.</p>'}</div>
+  </div></section>
+  ${photos.length || (s.videos || []).length ? `<section class="section is-ivory"><div class="wrap"><p class="eyebrow">Documentation</p>
+    ${photos.length ? `<div class="grid grid-3 mt-1">${photos.map((p, i) => `<figure><button class="frame ratio-1" data-lightbox="series" data-src="${esc(url(p.src))}" data-title="${esc(s.title)}" data-caption="${esc(p.caption || '')}"><img src="${esc(thumb(p.src))}" alt="${esc(p.caption || `${s.title}, photograph ${i + 1}`)}" loading="lazy"></button>${p.caption ? `<figcaption class="small muted">${esc(p.caption)}</figcaption>` : ''}</figure>`).join('')}</div>` : ''}
+    ${(s.videos || []).filter((v) => v.src).map((v) => `<figure class="mt-2"><video src="${esc(url(v.src))}" ${v.poster ? `poster="${esc(url(v.poster))}"` : ''} controls playsinline preload="metadata" style="width:100%"></video>${v.caption ? `<figcaption class="small muted">${esc(v.caption)}</figcaption>` : ''}</figure>`).join('')}
+  </div></section>` : ''}
+  ${research.length ? `<section class="section is-ivory"><div class="wrap"><p class="eyebrow">Related research</p><ul class="plain mt-1">${research.map((e) => `<li>${arrowLink(`research-project.html?slug=${encodeURIComponent(e.slug)}`, e.title)}</li>`).join('')}</ul></div></section>` : ''}
+  ${related.length ? `<section class="section is-ivory"><div class="wrap"><p class="eyebrow">Related artworks</p><div class="grid grid-3 mt-1">${related.map(workCard).join('')}</div></div></section>` : ''}`;
+  reveal(view());
+}
+
+function notFound(msg) {
+  view().innerHTML = `<section class="page-hero"><div class="wrap"><h1>${esc(msg)}</h1><p class="mt-2">${arrowLink('artworks.html', 'All artworks')}</p></div></section>`;
 }
 
 /* ----------------------------------------------------------- artwork ---- */
+const VIEW_LABEL = { front: 'Front view', back: 'Back view', side: 'Side view', 'close-up': 'Close-up', surface: 'Surface detail', material: 'Material detail', installation: 'Installation', interior: 'In an interior', process: 'Making process', detail: 'Detail' };
+const ENQUIRY = {
+  acquire: ['Enquire to acquire', (t) => `I would like to acquire “${t}”.`],
+  price: ['Enquire for Price', (t) => `Could you share the price of “${t}”?`],
+  image: ['Enquire for Full Image', (t) => `Could you share the full image of “${t}”?`],
+  similar: ['Enquire about similar works', (t) => `“${t}” is sold. I am interested in similar works.`],
+};
+
 async function artwork() {
   const a = await getArtwork(qs('slug'));
   document.body.dataset.hero = ''; window.crdcHeaderRefresh?.();
-  if (!a || a.status !== 'published') {
-    view().innerHTML = `<section class="page-hero"><div class="wrap"><h1>Artwork not found.</h1><p class="mt-2">${arrowLink('artworks.html', 'All artworks')}</p></div></section>`; return;
-  }
+  if (!a || a.status !== 'published') { notFound('Artwork not found.'); return; }
   document.title = `${a.title} — CRDC`;
-  const imgs = a.images?.length ? a.images : [];
-  const cat = artworkCategories().find((c) => c.slug === a.category);
-  const priceBlock = a.availability === 'sold' ? '<p class="price-big"><span class="badge sold">Sold</span></p>'
-    : a.availability === 'reserved' ? '<p class="price-big"><span class="badge warn">Reserved</span></p>'
-    : a.availability === 'not_for_sale' ? '<p class="price-big muted">Collection of the artist — not for sale</p>'
-    : a.price_mode === 'fixed' ? `<p class="price-big">${money(a.price_paise)}</p>`
-    : `<p class="price-big">${a.price_mode === 'contact' ? 'Contact for purchase' : 'Price on request'}</p>`;
-  const others = (await listArtworks({ category: a.category, limit: 4 })).filter((x) => x.slug !== a.slug).slice(0, 3);
+  const f = artFlags(a);
+  const imgs = artImages(a);
+  const cover = imgs.find((i) => i.cover) || imgs[0];
+  const rest = imgs.filter((i) => i !== cover);
+  const [cats, series] = await Promise.all([listArtworkCategories(), a.series_id ? listArtworkSeries({ ids: [a.series_id] }) : Promise.resolve([])]);
+  const cat = cats.find((c) => c.id === a.category_id) || cats.find((c) => c.slug === a.category);
+  const ser = series[0] || null;
+  const labels = [f.sold && ['Sold Out', 'sold'], f.available && !f.sold && ['Available', 'ok'], f.larger && ['Part of a Larger Work', 'info']].filter(Boolean);
+  const priceBlock = f.sold ? '<p class="price-big"><span class="badge sold">Sold Out</span></p>'
+    : f.showPrice && a.price_paise > 0 ? `<p class="price-big">${money(a.price_paise)}</p>`
+    : '<p class="price-big">Price on enquiry</p>';
+  const actions = [];
+  if (buyable(a)) actions.push('<button class="btn" data-add>Add to cart</button><a class="btn ghost" href="' + url('cart.html') + '" data-view-cart hidden>View cart</a>');
+  if (f.sold) actions.push('similar');
+  else {
+    if ((f.enquirePrice || !f.showPrice)) actions.push('price');
+    else if (f.available && !buyable(a)) actions.push('acquire');
+  }
+  if (f.fullImage) actions.push('image');
+  const btn = (k) => (ENQUIRY[k] ? `<a class="btn ${actions.indexOf(k) > 0 ? 'ghost' : ''}" href="#enquire" data-enquire="${k}">${esc(ENQUIRY[k][0])}</a>` : k);
+  const capOf = (im, i) => [VIEW_LABEL[im.view] || '', im.caption].filter(Boolean).join(' — ') || `View ${i + 2}`;
+  const others = ser ? (await listArtworks({ seriesId: ser.id })).filter((x) => x.slug !== a.slug).slice(0, 3)
+    : (await listArtworks({ categoryId: a.category_id || undefined, category: a.category_id ? undefined : a.category, limit: 4 })).filter((x) => x.slug !== a.slug).slice(0, 3);
   view().innerHTML = `
     <section class="section is-ivory artwork-page"><div class="wrap">
-      <nav class="breadcrumbs"><a href="${url('artworks.html')}">Artworks</a><span>/</span><a href="${url('artworks.html?category=' + a.category)}">${esc(cat?.label || '')}</a></nav>
+      ${crumbs([cat && [`artworks.html?category=${encodeURIComponent(cat.slug)}`, cat.title], ser && [`artworks.html?series=${encodeURIComponent(ser.slug)}`, ser.title]])}
       <div class="split top artwork-split">
         <div class="art-media">
-          <button class="frame contain art-main" data-lightbox="art" data-src="${esc(url(imgs[0]))}" data-title="${esc(a.title)}" data-caption="${esc([a.medium, a.dimensions, a.year].filter(Boolean).join(' · '))}"><img src="${esc(url(imgs[0]))}" alt="${esc(a.title)}"></button>
-          ${imgs.length > 1 ? `<div class="thumbs">${imgs.slice(1).map((s, i) => `<button class="frame ratio-1" data-lightbox="art" data-src="${esc(url(s))}" data-title="${esc(a.title)}" data-caption="View ${i + 2}"><img src="${esc(thumb(s))}" alt="" loading="lazy"></button>`).join('')}</div>` : ''}
+          ${cover ? `<button class="frame contain art-main" data-lightbox="art" data-src="${esc(url(cover.src))}" data-title="${esc(a.title)}" data-caption="${esc(cover.caption || [a.medium, a.dimensions, a.year].filter(Boolean).join(' · '))}"><img src="${esc(url(cover.src))}" alt="${esc(cover.caption || a.title)}"></button>` : ''}
+          ${rest.length ? `<div class="thumbs">${rest.map((im, i) => `<button class="frame ratio-1" data-lightbox="art" data-src="${esc(url(im.src))}" data-title="${esc(a.title)}" data-caption="${esc(capOf(im, i))}" title="${esc(capOf(im, i))}"><img src="${esc(thumb(im.src))}" alt="${esc(capOf(im, i))}" loading="lazy"></button>`).join('')}</div>` : ''}
         </div>
         <div class="art-info">
-          <p class="eyebrow">${esc(a.series || cat?.label || 'Artwork')}</p>
+          <p class="eyebrow">${esc(ser?.title || cat?.title || 'Artwork')}</p>
           <h1>${esc(a.title)}</h1>
+          ${a.artist ? `<p class="muted">${esc(a.artist)}</p>` : ''}
+          ${labels.length ? `<div class="flex mt-05">${labels.map(([l, c]) => `<span class="badge ${c}">${esc(l)}</span>`).join('')}</div>` : ''}
           ${priceBlock}
-          <div class="flex mt-1" data-actions>
-            ${buyable(a) ? `<button class="btn" data-add>Add to cart</button><a class="btn ghost" href="${url('cart.html')}" data-view-cart hidden>View cart</a>` : ''}
-            ${a.availability !== 'sold' && a.availability !== 'not_for_sale' && !buyable(a) ? '<a class="btn" href="#enquire">Enquire about this work</a>' : ''}
-          </div>
+          ${f.larger ? `<p class="small muted">This work is part of a larger work${ser ? `: <a href="${url('artworks.html?series=' + encodeURIComponent(ser.slug))}">${esc(ser.title)}</a>` : ''}.</p>` : ''}
+          <div class="flex mt-1" data-actions>${actions.map(btn).join('')}</div>
           <dl class="specs mt-2">
-            ${[['Year', a.year], ['Medium', a.medium], ['Dimensions', a.dimensions], ['Material', a.material], ['Series', a.series], ['Edition', a.edition],
-               ['Authenticity', a.coa ? 'Signed certificate of authenticity' : ''], ['Shipping', a.shipping_info]].filter(([, v]) => v).map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}
+            ${[['Artist', a.artist], ['Year', a.year], ['Medium', a.medium], ['Materials', a.material], ['Dimensions', a.dimensions], ['Series', ser?.title || a.series], ['Edition', a.edition],
+               ['Authenticity', a.coa ? 'Signed certificate of authenticity' : ''], ['Shipping', !f.sold && a.shipping_info]].filter(([, v]) => v).map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}
           </dl>
           ${a.description ? `<div class="prose mt-2"><p>${esc(a.description)}</p></div>` : ''}
           ${a.concept ? `<h3 class="mt-2">Concept</h3><blockquote class="pull">${esc(a.concept)}</blockquote>` : ''}
-          ${a.body ? `<div class="prose">${safeHTML(a.body)}</div>` : ''}
         </div>
       </div>
+      ${a.story ? `<div class="wrap-narrow mt-3"><p class="eyebrow">The story of this work</p><div class="prose">${safeHTML(a.story)}</div></div>` : ''}
+      ${a.provenance || a.notes ? `<div class="wrap-narrow mt-2">${a.provenance ? `<h3 class="h5">Provenance</h3><p>${esc(a.provenance)}</p>` : ''}${a.notes ? `<h3 class="h5 mt-1">Notes</h3><p>${esc(a.notes)}</p>` : ''}</div>` : ''}
     </div></section>
-    ${a.availability !== 'sold' && a.availability !== 'not_for_sale' ? `<section class="section is-parchment" id="enquire"><div class="wrap wrap-narrow">
-      <p class="eyebrow">Enquiry</p><h2>Ask about “${esc(a.title)}”.</h2><div data-form class="mt-2"></div></div></section>` : ''}
-    ${others.length ? `<section class="section is-ivory"><div class="wrap"><div class="section-head"><div><p class="eyebrow">More works</p><h2>From the same body of work.</h2></div>${arrowLink('artworks.html', 'All artworks')}</div>
+    <section class="section is-parchment" id="enquire"><div class="wrap wrap-narrow">
+      <p class="eyebrow">Enquiry</p><h2>Ask about “${esc(a.title)}”.</h2><div data-form class="mt-2"></div></div></section>
+    ${others.length ? `<section class="section is-ivory"><div class="wrap"><div class="section-head"><div><p class="eyebrow">More works</p><h2>From the same body of work.</h2></div>${arrowLink(ser ? 'artworks.html?series=' + encodeURIComponent(ser.slug) : 'artworks.html', ser ? 'The whole series' : 'All artworks')}</div>
       <div class="grid grid-3">${others.map(workCard).join('')}</div></div></section>` : ''}`;
   const add = $('[data-add]');
   if (add) {
@@ -104,11 +181,12 @@ async function artwork() {
     add.onclick = () => { cart.add(a.slug); sync(); }; sync();
   }
   const fm = $('[data-form]');
-  if (fm) {
-    fm.innerHTML = formHTML([...contactFields(), { name: 'country', label: 'Country' }, { name: 'message', label: 'Message', type: 'textarea', full: true, rows: 5, value: `I am interested in “${a.title}”.` }], { submit: 'Send enquiry' });
-    bindRequestForm($('form', fm), 'artwork_enquiry', (v) => ({ subject: `Artwork: ${a.title}`, data: { artwork: a.slug, artwork_title: a.title, country: v.country, message: v.message } }),
-      'Thank you — your enquiry about this work has been received. We will reply by email with price and shipping details.');
-  }
+  const first = actions.find((k) => ENQUIRY[k]) || 'acquire';
+  let kind = first;
+  fm.innerHTML = formHTML([...contactFields(), { name: 'country', label: 'Country' }, { name: 'message', label: 'Message', type: 'textarea', full: true, rows: 5, value: ENQUIRY[first][1](a.title) }], { submit: 'Send enquiry' });
+  $$('[data-enquire]').forEach((b) => { b.addEventListener('click', () => { kind = b.dataset.enquire; const m = $('textarea[name=message]', fm); if (m) m.value = ENQUIRY[kind][1](a.title); }); });
+  bindRequestForm($('form', fm), 'artwork_enquiry', (v) => ({ subject: `${ENQUIRY[kind][0]}: ${a.title}`, data: { artwork: a.slug, artwork_title: a.title, enquiry: kind, country: v.country, message: v.message } }),
+    'Thank you — your enquiry about this work has been received. We will reply by email.');
 }
 
 /* ------------------------------------------------------------- cart ----- */
@@ -123,7 +201,7 @@ async function loadCart() {
 }
 
 const lines = (items, removable) => items.map((a) => `<div class="cart-line">
-  <img src="${esc(thumb(a.images?.[0]))}" alt="" loading="lazy">
+  <img src="${esc(thumb(artCover(a)))}" alt="" loading="lazy">
   <div><a href="${url('artwork.html?slug=' + a.slug)}"><strong>${esc(a.title)}</strong></a><div class="small muted">${esc([a.medium, a.dimensions, a.year].filter(Boolean).join(' · '))}</div></div>
   <div class="right">${money(a.price_paise)}${removable ? `<button class="link small d-block" data-remove="${esc(a.slug)}">Remove</button>` : ''}</div></div>`).join('');
 

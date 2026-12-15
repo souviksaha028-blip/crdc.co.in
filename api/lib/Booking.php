@@ -211,7 +211,7 @@ final class Booking
             $sub = 0;
             $ship = 0;
             foreach ($arts as $a) {
-                $items[] = ['artwork_id' => $a['id'], 'title' => $a['title'], 'slug' => $a['slug'], 'price_paise' => $a['price_paise'], 'image' => $a['images'][0] ?? null];
+                $items[] = ['artwork_id' => $a['id'], 'title' => $a['title'], 'slug' => $a['slug'], 'price_paise' => $a['price_paise'], 'image' => Artworks::coverSrc($a['images'] ?? [])];
                 $sub += (int) $a['price_paise'];
                 $ship += (int) $a['shipping_paise'];
             }

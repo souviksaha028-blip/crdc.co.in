@@ -361,7 +361,7 @@ await step('administrator: creates an employee and a collaborator with an initia
 
   await denied(manage(alice, { action: 'list' }), 'a customer cannot open roles & permissions');
   const cat = ok(await manage(boss, { action: 'catalog' }));
-  assert.deepEqual(cat.slice(0, 7).map((c) => c.label), ['Content & Posts', 'Daily Journal', 'Research', 'Bookings', 'Calendar', 'Requests & Quotes', 'Artworks']);
+  assert.deepEqual(cat.slice(0, 7).map((c) => c.label), ['Content & Posts', 'Daily Journal', 'Research', 'Bookings', 'Calendar', 'Requests & Quotes', 'Artwork Management']);
 
   await denied(manage(boss, { action: 'create', email: 'emma@example.com', full_name: 'Emma', staff_type: 'employee', password: EMMA_PW, password_confirm: 'different 123' }), 'passwords must match');
   await denied(manage(boss, { action: 'create', email: 'emma@example.com', full_name: 'Emma', staff_type: 'employee', password: 'short' }), 'weak passwords are refused');
@@ -840,6 +840,84 @@ await step('media: originals are kept, edits are new versions, usage is checked 
   assert.equal(ok(await media(boss, { action: 'get', id: ed.id })).usage.length, 0);
   ok(await media(boss, { action: 'delete', id: ed.id }));
   assert.equal(ok(await media(boss, { action: 'get', id: orig.id })).versions.length, 1, 'the original stays');
+});
+
+// --------------------------------------------------------------------------- Artwork Management --
+let sculptureId, seriesId, artId;
+await step('artworks: category -> series -> artwork; staff need the categories & series permission; drafts only', async () => {
+  await denied(drafts(nina, { action: 'save', kind: 'artwork_categories', op: 'create', data: { slug: 'sculpture-x', title: 'Sculpture' } }), 'categories need artworks.taxonomy');
+  ok(await manage(boss, { action: 'update', user_id: ninaId, category: 'artworks', actions: ['artworks.view', 'artworks.create', 'artworks.edit', 'artworks.taxonomy', 'artworks.images'] }));
+  assert.ok((await nina.from('artwork_categories').insert({ slug: 'direct', title: 'Direct', status: 'published' })).error, 'staff never write public content directly');
+  const c = ok(await drafts(nina, { action: 'save', kind: 'artwork_categories', op: 'create', data: { slug: 'marble-works', title: 'Marble Works', summary: 'Carved stone' } })).revision;
+  ok(await drafts(nina, { action: 'submit', id: c.id }));
+  assert.equal(ok(await anon.from('artwork_categories').select('id').eq('slug', 'marble-works')).length, 0, 'not public before approval');
+  sculptureId = ok(await review(boss, { action: 'approve', id: c.id })).revision.target_id;
+  seriesId = ok(await boss.from('artwork_series').insert({ slug: 'eroded-forms', title: 'Eroded Forms', category_id: sculptureId, artist: 'Souvik Saha', year: '2024',
+    artist_statement: '<p>Stone keeps time.</p>', related_research: [], status: 'published' }).select().single()).id;
+  const pub = ok(await anon.from('artwork_series').select('title, artist_statement, photos').eq('slug', 'eroded-forms').single());
+  assert.equal(pub.artist_statement, '<p>Stone keeps time.</p>');
+  assert.deepEqual(pub.photos, [], 'list columns default to []');
+});
+
+await step('artworks: price stays on the server unless "Show price to public" is Yes; private photographs hidden', async () => {
+  const imgs = [{ src: 'media/edited/2026-12/front.jpg', caption: 'Front', view: 'front' }, { src: 'media/edited/2026-12/back.jpg', view: 'back', public: false, cover: true }, 'media/edited/2026-12/side.jpg'];
+  const a = ok(await boss.from('artworks').insert({ slug: 'relief-1', title: 'Relief I', series_id: seriesId, images: imgs, price_paise: 4500000, show_price: false,
+    st_enquiry_price: true, status: 'published' }).select().single());
+  artId = a.id;
+  assert.equal(a.category_id, sculptureId, 'the series sets the category');
+  assert.equal(a.category, 'marble-works'); assert.equal(a.series, 'Eroded Forms');
+  assert.equal(a.price_mode, 'on_request', 'the older column follows the flags');
+  assert.equal(a.images.filter((i) => i.cover).length, 1);
+  assert.equal(a.images[0].cover, true, 'a private photograph cannot be the cover');
+  const seen = ok(await anon.from('artworks').select('*').eq('slug', 'relief-1').single());
+  assert.equal(seen.price_paise, null, 'hidden price removed for visitors');
+  assert.equal(seen.images.length, 2, 'private photograph removed');
+  assert.equal(ok(await anon.from('artworks').select('price_paise').eq('slug', 'relief-1').single()).price_paise, null, 'also when asked for the column alone');
+  const emb = ok(await anon.from('artwork_series').select('title, artworks(slug, price_paise)').eq('slug', 'eroded-forms').single());
+  assert.equal(emb.artworks[0].price_paise, null, 'and inside embedded rows');
+  assert.ok((await anon.from('artworks').select('id').gt('price_paise', 1000)).error, 'visitors cannot search by price');
+  assert.ok((await anon.from('artworks').select('id').order('price_paise')).error, 'or sort by it');
+  assert.equal(ok(await nina.from('artworks').select('price_paise').eq('id', artId).single()).price_paise, 4500000, 'staff with view see it');
+  await denied(boss.from('artworks').update({ show_price: true, price_paise: null }).eq('id', artId).then((r) => r), 'showing a price needs a price');
+  ok(await boss.from('artworks').update({ show_price: true }).eq('id', artId));
+  assert.equal(ok(await anon.from('artworks').select('price_paise, price_mode').eq('slug', 'relief-1').single()).price_paise, 4500000, 'shown when Yes');
+});
+
+await step('artworks: independent status flags; Sold Out stays in the archive; orders keep the flags in step', async () => {
+  const r = ok(await boss.from('artworks').update({ st_sold_out: true, st_part_of_larger: true, st_enquiry_image: true }).eq('id', artId).select().single());
+  assert.equal(r.availability, 'sold'); assert.equal(r.st_available, false, 'sold is not available');
+  assert.equal(r.st_part_of_larger && r.st_enquiry_image, true, 'the other flags stay as set');
+  assert.equal(ok(await anon.from('artworks').select('id').eq('slug', 'relief-1')).length, 1, 'sold works stay public');
+  await mysql(`UPDATE artworks SET availability = 'available' WHERE id = '${artId}'`);   // (database only: no hook)
+  ok(await boss.from('artworks').update({ availability: 'reserved' }).eq('id', artId));
+  const r2 = ok(await boss.from('artworks').select('st_sold_out, st_available').eq('id', artId).single());
+  assert.deepEqual(r2, { st_sold_out: false, st_available: false }, 'a reservation updates the flags');
+});
+
+await step('artworks: prices, photographs and details each need their own permission (drafts too)', async () => {
+  await denied(drafts(nina, { action: 'save', kind: 'artworks', target_id: artId, data: { price_paise: 100 } }), 'price needs artworks.price');
+  await denied(drafts(nina, { action: 'save', kind: 'artworks', target_id: artId, data: { st_sold_out: true } }), 'status needs artworks.details');
+  const d = ok(await drafts(nina, { action: 'save', kind: 'artworks', target_id: artId, data: { story: '<p>Found in a quarry.</p>', images: [{ src: 'media/edited/2026-12/new.jpg' }] } })).revision;
+  ok(await drafts(nina, { action: 'submit', id: d.id }));
+  ok(await review(boss, { action: 'approve', id: d.id }));
+  const r = ok(await boss.from('artworks').select('story, images, status').eq('id', artId).single());
+  assert.equal(r.story, '<p>Found in a quarry.</p>'); assert.equal(r.images[0].src, 'media/edited/2026-12/new.jpg'); assert.equal(r.status, 'published');
+  const ins = await drafts(nina, { action: 'save', kind: 'artworks', op: 'create', data: { slug: 'n1', title: 'N1', price_paise: 5 } });
+  assert.ok(ins.error, 'a new artwork with a price needs artworks.price');
+  const n2 = ok(await drafts(nina, { action: 'save', kind: 'artworks', op: 'create', data: { slug: 'n2', title: 'N2', series_id: seriesId } })).revision;
+  ok(await drafts(nina, { action: 'submit', id: n2.id }));
+  ok(await review(boss, { action: 'approve', id: n2.id }));
+  assert.equal(await mysql("SELECT CONCAT(category_id = '" + sculptureId + "', show_price, st_available) FROM artworks WHERE slug = 'n2'"), '101');
+  const log = await mysql(`SELECT COUNT(*) FROM audit_log WHERE section = 'artworks' AND actor = '${ninaId}'`);
+  assert.ok(Number(log) >= 3, 'every staff step is in the activity log');
+});
+
+await step('artworks: old category and series words become real categories and series (import / upgrade)', async () => {
+  const a = ok(await boss.from('artworks').insert({ slug: 'old-way', title: 'Old way', category: 'paintings', series: 'Green After Rain', images: ['assets/x.jpg'], price_mode: 'fixed', price_paise: 120000, availability: 'available', status: 'published' }).select().single());
+  assert.ok(a.category_id && a.series_id);
+  assert.equal(a.show_price, true); assert.equal(a.st_available, true);
+  assert.equal(a.images[0].src, 'assets/x.jpg'); assert.equal(a.images[0].cover, true);
+  assert.equal(await mysql("SELECT category_id FROM artwork_series WHERE slug = 'green-after-rain'"), a.category_id);
 });
 
 await step('administrator: full access, sees bank details, old section permissions still understood', async () => {

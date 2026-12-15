@@ -3,7 +3,7 @@
    CRDC — Homepage
    ========================================================================== */
 import { $, $$, esc, url, thumb, money, fmtDate, reveal, arrowLink, validate, formData, setBusy, notice, showError, icon } from '../components.js';
-import { getSetting, listArtworks, listEntries, listServiceCategories, submitRequest } from '../database.js';
+import { getSetting, listArtworks, listEntries, listServiceCategories, submitRequest, artCover, artPriceLabel } from '../database.js';
 import { captchaToken } from '../captcha.js';
 import { diaryCard, entryDay } from '../journal-view.js';
 
@@ -13,10 +13,9 @@ export function bindText(data, scope = document) {
 }
 
 export function workCard(a) {
-  const img = a.images?.[0];
-  const price = a.availability === 'sold' ? '<span class="badge sold">Sold</span>'
-    : a.availability === 'not_for_sale' ? '<span class="muted">Collection of the artist</span>'
-    : a.price_mode === 'fixed' ? money(a.price_paise) : a.price_mode === 'contact' ? 'Contact for purchase' : 'Price on request';
+  const img = artCover(a);
+  const label = artPriceLabel(a);
+  const price = label === null ? money(a.price_paise) : label;
   return `<a class="work-card" href="${url('artwork.html?slug=' + encodeURIComponent(a.slug))}">
     <div class="frame ratio-4x5 contain"><img src="${esc(thumb(img))}" alt="${esc(a.title)}, ${esc(a.medium || '')}" loading="lazy"></div>
     <h3>${esc(a.title)}</h3>

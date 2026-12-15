@@ -102,10 +102,70 @@ export async function getEntry(collection, slug) {
 }
 
 /* ------------------------------------------------------------- artworks -- */
+/* Visitors browse ARTWORK CATEGORY → ARTWORK SERIES → ARTWORK. Without a database (GitHub Pages
+   preview), categories and series are built from the starter content. */
+const slugOf = (s) => String(s || '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+/** Photographs of an artwork as objects; strings (older rows) become public photographs. */
+export const artImages = (a) => (a?.images || []).map((im) => (typeof im === 'string' ? { src: im, public: true } : im)).filter((im) => im?.src && im.public !== false);
+/** The cover photograph's address. */
+export const artCover = (a) => { const l = artImages(a); return (l.find((i) => i.cover) || l[0])?.src || null; };
+/** The flags, with the older columns as a fallback. */
+export const artFlags = (a) => ({
+  available: a.st_available ?? a.availability === 'available', sold: a.st_sold_out ?? a.availability === 'sold',
+  larger: !!a.st_part_of_larger, fullImage: !!a.st_enquiry_image,
+  enquirePrice: a.st_enquiry_price ?? a.price_mode === 'on_request',
+  showPrice: a.show_price ?? (a.price_mode === 'fixed'),
+});
+/** What a card shows where the price goes. */
+export const artPriceLabel = (a) => {
+  const f = artFlags(a);
+  if (f.sold) return '<span class="badge sold">Sold Out</span>';
+  if (f.showPrice && a.price_paise > 0) return null;   // the caller formats the price
+  if (f.enquirePrice || !f.showPrice) return 'Enquire for price';
+  return '';
+};
+function seedTaxonomy() {
+  const cats = SEED.ARTWORK_CATEGORIES.map((c, i) => ({ id: c.slug, slug: c.slug, title: c.label, status: 'published', sort: i }));
+  const series = [];
+  for (const a of SEED.ARTWORKS) {
+    if (!a.series) continue;
+    const id = slugOf(a.series);
+    if (!series.some((s) => s.id === id)) series.push({ id, slug: id, title: a.series, category_id: a.category, status: 'published', sort: series.length, photos: [], videos: [], related_research: [], related_artworks: [] });
+  }
+  return { cats, series };
+}
+const seedWork = (a) => withId({ ...a, category_id: a.category_id ?? a.category, series_id: a.series_id ?? (a.series ? slugOf(a.series) : null) });
+
+export async function listArtworkCategories() {
+  if (!isConfigured()) return seedTaxonomy().cats;
+  const db = await supabase();
+  return must(await db.from('artwork_categories').select('*').eq('status', 'published').order('sort'));
+}
+export async function getArtworkCategory(slug) {
+  if (!isConfigured()) return seedTaxonomy().cats.find((c) => c.slug === slug) || null;
+  const db = await supabase();
+  return must(await db.from('artwork_categories').select('*').eq('slug', slug).eq('status', 'published').maybeSingle());
+}
+export async function listArtworkSeries(opts = {}) {
+  if (!isConfigured()) { const l = seedTaxonomy().series; return opts.categoryId ? l.filter((s) => s.category_id === opts.categoryId) : l; }
+  const db = await supabase();
+  let q = db.from('artwork_series').select('*').eq('status', 'published').order('sort');
+  if (opts.categoryId) q = q.eq('category_id', opts.categoryId);
+  if (opts.ids) q = q.in('id', opts.ids);
+  return must(await q);
+}
+export async function getArtworkSeries(slug) {
+  if (!isConfigured()) return seedTaxonomy().series.find((s) => s.slug === slug) || null;
+  const db = await supabase();
+  return must(await db.from('artwork_series').select('*').eq('slug', slug).eq('status', 'published').maybeSingle());
+}
 export async function listArtworks(opts = {}) {
   if (!isConfigured()) {
-    let rows = SEED.ARTWORKS.filter((a) => a.status === 'published').map(withId);
+    let rows = SEED.ARTWORKS.filter((a) => a.status === 'published').map(seedWork);
     if (opts.category) rows = rows.filter((a) => a.category === opts.category);
+    if (opts.categoryId) rows = rows.filter((a) => a.category_id === opts.categoryId);
+    if (opts.seriesId !== undefined) rows = rows.filter((a) => (a.series_id ?? null) === opts.seriesId);
+    if (opts.ids) rows = rows.filter((a) => opts.ids.includes(a.id));
     if (opts.featured) rows = rows.filter((a) => a.featured);
     rows.sort(byOrder);
     return opts.limit ? rows.slice(0, opts.limit) : rows;
@@ -113,12 +173,15 @@ export async function listArtworks(opts = {}) {
   const db = await supabase();
   let q = db.from('artworks').select('*').eq('status', 'published').order('sort');
   if (opts.category) q = q.eq('category', opts.category);
+  if (opts.categoryId) q = q.eq('category_id', opts.categoryId);
+  if (opts.seriesId === null) q = q.is('series_id', null); else if (opts.seriesId) q = q.eq('series_id', opts.seriesId);
+  if (opts.ids) q = q.in('id', opts.ids);
   if (opts.featured) q = q.eq('featured', true);
   if (opts.limit) q = q.limit(opts.limit);
   return must(await q);
 }
 export async function getArtwork(slug) {
-  if (!isConfigured()) { const a = SEED.ARTWORKS.find((x) => x.slug === slug); return a ? withId(a) : null; }
+  if (!isConfigured()) { const a = SEED.ARTWORKS.find((x) => x.slug === slug); return a ? seedWork(a) : null; }
   const db = await supabase();
   return must(await db.from('artworks').select('*').eq('slug', slug).maybeSingle());
 }

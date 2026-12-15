@@ -144,6 +144,95 @@ try {
     $hadMedia = (int) $pdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'media_assets'")->fetchColumn();
     $pdo->exec((string) file_get_contents(dirname(__DIR__) . '/database/mysql/studio.sql'));
     if (!$hadMedia) $say('database upgraded: Media Library and Creative Editor added');
+    // Artwork Management: categories -> series -> artworks, five status flags, "show price to public".
+    $hadArtCats = (int) $pdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'artwork_categories'")->fetchColumn();
+    $pdo->exec((string) file_get_contents(dirname(__DIR__) . '/database/mysql/artworks.sql'));
+    $artCols = ['artist' => 'VARCHAR(255) NULL', 'story' => 'MEDIUMTEXT NULL', 'provenance' => 'MEDIUMTEXT NULL', 'notes' => 'MEDIUMTEXT NULL',
+        'category_id' => 'CHAR(36) NULL', 'series_id' => 'CHAR(36) NULL', 'st_available' => 'TINYINT(1) NOT NULL DEFAULT 1', 'st_sold_out' => 'TINYINT(1) NOT NULL DEFAULT 0',
+        'st_part_of_larger' => 'TINYINT(1) NOT NULL DEFAULT 0', 'st_enquiry_image' => 'TINYINT(1) NOT NULL DEFAULT 0', 'st_enquiry_price' => 'TINYINT(1) NOT NULL DEFAULT 0',
+        'show_price' => 'TINYINT(1) NOT NULL DEFAULT 0'];
+    $addedA = 0;
+    foreach ($artCols as $col => $def) {
+        $has = (int) $pdo->query("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'artworks' AND column_name = '$col'")->fetchColumn();
+        if (!$has) { $pdo->exec("ALTER TABLE artworks ADD COLUMN $col $def"); $addedA++; }
+    }
+    foreach (['artworks_category_idx' => '(category_id, sort)', 'artworks_series_idx' => '(series_id, sort)'] as $idx => $cols) {
+        $has = (int) $pdo->query("SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = 'artworks' AND index_name = '$idx'")->fetchColumn();
+        if (!$has) $pdo->exec("ALTER TABLE artworks ADD KEY $idx $cols");
+    }
+    foreach (['artworks_category_fk' => 'FOREIGN KEY (category_id) REFERENCES artwork_categories(id) ON DELETE SET NULL',
+              'artworks_series_fk' => 'FOREIGN KEY (series_id) REFERENCES artwork_series(id) ON DELETE SET NULL'] as $fk => $def) {
+        $has = (int) $pdo->query("SELECT COUNT(*) FROM information_schema.TABLE_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE() AND TABLE_NAME = 'artworks' AND CONSTRAINT_NAME = '$fk'")->fetchColumn();
+        if (!$has) $pdo->exec("ALTER TABLE artworks ADD CONSTRAINT $fk $def");
+    }
+    if (!$hadArtCats || $addedA) $say('database upgraded: artwork categories, series, status flags and price visibility');
+    // Once: the old category / series words become real categories and series, and the old
+    // availability and price display become the new flags. Nothing is removed.
+    $convertArtworks = function () use ($pdo, $say): void {
+        $uuid = function (): string { $b = random_bytes(16); $b[6] = chr((ord($b[6]) & 0x0f) | 0x40); $b[8] = chr((ord($b[8]) & 0x3f) | 0x80); return vsprintf('%s%s-%s-%s-%s-%s%s%s', str_split(bin2hex($b), 4)); };
+        $slug = fn(string $s): string => trim((string) preg_replace('/[^a-z0-9]+/', '-', strtolower($s)), '-') ?: 'series';
+        $labels = ['paintings' => 'Paintings', 'drawings' => 'Drawings', 'sculpture' => 'Sculptures', 'marble' => 'Marble artworks', 'limited' => 'Limited editions',
+            'prints' => 'Prints', 'experimental' => 'Experimental artworks', 'research' => 'Research-based artworks'];
+        $catIds = [];
+        $sort = 0;
+        $rows = $pdo->query('SELECT id, category, series, images, availability, price_mode FROM artworks')->fetchAll(\PDO::FETCH_ASSOC);
+        $insCat = $pdo->prepare("INSERT INTO artwork_categories (id, slug, title, status, sort) VALUES (?, ?, ?, 'published', ?)");
+        $insSer = $pdo->prepare("INSERT INTO artwork_series (id, slug, category_id, title, photos, videos, related_research, related_artworks, status, sort) VALUES (?, ?, ?, ?, '[]', '[]', '[]', '[]', 'published', ?)");
+        $upd = $pdo->prepare('UPDATE artworks SET category_id = ?, series_id = ?, images = ?, st_available = ?, st_sold_out = ?, st_enquiry_price = ?, show_price = ? WHERE id = ?');
+        $serIds = [];
+        foreach ($rows as $r) {
+            $cat = trim((string) $r['category']);
+            $catId = null;
+            if ($cat !== '') {
+                if (!isset($catIds[$cat])) {
+                    $found = $pdo->prepare('SELECT id FROM artwork_categories WHERE slug = ?'); $found->execute([$cat]);
+                    $catIds[$cat] = $found->fetchColumn() ?: null;
+                    if (!$catIds[$cat]) { $catIds[$cat] = $uuid(); $insCat->execute([$catIds[$cat], $cat, $labels[$cat] ?? ucfirst(str_replace('-', ' ', $cat)), ++$sort]); }
+                }
+                $catId = $catIds[$cat];
+            }
+            $ser = trim((string) $r['series']);
+            $serId = null;
+            if ($ser !== '') {
+                $k = $cat . '|' . mb_strtolower($ser);
+                if (!isset($serIds[$k])) {
+                    $s0 = $slug($ser); $s = $s0;
+                    for ($i = 2; ; $i++) { $q = $pdo->prepare('SELECT 1 FROM artwork_series WHERE slug = ?'); $q->execute([$s]); if (!$q->fetchColumn()) break; $s = $s0 . '-' . $i; }
+                    $serIds[$k] = $uuid();
+                    $insSer->execute([$serIds[$k], $s, $catId, $ser, count($serIds)]);
+                }
+                $serId = $serIds[$k];
+            }
+            $imgs = json_decode((string) $r['images'], true);
+            $out = [];
+            foreach (is_array($imgs) ? $imgs : [] as $i => $im) {
+                $im = is_string($im) ? ['src' => $im] : (is_array($im) ? $im : []);
+                if (empty($im['src'])) continue;
+                $out[] = ['src' => (string) $im['src'], 'caption' => (string) ($im['caption'] ?? ''), 'view' => '', 'public' => true, 'cover' => $i === 0];
+            }
+            $sold = $r['availability'] === 'sold';
+            $upd->execute([$catId, $serId, json_encode($out, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), $r['availability'] === 'available' ? 1 : 0, $sold ? 1 : 0,
+                $r['price_mode'] === 'on_request' ? 1 : 0, $r['price_mode'] === 'fixed' ? 1 : 0, $r['id']]);
+        }
+        $say('artworks upgraded: ' . count($catIds) . ' categories and ' . count($serIds) . ' series made from ' . count($rows) . ' artwork(s)');
+    };
+    if (!(int) $pdo->query("SELECT COUNT(*) FROM counters WHERE name = 'upgrade:artwork-taxonomy'")->fetchColumn()) {
+        $convertArtworks();
+        $pdo->exec("INSERT INTO counters (name, value) VALUES ('upgrade:artwork-taxonomy', 1)");
+    }
+    // Once: "details, images & prices" became separate actions (images, price) plus categories & series.
+    if (!(int) $pdo->query("SELECT COUNT(*) FROM counters WHERE name = 'upgrade:artwork-perms'")->fetchColumn()) {
+        $n = 0;
+        foreach ($pdo->query("SELECT id, permissions FROM profiles WHERE role NOT IN ('customer','admin') AND permissions IS NOT NULL")->fetchAll(\PDO::FETCH_ASSOC) as $p) {
+            $tok = array_values(array_filter(array_map('trim', explode(',', (string) $p['permissions']))));
+            if (!in_array('artworks.details', $tok, true)) continue;
+            $new = array_values(array_unique(array_merge($tok, ['artworks.images', 'artworks.price'])));
+            $pdo->prepare('UPDATE profiles SET permissions = ? WHERE id = ?')->execute([implode(',', $new), $p['id']]);
+            $n++;
+        }
+        $pdo->exec("INSERT INTO counters (name, value) VALUES ('upgrade:artwork-perms', 1)");
+        if ($n) $say("permissions upgraded: artwork images and prices kept for $n staff member(s)");
+    }
     // Once: the Daily Journal and the Creative Editor became their own permission categories. Staff keep
     // what they could do before (journal posts were part of Content & Posts; images part of each section).
     $done = (int) $pdo->query("SELECT COUNT(*) FROM counters WHERE name = 'upgrade:studio-perms'")->fetchColumn();
@@ -200,6 +289,7 @@ try {
         if ($services === 0 && $users === 0) {
             $pdo->exec((string) file_get_contents(dirname(__DIR__) . '/database/mysql/seed.sql'));
             $say('starter content loaded: ' . (int) $pdo->query('SELECT COUNT(*) FROM services')->fetchColumn() . ' services');
+            $convertArtworks();   // the starter artworks are written the older way
         } else {
             $say('starter content skipped: the database already has content');
         }

@@ -38,6 +38,8 @@ export function editorUrl(r) {
     case 'entries': return r.section === 'research' ? `admin/research.html?${q}` : r.section === 'journal' || (r.data?.collection || r.base?.collection) === 'journal' ? `admin/journal.html?${q}`
       : `admin/content.html?c=${encodeURIComponent(r.data?.collection || r.base?.collection || 'concepts')}&${q}`;
     case 'artworks': return `admin/artworks.html?${q}`;
+    case 'artwork_series': return `admin/artworks.html?tab=series&${q}`;
+    case 'artwork_categories': return `admin/artworks.html?tab=categories&${q}`;
     case 'services': case 'service_categories': return `admin/pricing.html?${q}`;
     case 'courses': return `admin/courses.html?${q}`;
     case 'site_settings': return `admin/settings.html?${q}`;

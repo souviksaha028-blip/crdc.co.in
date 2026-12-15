@@ -386,3 +386,13 @@ button.je-card { cursor: pointer; }
 .btn.danger { color: #8a2d2d; border-color: rgba(138, 45, 45, .5); }
 .ml [hidden] { display: none !important; }
 .ml-grid > .notice, .ml-grid > .empty, .ml-grid > p { grid-column: 1 / -1; }
+
+/* Artwork Management: supporting photographs (view, public, cover) and the section tabs */
+.gallery-list { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); }
+.img-item .img-meta { display: flex; flex-wrap: wrap; gap: .3rem .7rem; align-items: center; margin-top: .35rem; }
+.img-item .img-meta select { font-size: .78rem; padding: .25rem .4rem; width: 100%; }
+.img-item .img-meta .check { font-size: .78rem; }
+.admin-tabs { display: flex; gap: .3rem; border-bottom: 1px solid var(--line); margin-bottom: 1.2rem; flex-wrap: wrap; }
+.admin-tabs a { padding: .6rem 1rem; text-decoration: none; color: var(--muted); border-bottom: 2px solid transparent; margin-bottom: -1px; font-weight: 500; }
+.admin-tabs a.is-active { color: var(--midnight); border-color: var(--gold); }
+.status-flags { display: flex; flex-wrap: wrap; gap: .3rem; }

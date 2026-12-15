@@ -172,7 +172,7 @@ final class Activity
         return match ($table) {
             'entries' => Access::entryCat($row),
             'site_settings' => Access::settingCat((string) ($row['key'] ?? '')) ?? 'settings',
-            'artworks' => 'artworks',
+            'artworks', 'artwork_categories', 'artwork_series' => 'artworks',
             'services', 'service_categories' => 'pricing',
             'courses', 'course_registrations' => 'courses',
             'bookings', 'booking_settings' => 'bookings',

@@ -23,6 +23,7 @@ final class Hooks
         'booking_settings' => ['daily_breaks' => '[{"start":"13:00","end":"14:00"}]'],
         'bookings' => ['attachments' => '[]'],
         'artworks' => ['images' => '[]'],
+        'artwork_series' => ['photos' => '[]', 'videos' => '[]', 'related_research' => '[]', 'related_artworks' => '[]'],
         'orders' => ['items' => '[]', 'shipping_address' => '{}', 'tracking' => '{}'],
         'requests' => ['data' => '{}', 'attachments' => '[]'],
         'quotes' => ['items' => '[]', 'tax' => '{}'],
@@ -99,6 +100,9 @@ final class Hooks
             case 'invoices':
                 $row = Quotes::invoiceTax($row);
                 break;
+            case 'artworks':
+                $row = Artworks::beforeWrite(null, $row);
+                break;
         }
         return $row;
     }
@@ -108,6 +112,9 @@ final class Hooks
     public static function beforeUpdate(string $table, array $old, array $new): array
     {
         switch ($table) {
+            case 'artworks':
+                $new = Artworks::beforeWrite($old, $new);
+                break;
             case 'profiles':        // profiles_guard
                 if (($new['role'] ?? null) !== ($old['role'] ?? null) && !Ctx::$service && !Ctx::isAdmin()) {
                     self::raise('Only an administrator can change roles');

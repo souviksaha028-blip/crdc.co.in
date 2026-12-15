@@ -83,17 +83,34 @@ export function fieldHTML(f, values) {
     case 'json': return wrap(`${lab}<textarea id="${id}" rows="${f.rows || 8}" class="mono">${esc(JSON.stringify(v ?? f.empty ?? {}, null, 2))}</textarea>`, 'full');
     case 'image': case 'file': return wrap(`${lab}<div class="media-in"><input id="${id}" value="${esc(v || '')}" placeholder="${f.type === 'image' ? 'assets/images/… or uploaded URL' : 'Document URL'}">
       <button type="button" class="btn small ghost" data-upload="${f.type === 'image' ? 'image/*' : ''}">Upload</button>${f.type === 'image' ? `<button type="button" class="btn small ghost" data-edit-media ${v ? '' : 'hidden'}>Edit</button><img class="media-prev" src="${esc(v ? url(v) : '')}" alt="" ${v ? '' : 'hidden'}>` : ''}</div>`, f.full ? 'full' : '');
-    case 'images': return wrap(`<span class="label">${esc(f.label)}</span><div class="img-list" data-images>${(v || []).map((it) => imgItem(typeof it === 'string' ? { src: it } : it, f.captions !== false)).join('')}</div>
-      <button type="button" class="btn small ghost mt-1" data-add-images="${f.captions !== false ? 1 : 0}">Add images</button>`, 'full');
+    case 'video': return wrap(`${lab}<div class="media-in"><input id="${id}" value="${esc(v || '')}" placeholder="Uploaded video URL"><button type="button" class="btn small ghost" data-upload="video/*">Upload</button></div>`, f.full ? 'full' : '');
+    case 'images': return wrap(`<span class="label">${esc(f.label)}</span>${f.gallery ? '<p class="hint mb-05">Drag to reorder. Every photograph opens in the CRDC Creative Editor; the original upload is always kept.</p>' : ''}<div class="img-list ${f.gallery ? 'gallery-list' : ''}" data-images ${f.gallery ? 'data-gallery' : ''}>${(v || []).map((it) => imgItem(typeof it === 'string' ? { src: it } : it, f.captions !== false, f.gallery)).join('')}</div>
+      <button type="button" class="btn small ghost mt-1" data-add-images="${f.captions !== false ? 1 : 0}">Add ${f.gallery ? 'photographs' : 'images'}</button>`, 'full');
     case 'repeater': return wrap(`<span class="label">${esc(f.label)}</span><div class="rep" data-rep>${(v || []).map((it) => repItem(f, it)).join('')}</div>
       <button type="button" class="btn small ghost" data-rep-add>Add ${esc(f.item || 'item')}</button><template>${repItem(f, {})}</template>`, 'full');
     case 'hsn': wireHsnPicker(); return wrap(`${lab}${hsnInput(v, { id, kind: f.kind || '' })}`);
-    case 'readonly': return wrap(`<span class="label">${esc(f.label)}</span><div class="ro">${esc(v ?? '—')}</div>`);
+    case 'readonly': return wrap(`<span class="label">${esc(f.label)}</span><div class="ro">${roValue(f, v)}</div>`);
     default: return wrap(`${lab}<input id="${id}" type="${f.type === 'slug' ? 'text' : f.type || 'text'}" value="${esc(v ?? '')}" ${req} ${f.placeholder ? `placeholder="${esc(f.placeholder)}"` : ''} ${f.type === 'slug' ? 'pattern="[a-z0-9][a-z0-9-]*"' : ''}>`);
   }
 }
-const imgItem = (it, captions) => `<div class="img-item" draggable="true"><img src="${esc(url(it.src))}" alt=""><input type="hidden" value="${esc(it.src)}"><button type="button" class="img-edit" data-edit-media title="Open in the Creative Editor">Edit</button>
-  ${captions ? `<input class="cap" value="${esc(it.caption || '')}" placeholder="Caption">` : ''}<button type="button" class="icon-btn" data-rm-img aria-label="Remove">${icon.close}</button></div>`;
+/** A value shown read-only (fields this person may not change). */
+function roValue(f, v) {
+  if (v == null || v === '') return '—';
+  if (typeof v === 'boolean') return v ? 'Yes' : 'No';
+  if (f.gallery && Array.isArray(v)) return `<div class="img-list gallery-list">${v.map((it) => `<div class="img-item"><img src="${esc(url(it.src || it))}" alt=""><div class="small">${esc([it.caption, it.public === false ? 'private' : '', it.cover ? 'cover' : ''].filter(Boolean).join(' · '))}</div></div>`).join('')}</div>`;
+  if (f.money && typeof v === 'number') return esc('₹' + (v / 100).toLocaleString('en-IN'));
+  if (Array.isArray(f.options)) { const o = f.options.find((x) => String(Array.isArray(x) ? x[0] : x) === String(v)); if (o) return esc(Array.isArray(o) ? o[1] : o); }
+  if (typeof v === 'object') return esc(JSON.stringify(v));
+  return esc(v);
+}
+/** Kinds of supporting photograph (artworks). */
+export const PHOTO_VIEWS = [['', 'View…'], ['front', 'Front view'], ['back', 'Back view'], ['side', 'Side view'], ['close-up', 'Close-up'], ['surface', 'Surface detail'],
+  ['material', 'Material detail'], ['installation', 'Installation'], ['interior', 'In an interior'], ['process', 'Making process'], ['detail', 'Detail']];
+const galleryBits = (it) => `<div class="img-meta"><select class="img-view" aria-label="Kind of photograph">${PHOTO_VIEWS.map(([k, l]) => `<option value="${k}" ${String(it.view || '') === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>
+  <label class="check small"><input type="checkbox" class="img-public" ${it.public === false ? '' : 'checked'}> Public</label>
+  <label class="check small"><input type="radio" class="img-cover" name="cover-${n}" ${it.cover ? 'checked' : ''}> Cover</label></div>`;
+const imgItem = (it, captions, gallery = false) => `<div class="img-item ${gallery ? 'is-gallery' : ''}" draggable="true"><img src="${esc(url(it.src))}" alt=""><input type="hidden" value="${esc(it.src)}"><button type="button" class="img-edit" data-edit-media title="Open in the Creative Editor">Edit</button>
+  ${captions ? `<input class="cap" value="${esc(it.caption || '')}" placeholder="Caption">` : ''}${gallery ? galleryBits(it) : ''}<button type="button" class="icon-btn" data-rm-img aria-label="Remove">${icon.close}</button></div>`;
 const repItem = (f, it) => `<div class="rep-item" data-scope><div class="form-grid">${f.fields.map((sf) => fieldHTML(sf, it)).join('')}</div>
   <div class="rep-tools"><button type="button" class="link small" data-rep-up>↑</button><button type="button" class="link small" data-rep-down>↓</button><button type="button" class="link small" data-rep-rm>Remove</button></div></div>`;
 
@@ -119,7 +136,11 @@ export function readForm(scope, fields, base = {}) {
       case 'date': case 'time': case 'select': v = input.value || null; break;
       case 'richtext': v = rtValue($('[data-rt]', el)); break;
       case 'json': try { v = JSON.parse(input.value || 'null'); } catch { throw new Error(`${f.label}: invalid JSON`); } break;
-      case 'images': v = $$('.img-item', el).map((it) => { const src = $('input[type=hidden]', it).value; const cap = $('.cap', it); return cap ? { src, caption: cap.value } : src; }); break;
+      case 'images': v = $$('.img-item', el).map((it) => {
+        const src = $('input[type=hidden]', it).value; const cap = $('.cap', it);
+        if (f.gallery) return { src, caption: cap ? cap.value.trim() : '', view: $('.img-view', it).value, public: $('.img-public', it).checked, cover: $('.img-cover', it).checked };
+        return cap ? { src, caption: cap.value } : src;
+      }); break;
       case 'repeater': v = $$('.rep-item', $('[data-rep]', el)).map((it) => readForm(it, f.fields)); break;
       default: v = input.value.trim(); if (f.type === 'slug') v = slugify(v); if (v === '' && f.nullable !== false) v = f.emptyString ? '' : (f.required ? '' : null);
     }
@@ -167,7 +188,9 @@ export function wireForm(box) {
     if (addImg) {
       try {
         const res = await pickAndUpload('image/*', { multiple: true, section: sectionOf(addImg) });
-        $('[data-images]', addImg.parentElement).insertAdjacentHTML('beforeend', res.map((r) => imgItem({ src: r.url, caption: r.caption }, addImg.dataset.addImages === '1')).join(''));
+        const list = $('[data-images]', addImg.parentElement); const gal = list.hasAttribute('data-gallery');
+        list.insertAdjacentHTML('beforeend', res.map((r) => imgItem({ src: r.url, caption: r.caption, public: true }, addImg.dataset.addImages === '1', gal)).join(''));
+        if (gal) { const radios = $$('.img-cover', list); radios.forEach((x) => { x.name = radios[0].name; }); if (!radios.some((x) => x.checked) && radios[0]) radios[0].checked = true; }
       } catch (err) { showError(err); }
       return;
     }
