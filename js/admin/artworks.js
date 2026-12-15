@@ -25,18 +25,18 @@ const FIELDS = [
   { key: 'status', label: 'Status', type: 'select', required: true, options: [['draft', 'Draft'], ['published', 'Published'], ['archived', 'Archived']] }, { key: 'sort', label: 'Order', type: 'number' },
 ];
 
-/* Artworks permissions: Edit (title, text, category, series), Manage details, images & prices, Publish or unpublish.
+/* Artworks permissions: Edit (title, text, category, series), Manage details, images & prices. Staff save drafts; only the administrator publishes.
    Fields this person may not change are shown read-only; the server refuses them anyway. */
 const DETAILS = ['images', 'price_paise', 'price_mode', 'currency', 'shipping_paise', 'shipping_info', 'availability', 'reserved_until', 'hsn', 'gst_rate', 'medium', 'dimensions', 'material', 'edition', 'coa', 'year'];
 const fieldsFor = (rec) => {
   const isNew = !rec.id;
-  const may = (k) => (k === 'status' ? ctx.can('artworks.publish') : DETAILS.includes(k) ? ctx.can('artworks.details') : (isNew ? ctx.can('artworks.create') : ctx.can('artworks.edit')));
+  const may = (k) => (['status', 'featured', 'sort'].includes(k) ? ctx.isAdmin() : DETAILS.includes(k) ? ctx.can('artworks.details') : (isNew ? ctx.can('artworks.create') : ctx.can('artworks.edit')));
   return FIELDS.map((f) => (f.section || may(f.key) ? f : { ...f, type: 'readonly' }));
 };
 
 export async function render() {
   await crud({
-    el: area(), table: 'artworks', noun: 'artwork', fields: fieldsFor, order: [['sort', true], ['created_at', false]],
+    el: area(), table: 'artworks', noun: 'artwork', fields: fieldsFor, drafts: true, canEdit: ctx.isAdmin() || ctx.can('artworks.edit') || ctx.can('artworks.details') || ctx.can('artworks.create'), order: [['sort', true], ['created_at', false]],
     canCreate: ctx.can('artworks.create'), canDelete: ctx.can('artworks.delete'),
     defaults: { status: 'draft', price_mode: 'on_request', availability: 'available', coa: true, images: [], shipping_paise: 0, sort: 0 },
     columns: [

@@ -354,6 +354,7 @@ final class Rest
     // ============================================================ writes ==
     private static function create(string $table): never
     {
+        Review::guardDirect($table);
         $body = Http::json();
         $rows = array_is_list($body) ? $body : [$body];
         if (!$rows) Http::send([], 201);
@@ -383,6 +384,9 @@ final class Rest
                 if (!Policy::insert($table, $row)) self::rlsError($table);
                 Access::checkInsert($table, $row);
                 $stored = Db::insertRow($table, $row);
+                $out = $stored;
+                Review::directWrite('create', $table, null, $out);
+                Activity::rowChange('create', $table, null, $out);
                 $ids[] = $stored[Db::primaryKey($table)] ?? null;
             }
             return $ids;
@@ -405,6 +409,7 @@ final class Rest
 
     private static function modify(string $table): never
     {
+        Review::guardDirect($table);
         $changes = Http::json();
         if (array_is_list($changes) && $changes) throw new HttpError(400, 'Updates take one JSON object', 'PGRST102');
         foreach (array_keys($changes) as $k) {
@@ -435,6 +440,8 @@ final class Rest
         Access::checkUpdate($table, $old, $new);
         $row = Db::updateRow($table, $key, $old[$key], Store::diff($old, $new));
         Hooks::afterUpdate($table, $old, $row ?? $new);
+        Review::directWrite('update', $table, $old, $row ?? $new);
+        Activity::rowChange('update', $table, $old, $row ?? $new);
         return $new[$key] ?? $old[$key];
     }
 
@@ -446,6 +453,7 @@ final class Rest
 
     private static function remove(string $table): never
     {
+        Review::guardDirect($table);
         $policy = Policy::delete($table);
         [$where, $params] = self::where($table, Http::query());
         if ($where === '') throw new HttpError(400, 'DELETE requires a WHERE clause', '21000');
@@ -456,6 +464,7 @@ final class Rest
                 $all = array_merge($policy[1], $params);
                 $rows = array_map(fn($r) => Db::out($table, $r), Db::all("SELECT * FROM `$table` WHERE $cond FOR UPDATE", $all));
                 if ($rows) Db::run("DELETE FROM `$table` WHERE $cond", $all);
+                foreach ($rows as $r) { Review::directWrite('delete', $table, $r, null); Activity::rowChange('delete', $table, $r, null); }
                 return $rows;
             });
         }

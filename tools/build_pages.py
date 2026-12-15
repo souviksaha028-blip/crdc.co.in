@@ -109,6 +109,8 @@ ADMIN = [
     ("research.html", "admin-research", "Research"),
     ("settings.html", "admin-settings", "Settings"),
     ("account.html", "admin-account", "My account"),
+    ("approvals.html", "admin-approvals", "Pending approvals"),
+    ("activity.html", "admin-activity", "Activity log"),
 ]
 
 

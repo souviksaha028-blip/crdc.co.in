@@ -49,9 +49,9 @@ final class Staff
     public static function catalog(): array
     {
         $out = [];
-        foreach (Access::CATALOG as $key => [$label, $about, $actions]) {
-            $out[] = ['key' => $key, 'label' => $label, 'about' => $about,
-                'actions' => array_map(fn($a, $l) => ['key' => "$key.$a", 'label' => $l], array_keys($actions), $actions)];
+        foreach (Access::CATALOG as $key => [$label, $about, $actions, $group]) {
+            $out[] = ['key' => $key, 'label' => $label, 'about' => $about, 'group' => $group, 'setting' => Access::WEB_KEYS[$key] ?? null,
+                'actions' => array_map(fn($a, $l) => ['key' => "$key.$a", 'label' => $l, 'level' => Access::level("$key.$a")], array_keys($actions), $actions)];
         }
         return $out;
     }

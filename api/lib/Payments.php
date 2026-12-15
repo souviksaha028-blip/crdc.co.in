@@ -98,9 +98,9 @@ final class Payments
 
     public static function audit(?string $actor, string $action, ?string $entity, ?string $entityId, ?array $detail = null): void
     {
-        Db::run('INSERT INTO audit_log (actor, action, entity, entity_id, detail) VALUES (?, ?, ?, ?, ?)', [
-            $actor, $action, $entity, $entityId, $detail === null ? null : json_encode($detail, JSON_UNESCAPED_UNICODE),
-        ]);
+        // One history for everything (see Activity.php): who, their name and account type, and the section.
+        $section = match (explode('.', $action)[0]) { 'staff' => 'staff', 'password' => 'account', 'payment', 'email' => in_array($entity, ['booking', 'order', 'quote', 'course'], true) ? ($entity === 'booking' ? 'bookings' : ($entity === 'order' ? 'orders' : ($entity === 'quote' ? 'requests' : 'courses'))) : 'payments', default => null };
+        Activity::log(['actor' => $actor, 'action' => $action, 'section' => $section, 'entity' => $entity, 'entity_id' => $entityId, 'detail' => $detail]);
     }
 
     /**

@@ -15,14 +15,18 @@ import { roles } from './roles.js';
 import { passkeysAvailable, addPasskey, listPasskeys, removePasskey } from '../passkey.js';
 import { formHTML, readForm, wireForm } from './ui.js';
 import { STATES, GSTIN_RE, PAN_RE, UPI_RE, stateCode } from '../hsn.js';
+import { drafts, review, usesDrafts, openDraft, revisionFromUrl, draftBar, draftButtons, wireDraft, historyPanel, statusPill, logVisit } from './review.js';
 
-/* Website settings: 'website.edit' covers all of them; 'content.pages' covers the page text, menu and footer. */
+/* Website settings: each section has its own permission category (web_site, web_home...; see api/lib/Access.php).
+   Employees and collaborators save drafts that the administrator approves; the administrator edits directly. */
+const CAT = { site: 'web_site', theme: 'web_theme', nav: 'web_nav', footer: 'web_footer', 'page:home': 'web_home', 'page:about': 'web_about', 'page:story': 'web_story',
+  'page:founder': 'web_founder', 'page:fellowship': 'web_fellowship', 'page:privacy': 'web_privacy', support: 'web_support', tax: 'web_bills' };
+const canSee = (k) => ctx.isAdmin() || ctx.can(`${CAT[k]}.view`) || ctx.can(`${CAT[k]}.edit`);
 const PAGES = [
   ['site', 'Site & contact'], ['theme', 'Colours & logo'], ['nav', 'Navigation'], ['footer', 'Footer'],
   ['page:home', 'Homepage'], ['page:about', 'About'], ['page:story', 'Founding story'], ['page:founder', 'Founder'],
   ['page:fellowship', 'Fellowship page'], ['page:privacy', 'Privacy & terms'], ['support', 'Support contacts (on bills)'],
 ];
-const isPageText = (k) => k.startsWith('page:') || k === 'nav' || k === 'footer';
 /* Administrator only: never shown to employees or collaborators, and refused by the server. */
 const ADMIN_TABS = [
   ['__password', 'My password & Face ID'], ['__staff', 'Roles & permissions'],
@@ -135,23 +139,38 @@ async function signatureData(file) {
   return url_;
 }
 
-async function editSetting(key) {
+async function editSetting(key, rev = null) {
+  const staff = usesDrafts();
+  const cat = CAT[key];
+  if (staff && !rev) rev = await openDraft('site_settings', key);
+  const reviewing = !staff && rev;
+  const editable = !staff || (ctx.can(`${cat}.edit`) && rev?.status !== 'pending');
   const sample = { ...(SEED.SETTINGS[key] ?? {}), ...(EXTRA[key] || {}) };
   if (key === 'site') delete sample.gstin; // now under GST & PAN
+  if (staff && key === 'tax') ['account_name', 'bank_name', 'account_no', 'ifsc', 'branch', 'upi'].forEach((k) => delete sample[k]);   // administrator only
   const isList = Array.isArray(SEED.SETTINGS[key]);
-  const current = await getSetting(key);
-  const fields = isList ? [{ key: 'items', label: 'Menu items', type: 'repeater', item: 'menu item', fields: schemaFrom(Object.assign({}, ...SEED.SETTINGS[key], { children: [{ label: '', href: '', note: '' }] })) }] : schemaFrom(sample);
+  const current = rev?.data ?? await getSetting(key);
+  let fields = isList ? [{ key: 'items', label: 'Menu items', type: 'repeater', item: 'menu item', fields: schemaFrom(Object.assign({}, ...SEED.SETTINGS[key], { children: [{ label: '', href: '', note: '' }] })) }] : schemaFrom(sample);
   const values = isList ? { items: current } : { ...sample, ...current };
-  let sig = key === 'tax' ? current?.signature || '' : null;
+  // Without "Change images", pictures and files are shown but cannot be changed.
+  if (staff && editable && !ctx.can(`${cat}.media`) && ['web_theme', 'web_home', 'web_about', 'web_story', 'web_founder', 'web_fellowship'].includes(cat)) {
+    fields = fields.map((f) => (['image', 'images', 'file'].includes(f.type) ? { ...f, type: 'readonly' } : f));
+  }
+  let sig = key === 'tax' && !staff ? current?.signature || '' : null;
   if (key === 'tax') fields.forEach((f) => { const t = TAX_FIELDS[f.key]; if (t) { f.label = t[0]; f.hint = t[1]; f.full = f.full || f.key === 'tagline'; } });
-  $('[data-pane]').innerHTML = `<form data-setting>${formHTML(fields, values)}${sig !== null ? sigHTML(sig) : ''}
-    <div class="flex between mt-2 sticky-save"><span class="small muted">${key === 'nav' ? 'Items with sub-items show as menus. Links are page file names, e.g. research.html.' : 'Changes appear on the website immediately after saving.'}</span>
-    <div class="flex"><button type="button" class="btn small ghost" data-reset>Restore starter text</button><button class="btn small" type="submit">Save</button></div></div></form>`;
+  const note = key === 'nav' ? 'Items with sub-items show as menus. Links are page file names, e.g. research.html. ' : '';
+  const buttons = staff
+    ? (editable ? `<button class="btn small ghost" type="submit">Save draft</button>${draftButtons(rev)}` : rev?.status === 'pending' ? draftButtons(rev) : '')
+    : reviewing ? '<button class="btn small ghost" type="submit">Save as admin draft</button><button type="button" class="btn small gold" data-approve>Approve & publish</button>'
+      : '<button type="button" class="btn small ghost" data-history>History</button><button type="button" class="btn small ghost" data-reset>Restore starter text</button><button class="btn small" type="submit">Save</button>';
+  $('[data-pane]').innerHTML = `${staff ? (editable || rev ? draftBar(rev) : '<div class="draft-bar"><strong>View only.</strong> Ask the administrator if you need to change this section.</div>')
+      : reviewing ? `<div class="draft-bar">${statusPill(rev.status)} <span class="small">Reviewing a submission. Correct it if needed, then “Approve & publish”.</span></div>` : ''}
+    <form data-setting><fieldset class="plain" ${editable ? '' : 'disabled'}>${formHTML(fields, values)}${sig !== null ? sigHTML(sig) : ''}</fieldset>
+    ${buttons ? `<div class="flex between mt-2 sticky-save"><span class="small muted">${note}${staff ? 'The website changes only after the administrator approves.' : reviewing ? '' : 'Changes appear on the website immediately after saving.'}</span>
+    <div class="flex">${buttons}</div></div>` : ''}<div data-sp-status></div></form>`;
   const form = $('[data-setting]');
-  form.onsubmit = async (e) => {
-    e.preventDefault();
-    try {
-      const v = readForm($('[data-scope]', form), fields, {});
+  const collect = () => {
+      const v = readForm($('[data-scope]', form), fields, staff ? structuredClone(values) : {});
       if (key === 'tax') {
         if (sig) v.signature = sig; else delete v.signature;
         v.ifsc = (v.ifsc || '').toUpperCase().replace(/\s+/g, ''); v.udyam = (v.udyam || '').toUpperCase().replace(/\s+/g, ''); v.upi = (v.upi || '').trim(); v.account_no = (v.account_no || '').replace(/\s+/g, '');
@@ -167,9 +186,25 @@ async function editSetting(key) {
         if ((v.gst_quotes || v.gst_consultations || v.gst_artworks) && (!v.gstin || !v.state)) throw new Error('Add your GSTIN and state before switching GST on');
       }
       const value = isList ? v.items.map((it) => ({ ...it, children: it.children?.filter((c) => c.label && c.href).length ? it.children.filter((c) => c.label && c.href) : undefined, href: it.children?.some((c) => c.label) ? undefined : it.href })) : v;
+      return value;
+  };
+  let saveDraft = null;
+  if (staff) saveDraft = wireDraft(form, { getRev: () => rev, setRev: (r) => { rev = r; }, collect, base: { kind: 'site_settings', target_id: key }, done: () => editSetting(key) });
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    try {
+      if (staff) { rev = await saveDraft(); toast('Draft saved. Submit it when it is ready.', 'success'); return editSetting(key, rev); }
+      const value = collect();
+      if (reviewing) { await review('admin_draft', { id: rev.id, data: value }); toast('Saved as an administrator draft.', 'success'); return; }
       await saveSetting(key, value); toast('Saved. Reload the website to see the change.', 'success');
     } catch (err) { showError(err); }
   };
+  form.addEventListener('click', async (e) => {
+    try {
+      if (e.target.closest('[data-history]')) await historyPanel('site_settings', key, { title: `History — ${PAGES.find(([k]) => k === key)?.[1] || ADMIN_TABS.find(([k]) => k === key)?.[1] || key}`, onRestored: () => editSetting(key) });
+      if (e.target.closest('[data-approve]')) { await review('approve', { id: rev.id, data: collect() }); toast('Approved and published.', 'success'); location.href = url('admin/approvals.html'); }
+    } catch (err) { showError(err); }
+  });
   if (sig !== null) {
     const show = () => { const im = $('[data-sig-prev]', form); im.src = sig; im.hidden = !sig; $('[data-sig-none]', form).hidden = !!sig; };
     $('[data-sig-file]', form).onchange = async (e) => {
@@ -178,13 +213,29 @@ async function editSetting(key) {
     };
     $('[data-sig-clear]', form).onclick = () => { sig = ''; show(); };
   }
-  $('[data-reset]', form).onclick = async () => {
+  const reset = $('[data-reset]', form);
+  if (reset) reset.onclick = async () => {
     if (!(await confirmDialog('Restore the starter text?', 'This replaces the saved version of this section with the original starter content.', 'Restore'))) return;
     await saveSetting(key, SEED.SETTINGS[key] ?? EXTRA[key]); editSetting(key);
   };
 }
 
 async function importer() {
+  if (usesDrafts()) {
+    const open = (await drafts('mine', { kind: 'import' }))[0];
+    $('[data-pane]').innerHTML = `<div class="prose"><p>Copies the starter content written for CRDC into the database: website text, ${SEED.ENTRIES.length} archive entries, ${SEED.ARTWORKS.length} artworks, services and courses. Existing records are never overwritten.</p>
+      <p>The administrator runs the import after approving your request.</p></div>${open ? draftBar(open) : ''}
+      ${open?.status === 'pending' ? '' : `<label class="check mt-1"><input type="checkbox" data-imp-settings checked> Include website text (only sections not yet saved)</label>
+      <p class="mt-1"><button class="btn gold" data-imp-req>Submit import for administrator approval</button></p>`}`;
+    const b = $('[data-imp-req]');
+    if (b) b.onclick = async () => {
+      try {
+        const r = (await drafts('save', open && open.status !== 'pending' ? { id: open.id, data: { settings: $('[data-imp-settings]').checked } } : { kind: 'import', op: 'import', data: { settings: $('[data-imp-settings]').checked } })).revision;
+        await drafts('submit', { id: r.id }); toast('Sent to the administrator for approval.', 'success'); importer();
+      } catch (err) { showError(err); }
+    };
+    return;
+  }
   $('[data-pane]').innerHTML = `<div class="prose"><p>Copies the starter content written for CRDC (from <code>js/content.js</code>) into the database: website text, ${SEED.ENTRIES.length} archive entries, ${SEED.ARTWORKS.length} artworks, ${SEED.SERVICE_CATEGORIES.length} consultancy categories, ${SEED.SERVICES.length} services and ${SEED.COURSES.length} courses.</p>
     <p><strong>Existing records are never overwritten</strong> — anything with the same slug is skipped. Run it once after setting up the database.</p>
     <p class="notice"><strong>Before accepting payments:</strong> the starter consultation prices are placeholders. Review every price in Services & pricing.</p></div>
@@ -192,22 +243,25 @@ async function importer() {
     <p class="mt-1"><button class="btn" data-import>Import starter content</button></p><pre class="small" data-log></pre>`;
   $('[data-import]').onclick = async (e) => {
     const btn = e.currentTarget; btn.disabled = true; const log = $('[data-log]'); const say = (m) => { log.textContent += m + '\n'; };
-    try {
-      if ($('[data-imp-settings]').checked) {
-        const existing = new Set(must(await ctx.db.from('site_settings').select('key')).map((r) => r.key));
-        const add = Object.entries(SEED.SETTINGS).filter(([k]) => !existing.has(k)).map(([key, value]) => ({ key, value }));
-        if (add.length) must(await ctx.db.from('site_settings').insert(add)); say(`Website text: ${add.length} section(s) added.`);
-      }
-      const up = async (table, rows, conflict, label) => { must(await ctx.db.from(table).upsert(rows, { onConflict: conflict, ignoreDuplicates: true })); say(`${label}: ${rows.length} checked.`); };
-      await up('service_categories', SEED.SERVICE_CATEGORIES.map((c) => ({ ...c, image: c.image?.replace('-sm.jpg', '.jpg') })), 'slug', 'Consultancy categories');
-      await up('services', SEED.SERVICES, 'slug', 'Services');
-      await up('artworks', SEED.ARTWORKS, 'slug', 'Artworks');
-      await up('courses', SEED.COURSES, 'slug', 'Courses');
-      await up('entries', SEED.ENTRIES.map((x) => ({ ...x, author_id: ctx.profile.id })), 'collection,slug', 'Archive entries');
-      say('Done.'); toast('Starter content imported.', 'success');
-    } catch (err) { showError(err); say('Stopped: ' + err.message); }
+    try { await runStarterImport($('[data-imp-settings]').checked, say); toast('Starter content imported.', 'success'); } catch (err) { showError(err); say('Stopped: ' + err.message); }
     btn.disabled = false;
   };
+}
+
+/** Administrator: copy the starter content into the database (also used when approving a staff import request). */
+export async function runStarterImport(includeSettings, say = () => {}) {
+  if (includeSettings) {
+    const existing = new Set(must(await ctx.db.from('site_settings').select('key')).map((r) => r.key));
+    const add = Object.entries(SEED.SETTINGS).filter(([k]) => !existing.has(k)).map(([key, value]) => ({ key, value }));
+    if (add.length) must(await ctx.db.from('site_settings').insert(add)); say(`Website text: ${add.length} section(s) added.`);
+  }
+  const up = async (table, rows, conflict, label) => { must(await ctx.db.from(table).upsert(rows, { onConflict: conflict, ignoreDuplicates: true })); say(`${label}: ${rows.length} checked.`); };
+  await up('service_categories', SEED.SERVICE_CATEGORIES.map((c) => ({ ...c, image: c.image?.replace('-sm.jpg', '.jpg') })), 'slug', 'Consultancy categories');
+  await up('services', SEED.SERVICES, 'slug', 'Services');
+  await up('artworks', SEED.ARTWORKS, 'slug', 'Artworks');
+  await up('courses', SEED.COURSES, 'slug', 'Courses');
+  await up('entries', SEED.ENTRIES.map((x) => ({ ...x, author_id: ctx.profile.id })), 'collection,slug', 'Archive entries');
+  say('Done.');
 }
 
 /** Administrator: change their own password and Face ID. (Employees and collaborators use My account.) */
@@ -249,7 +303,8 @@ function myPassword() {
 }
 
 export async function render() {
-  const site = PAGES.filter(([k]) => ctx.isAdmin() || ctx.can('website.edit') || (isPageText(k) && ctx.can('content.pages')));
+  const site = PAGES.filter(([k]) => canSee(k)).concat(!ctx.isAdmin() && canSee('tax') ? [['tax', 'Bills: letterhead, GST & PAN']] : [])
+    .concat(!ctx.isAdmin() && ctx.can('web_import.run') ? [['__import', 'Import starter content']] : []);
   const admin = ctx.isAdmin() ? ADMIN_TABS : [];
   const btn = ([k, l]) => `<button data-set="${esc(k)}">${esc(l)}</button>`;
   area().innerHTML = `<div class="settings-layout"><nav class="settings-nav">
@@ -262,11 +317,18 @@ export async function render() {
     if (!allowed.has(k)) return;
     $$('[data-set]').forEach((x) => x.classList.toggle('is-active', x.dataset.set === k));
     if (k === '__staff') return roles($('[data-pane]'));
-    if (k === '__import') return importer();
+    if (!ctx.isAdmin()) logVisit('admin-settings:' + k, CAT[k] || (k === '__import' ? 'web_import' : 'settings'));
+    if (k === '__import') return importer().catch(showError);
     if (k === '__password') return myPassword();
-    return editSetting(k);
+    return editSetting(k).catch(showError);
   };
   area().addEventListener('click', (e) => { const b = e.target.closest('[data-set]'); if (b) show(b.dataset.set); });
+  // Opened from Pending approvals ("Edit before publishing") or from "My drafts".
+  const fromUrl = await revisionFromUrl();
+  if (fromUrl?.kind === 'site_settings' && allowed.has(fromUrl.target_id)) {
+    $$('[data-set]').forEach((x) => x.classList.toggle('is-active', x.dataset.set === fromUrl.target_id));
+    return editSetting(fromUrl.target_id, fromUrl).catch(showError);
+  }
   const fromHash = HASH[location.hash.slice(1)];
   show(fromHash && allowed.has(fromHash) ? fromHash : (admin[0] || site[0])?.[0]);
 }

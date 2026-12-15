@@ -18,29 +18,29 @@ namespace Crdc;
  */
 final class Access
 {
-    /** category => [label, description, [action => label]]. The admin screens are built from this list. */
+    /**
+     * category => [label, description, [action => label], group].
+     * The admin screens are built from this list. Nothing here ever publishes: employees and collaborators
+     * save drafts and submit them; only the administrator approves and publishes (Review.php).
+     */
     public const CATALOG = [
-        'content' => ['Content & Posts', 'Journal, concepts, gallery, publications, exhibitions, timeline, encyclopedia, library, FAQs and interviews, and the text of website pages.', [
+        'content' => ['Content & Posts', 'Journal, concepts, gallery, publications, exhibitions, timeline, encyclopedia, library, FAQs and interviews.', [
             'view' => 'View content, including drafts',
-            'create' => 'Create new content',
-            'edit_own' => 'Edit existing content they created',
-            'edit_all' => 'Edit all content, including other people’s',
-            'delete' => 'Delete content (only content they are allowed to edit)',
-            'publish' => 'Publish content',
-            'unpublish' => 'Unpublish content (back to draft or archived)',
+            'create' => 'Create new content (as a draft for approval)',
+            'edit_own' => 'Edit content they created (as a draft for approval)',
+            'edit_all' => 'Edit all content, including other people’s (as a draft for approval)',
+            'delete' => 'Ask to delete content they may edit (the administrator approves)',
             'categories' => 'Manage categories and tags',
             'media' => 'Manage images and media',
-            'pages' => 'Change page settings (page text, menu and footer)',
-        ]],
+        ], 'Work'],
         'research' => ['Research', 'Research projects, experiments and findings.', [
             'view' => 'View research, including drafts',
-            'create' => 'Create research articles',
-            'edit_own' => 'Edit research articles they created',
-            'edit_all' => 'Edit all research articles',
-            'delete' => 'Delete research (only articles they are allowed to edit)',
-            'publish' => 'Publish and unpublish research',
+            'create' => 'Create research articles (as a draft for approval)',
+            'edit_own' => 'Edit research articles they created (as a draft for approval)',
+            'edit_all' => 'Edit all research articles (as a draft for approval)',
+            'delete' => 'Ask to delete research they may edit (the administrator approves)',
             'settings' => 'Manage research categories and settings',
-        ]],
+        ], 'Work'],
         'bookings' => ['Bookings', 'Consultation bookings made by clients.', [
             'view' => 'View bookings',
             'reschedule' => 'Reschedule bookings to a new time',
@@ -48,14 +48,14 @@ final class Access
             'approve' => 'Approve or reject bookings',
             'cancel' => 'Cancel bookings',
             'settings' => 'Manage booking-related settings (notice, buffers, limits)',
-        ]],
+        ], 'Work'],
         'calendar' => ['Calendar', 'Monthly calendar, blocked dates, holidays and working hours.', [
             'view' => 'View calendar',
             'add' => 'Add events (blocked dates, holidays, extra hours)',
             'edit' => 'Edit events',
             'delete' => 'Delete events',
             'settings' => 'Manage calendar settings (weekly working hours)',
-        ]],
+        ], 'Work'],
         'requests' => ['Requests & Quotes', 'Commission, material and collaboration requests and their quotations.', [
             'view' => 'View requests',
             'quote_create' => 'Create quotes',
@@ -64,44 +64,100 @@ final class Access
             'status' => 'Update request status, stage and progress notes',
             'receipts' => 'Confirm or reject payment receipts from clients',
             'delete' => 'Delete requests',
-        ]],
+        ], 'Work'],
         'artworks' => ['Artworks', 'Artworks shown and sold on the website.', [
             'view' => 'View artworks, including drafts',
-            'create' => 'Add new artworks',
-            'edit' => 'Edit artworks (title, text, category, series)',
-            'delete' => 'Delete artworks',
-            'publish' => 'Publish or unpublish artworks',
-            'details' => 'Manage artwork details, images and prices',
-        ]],
+            'create' => 'Add new artworks (as a draft for approval)',
+            'edit' => 'Edit artworks: title, text, category, series (as a draft for approval)',
+            'details' => 'Edit artwork details, images and prices (as a draft for approval)',
+            'delete' => 'Ask to delete artworks (the administrator approves)',
+        ], 'Work'],
         'orders' => ['Orders', 'Artwork orders paid on the website.', [
             'view' => 'View orders',
             'status' => 'Update order status (processing, shipped, delivered)',
             'delivery' => 'Manage delivery information (address, courier, tracking)',
             'process' => 'Process order-related updates (notes and emails to the client)',
             'cancel' => 'Cancel orders',
-        ]],
+        ], 'Work'],
         'pricing' => ['Services & Pricing', 'Consultation services, their categories and prices.', [
-            'manage' => 'Add and edit services, categories and prices',
-        ]],
+            'view' => 'View services and prices',
+            'manage' => 'Edit services, categories and prices (as a draft for approval)',
+        ], 'Work'],
         'courses' => ['Courses', 'Courses and registrations.', [
-            'manage' => 'Add and edit courses and registrations',
-        ]],
+            'view' => 'View courses and registrations',
+            'manage' => 'Edit courses (as a draft for approval) and update registrations',
+        ], 'Work'],
         'customers' => ['Customers', 'Client accounts and newsletter subscribers.', [
             'view' => 'View customers and newsletter subscribers',
-        ]],
+        ], 'Work'],
         'analytics' => ['Analytics', 'Visits and totals on the dashboard.', [
             'view' => 'View analytics',
-        ]],
-        'website' => ['Website Settings', 'Site details, colours, logo and support contacts (never bank or payment details).', [
-            'edit' => 'Edit website settings',
-        ]],
+        ], 'Work'],
+        // ------------------------------------------- website management, one card per Settings section --
+        'web_site' => ['Site & Contact', 'Site name, description, public email, phone and address.', [
+            'view' => 'View', 'edit' => 'Edit (as a draft for approval)'], 'Website management'],
+        'web_theme' => ['Colours & Logo', 'Theme colours and the logo.', [
+            'view' => 'View', 'edit' => 'Edit colours (as a draft for approval)', 'media' => 'Change the logo and images'], 'Website management'],
+        'web_nav' => ['Navigation', 'The main menu.', [
+            'view' => 'View', 'edit' => 'Edit (as a draft for approval)'], 'Website management'],
+        'web_footer' => ['Footer', 'Footer text and links.', [
+            'view' => 'View', 'edit' => 'Edit (as a draft for approval)'], 'Website management'],
+        'web_home' => ['Homepage', 'Homepage text, slideshow and featured sections.', [
+            'view' => 'View', 'edit' => 'Edit text (as a draft for approval)', 'media' => 'Change images'], 'Website management'],
+        'web_about' => ['About', 'The About page.', [
+            'view' => 'View', 'edit' => 'Edit text (as a draft for approval)', 'media' => 'Change images'], 'Website management'],
+        'web_story' => ['Founding Story', 'The Founding story page.', [
+            'view' => 'View', 'edit' => 'Edit text (as a draft for approval)', 'media' => 'Change images'], 'Website management'],
+        'web_founder' => ['Founder', 'The Founder page.', [
+            'view' => 'View', 'edit' => 'Edit text (as a draft for approval)', 'media' => 'Change images and files'], 'Website management'],
+        'web_fellowship' => ['Fellowship Page', 'The Fellowship page.', [
+            'view' => 'View', 'edit' => 'Edit text (as a draft for approval)', 'media' => 'Change images'], 'Website management'],
+        'web_privacy' => ['Privacy & Terms', 'The privacy policy and terms.', [
+            'view' => 'View', 'edit' => 'Edit (as a draft for approval)'], 'Website management'],
+        'web_support' => ['Support Contacts (on Bills)', 'Support phone and emails printed on quotations, receipts and invoices.', [
+            'view' => 'View', 'edit' => 'Edit (as a draft for approval)'], 'Website management'],
+        'web_bills' => ['Bills: Letterhead, GST, PAN & Bank Account', 'Letterhead, GST and PAN on bills. The bank account, UPI and signature stay administrator-only.', [
+            'view' => 'View letterhead, GST and PAN', 'edit' => 'Edit letterhead, GST and PAN (as a draft for approval)'], 'Website management'],
+        'web_import' => ['Import Starter Content', 'Copy the starter website text and archive into the database.', [
+            'run' => 'Prepare an import for the administrator to approve'], 'Website management'],
     ];
 
-    /** Sections from the earlier "one level per section" version, and what each now means. */
+    /** Website management category => the site_settings key it edits. */
+    public const WEB_KEYS = [
+        'web_site' => 'site', 'web_theme' => 'theme', 'web_nav' => 'nav', 'web_footer' => 'footer', 'web_home' => 'page:home',
+        'web_about' => 'page:about', 'web_story' => 'page:story', 'web_founder' => 'page:founder', 'web_fellowship' => 'page:fellowship',
+        'web_privacy' => 'page:privacy', 'web_support' => 'support', 'web_bills' => 'tax',
+    ];
+
+    /** The category that guards a settings key (null: administrator only). */
+    public static function settingCat(string $key): ?string
+    {
+        $c = array_search($key, self::WEB_KEYS, true);
+        return $c === false ? null : $c;
+    }
+
+    /**
+     * Preset levels on each category page: View only = the view actions; Limited = also the everyday
+     * actions; Full = every action in the category. Full never includes administrator-only things,
+     * because they are not in the catalog at all.
+     */
+    private const FULL_ONLY = ['content.edit_all', 'content.delete', 'content.categories', 'research.edit_all', 'research.delete', 'research.settings',
+        'bookings.cancel', 'bookings.settings', 'calendar.delete', 'calendar.settings', 'requests.quote_approve', 'requests.receipts', 'requests.delete',
+        'artworks.delete', 'orders.cancel'];
+
+    public static function level(string $token): string
+    {
+        [$cat, $a] = explode('.', $token, 2) + [1 => ''];
+        if ($a === 'view') return 'view';
+        if (in_array($token, self::FULL_ONLY, true) || $a === 'media') return 'full';
+        return 'limited';
+    }
+
+    /** Old permission names, and what each now means. Publishing is never given to staff any more. */
+    private const PAGES_ALL = ['web_nav.*', 'web_footer.*', 'web_home.*', 'web_about.*', 'web_story.*', 'web_founder.*', 'web_fellowship.*', 'web_privacy.*'];
     private const LEGACY = [
         'content' => ['content.*', 'research.*'],
-        'content:own' => ['content.create', 'content.edit_own', 'content.delete', 'content.publish', 'content.unpublish', 'content.media',
-            'research.create', 'research.edit_own', 'research.delete', 'research.publish'],
+        'content:own' => ['content.create', 'content.edit_own', 'content.delete', 'content.media', 'research.create', 'research.edit_own', 'research.delete'],
         'bookings' => ['bookings.*', 'calendar.*'],
         'requests' => ['requests.*'],
         'shop' => ['artworks.*', 'orders.*'],
@@ -109,11 +165,14 @@ final class Access
         'education' => ['courses.*'],
         'customers' => ['customers.*'],
         'analytics' => ['analytics.*'],
-        'settings' => ['website.*', 'content.pages'],
+        'settings' => ['web_site.*', 'web_theme.*', 'web_support.*', ...self::PAGES_ALL],
+        'website.edit' => ['web_site.*', 'web_theme.*', 'web_support.*', ...self::PAGES_ALL],
+        'content.pages' => self::PAGES_ALL,
+        'artworks.publish' => [], 'content.publish' => [], 'content.unpublish' => [], 'research.publish' => [],
     ];
 
     /** Bank and payment fields inside the bill settings ('tax') and bill snapshots. Administrator only. */
-    public const BANK_KEYS = ['upi', 'account_name', 'bank_name', 'account_no', 'ifsc', 'branch'];
+    public const BANK_KEYS = ['upi', 'account_name', 'bank_name', 'account_no', 'ifsc', 'branch', 'signature'];
 
     /** Every permission token, e.g. "content.view". */
     public static function all(): array
@@ -216,11 +275,11 @@ final class Access
                 $c = self::entryCat($row);
                 if (!Ctx::can("$c.create")) self::deny('You do not have permission to create ' . ($c === 'research' ? 'research' : 'content'));
                 if (($row['author_id'] ?? null) !== Ctx::uid() && !Ctx::can("$c.edit_all")) self::deny('New posts must be in your own name');
-                if (in_array($row['status'] ?? 'draft', self::PUBLIC_STATUS, true) && !Ctx::can("$c.publish")) self::deny('You do not have permission to publish. Save it as a draft.');
+                if (in_array($row['status'] ?? 'draft', self::PUBLIC_STATUS, true)) self::deny('Only the administrator publishes. Submit it for approval.');
                 if ($c === 'content' && array_intersect(['cover', 'gallery'], self::filled($table, $row)) && !Ctx::can('content.media')) self::deny('You do not have permission to manage images and media');
                 break;
             case 'artworks':
-                if (($row['status'] ?? 'draft') === 'published' && !Ctx::can('artworks.publish')) self::deny('You do not have permission to publish artworks. Save it as a draft.');
+                if (($row['status'] ?? 'draft') === 'published') self::deny('Only the administrator publishes. Submit it for approval.');
                 if (array_intersect(self::ARTWORK_DETAILS, self::filled($table, $row)) && !Ctx::can('artworks.details')) self::deny('You do not have permission to set artwork details, images or prices');
                 break;
             case 'quotes':
@@ -241,26 +300,17 @@ final class Access
             case 'entries':
                 $c = self::entryCat($old);
                 if (self::entryCat($new) !== $c) self::deny('Content cannot be moved between Content and Research');
-                $statusCols = ['status', 'publish_at'];
-                if (!$only($statusCols) && !self::canEditEntry($old)) self::deny('You do not have permission to edit this');
-                if (in_array('status', $ch, true)) {
-                    $wasPublic = in_array($old['status'], self::PUBLIC_STATUS, true);
-                    $isPublic = in_array($new['status'], self::PUBLIC_STATUS, true);
-                    if ($isPublic && !$wasPublic && !Ctx::can("$c.publish")) self::deny('You do not have permission to publish');
-                    if (!$isPublic && $wasPublic && !Ctx::can($c === 'research' ? 'research.publish' : 'content.unpublish')) self::deny('You do not have permission to unpublish');
-                }
-                if (in_array('publish_at', $ch, true) && !in_array('status', $ch, true) && in_array($old['status'], self::PUBLIC_STATUS, true) && !Ctx::can("$c.publish")) {
-                    self::deny('You do not have permission to change when this is published');
-                }
+                if (array_intersect(['status', 'publish_at'], $ch)) self::deny('Only the administrator publishes or unpublishes. Submit it for approval.');
+                if (!self::canEditEntry($old)) self::deny('You do not have permission to edit this');
                 if (array_intersect(['category', 'tags'], $ch) && !Ctx::can($c === 'research' ? 'research.settings' : 'content.categories')) self::deny('You do not have permission to manage categories and tags');
                 if ($c === 'content' && array_intersect(['cover', 'gallery'], $ch) && !Ctx::can('content.media')) self::deny('You do not have permission to manage images and media');
                 if (in_array('author_id', $ch, true) && !Ctx::can("$c.edit_all")) self::deny('You can only edit your own posts');
                 break;
 
             case 'artworks':
-                if (in_array('status', $ch, true) && !Ctx::can('artworks.publish')) self::deny('You do not have permission to publish or unpublish artworks');
+                if (array_intersect(['status', 'featured', 'sort'], $ch)) self::deny('Only the administrator publishes, features or reorders artworks. Submit it for approval.');
                 if (array_intersect(self::ARTWORK_DETAILS, $ch) && !Ctx::can('artworks.details')) self::deny('You do not have permission to change artwork details, images or prices');
-                if (array_diff($ch, self::ARTWORK_DETAILS, ['status']) && !Ctx::can('artworks.edit')) self::deny('You do not have permission to edit artworks');
+                if (array_diff($ch, self::ARTWORK_DETAILS) && !Ctx::can('artworks.edit')) self::deny('You do not have permission to edit artworks');
                 break;
 
             case 'bookings':

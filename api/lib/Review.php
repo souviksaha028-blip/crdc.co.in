@@ -1,0 +1,597 @@
+<?php
+// FILE #1030 · API: drafts, submissions, administrator approval, version history and restore · see docs/FILE-MAP.md
+declare(strict_types=1);
+
+namespace Crdc;
+
+/**
+ * Employees and collaborators never change the public website directly.
+ *
+ *   functions/v1/drafts   (staff)  save a draft, submit it for administrator approval, withdraw, discard, list their own
+ *   functions/v1/review   (administrator only)  pending approvals, compare, approve & publish, request corrections,
+ *                          reject, save as admin draft, version history, restore an earlier version, recover deleted content
+ *
+ * The data API refuses every staff write to the public content tables (guardDirect), so this is the only way in.
+ * Each draft is checked against the person's permissions when it is saved AND when it is submitted.
+ * Every published state is kept in content_versions; the administrator's own direct edits are versioned too.
+ */
+final class Review
+{
+    /** Tables shown on the public website. */
+    public const TABLES = ['entries', 'artworks', 'services', 'service_categories', 'courses', 'site_settings'];
+    private const KINDS = [...self::TABLES, 'import'];
+    private const OPEN = ['draft', 'changes_requested', 'withdrawn'];
+    private const LABELS = ['entries' => 'Content', 'artworks' => 'Artwork', 'services' => 'Service', 'service_categories' => 'Service category',
+        'courses' => 'Course', 'site_settings' => 'Website section', 'import' => 'Starter content import'];
+
+    private static function deny(string $msg): never
+    {
+        throw new HttpError(403, $msg, '42501');
+    }
+
+    // ================================================== data API guard ==
+    /** Staff writes to public content through the data API are refused: drafts only. */
+    public static function guardDirect(string $table): void
+    {
+        if (!in_array($table, self::TABLES, true) || Ctx::$service || Ctx::isAdmin() || !Ctx::isStaff()) return;
+        self::deny('Changes to the website are saved as drafts and published by the administrator. Use “Save draft” and “Submit for administrator approval”.');
+    }
+
+    /** The administrator changed public content directly: keep the version (and the original before the first change). */
+    public static function directWrite(string $op, string $table, ?array $old, ?array $new): void
+    {
+        if (!in_array($table, self::TABLES, true) || Ctx::$service) return;
+        $row = $new ?? $old;
+        $target = self::targetOf($table, $row);
+        if ($target === '') return;
+        // Settings are versioned by their value, like live() returns them.
+        $val = fn(?array $r) => $r === null ? null : ($table === 'site_settings' ? ($r['value'] ?? null) : $r);
+        if ($old !== null) self::ensureOriginal($table, $target, $val($old));
+        self::version($table, $target, $op === 'delete' ? $val($old) : $val($new), $op === 'delete' ? 'deleted' : ($op === 'create' ? 'created' : 'edited'), null);
+    }
+
+    // ============================================================ staff ==
+    public static function drafts(): never
+    {
+        Ctx::requireUser();
+        if (!Ctx::isStaff()) self::deny('Only CRDC staff can save drafts');
+        $b = Http::json();
+        match ((string) ($b['action'] ?? '')) {
+            'mine' => Http::send(self::mine($b)),
+            'get' => Http::send(self::getOwn((string) ($b['id'] ?? ''))),
+            'save' => Http::send(['revision' => self::save($b)]),
+            'submit' => Http::send(['revision' => self::submit((string) ($b['id'] ?? ''), $b['comment'] ?? null)]),
+            'withdraw' => Http::send(['revision' => self::ownStep((string) ($b['id'] ?? ''), ['pending'], 'draft', 'draft.withdraw', 'Withdrawn from review')]),
+            'discard' => Http::send(['revision' => self::ownStep((string) ($b['id'] ?? ''), self::OPEN, 'discarded', 'draft.discard', 'Draft discarded')]),
+            default => throw new HttpError(400, 'Unknown action'),
+        };
+    }
+
+    private static function mine(array $b): array
+    {
+        $sql = 'SELECT * FROM content_revisions WHERE author_id = ?';
+        $p = [Ctx::uid()];
+        if (isset($b['kind'])) { $sql .= ' AND kind = ?'; $p[] = (string) $b['kind']; }
+        if (isset($b['target_id'])) { $sql .= ' AND target_id = ?'; $p[] = (string) $b['target_id']; }
+        if (empty($b['all'])) $sql .= " AND status IN ('draft','changes_requested','withdrawn','pending')";
+        return array_map(fn($r) => self::out($r), Db::all($sql . ' ORDER BY updated_at DESC LIMIT 200', $p));
+    }
+
+    private static function getOwn(string $id): array
+    {
+        $r = self::find($id);
+        if ($r['author_id'] !== Ctx::uid() && !Ctx::isAdmin()) self::deny('This is not your draft');
+        return ['revision' => $r, 'live' => self::live($r['kind'], $r['target_id'])];
+    }
+
+    /** Create or update the caller's own draft. */
+    private static function save(array $b): array
+    {
+        return Db::tx(function () use ($b) {
+            $me = Ctx::uid();
+            $rev = null;
+            if (!empty($b['id'])) {
+                $rev = self::find((string) $b['id'], true);
+                if ($rev['author_id'] !== $me) self::deny('This is not your draft');
+                if (!in_array($rev['status'], self::OPEN, true)) self::deny($rev['status'] === 'pending'
+                    ? 'This draft is waiting for the administrator. Withdraw it first to make changes.' : 'This submission is closed. Start a new draft.');
+                $kind = $rev['kind'];
+                $target = $rev['target_id'];
+                $op = $rev['op'];
+            } else {
+                $kind = (string) ($b['kind'] ?? '');
+                if (!in_array($kind, self::KINDS, true)) throw new HttpError(400, 'Unknown kind of content');
+                $op = (string) ($b['op'] ?? ($kind === 'import' ? 'import' : (isset($b['target_id']) ? 'update' : 'create')));
+                if (!in_array($op, ['create', 'update', 'delete', 'import'], true) || ($op === 'import') !== ($kind === 'import')) throw new HttpError(400, 'Unknown change');
+                $target = $op === 'create' || $op === 'import' ? null : (string) ($b['target_id'] ?? '');
+                if ($target === '' && $op !== 'create' && $op !== 'import') throw new HttpError(400, 'Which item is this draft for?');
+                // One open draft per person per item: continue it.
+                if ($target !== null) {
+                    $open = Db::one("SELECT id, status FROM content_revisions WHERE author_id = ? AND kind = ? AND target_id = ? AND status IN ('draft','changes_requested','withdrawn','pending') ORDER BY updated_at DESC LIMIT 1 FOR UPDATE", [$me, $kind, $target]);
+                    if ($open && $open['status'] === 'pending') self::deny('You already submitted changes to this item. Withdraw that submission first to make more changes.');
+                    if ($open) $rev = self::find($open['id'], true);
+                }
+            }
+            $live = $target !== null ? self::live($kind, $target) : null;
+            if ($op !== 'create' && $op !== 'import' && $live === null && $kind !== 'site_settings') throw new HttpError(404, 'This item no longer exists');
+            $data = $op === 'delete' ? null : self::cleanData($kind, $target, $b['data'] ?? ($rev['data'] ?? null), $live);
+            self::check($kind, $op, $target, $live, $data);
+            $title = self::titleOf($kind, $target, $data ?? $live);
+            $comment = array_key_exists('comment', $b) ? self::text($b['comment'], 2000) : ($rev['author_comment'] ?? null);
+            if ($rev) {
+                Db::run('UPDATE content_revisions SET data = ?, title = ?, author_comment = ?, status = ?, history = ? WHERE id = ?', [
+                    self::enc($data), $title, $comment, 'draft', self::enc(self::step($rev, 'draft', 'Saved')), $rev['id']]);
+                $id = $rev['id'];
+            } else {
+                $id = Db::uuid();
+                Db::run('INSERT INTO content_revisions (id, kind, target_id, section, op, title, base, data, status, author_id, author_comment, history) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)', [
+                    $id, $kind, $target, self::sectionFor($kind, $target, $data ?? $live), $op, $title, self::enc(self::forStaff($kind, $target, $live)),
+                    self::enc($data), 'draft', $me, $comment, self::enc(self::step(null, 'draft', 'Draft started'))]);
+            }
+            $out = self::find($id);
+            Activity::log(['action' => $rev ? 'draft.update' : 'draft.create', 'section' => $out['section'], 'entity' => $kind, 'entity_id' => $target ?? $id,
+                'status' => 'draft', 'new' => self::changesOf($live, $data), 'detail' => ['revision' => $id, 'title' => $title, 'op' => $op]]);
+            return $out;
+        });
+    }
+
+    private static function submit(string $id, mixed $comment): array
+    {
+        $out = Db::tx(function () use ($id, $comment) {
+            $rev = self::find($id, true);
+            if ($rev['author_id'] !== Ctx::uid()) self::deny('This is not your draft');
+            if (!in_array($rev['status'], self::OPEN, true)) self::deny($rev['status'] === 'pending' ? 'Already waiting for the administrator' : 'This submission is closed');
+            // Permissions may have changed since the draft was saved: check again.
+            $live = $rev['target_id'] !== null ? self::live($rev['kind'], $rev['target_id']) : null;
+            self::check($rev['kind'], $rev['op'], $rev['target_id'], $live, $rev['data']);
+            $c = $comment !== null ? self::text($comment, 2000) : $rev['author_comment'];
+            Db::run("UPDATE content_revisions SET status = 'pending', submitted_at = UTC_TIMESTAMP(6), author_comment = ?, history = ? WHERE id = ?",
+                [$c, self::enc(self::step($rev, 'pending', 'Submitted for administrator approval' . ($c ? ': ' . $c : ''))), $id]);
+            return self::find($id);
+        });
+        Activity::log(['action' => 'draft.submit', 'section' => $out['section'], 'entity' => $out['kind'], 'entity_id' => $out['target_id'] ?? $out['id'],
+            'status' => 'pending', 'detail' => ['revision' => $out['id'], 'title' => $out['title'], 'op' => $out['op']]]);
+        $who = Db::value('SELECT full_name FROM profiles WHERE id = ?', [Ctx::uid()]) ?: 'A team member';
+        foreach (Db::all("SELECT id FROM profiles WHERE role = 'admin' AND is_active = 1") as $a) {
+            Ctx::asService(fn() => Hooks::notify($a['id'], 'Waiting for your approval: ' . ($out['title'] ?? 'a change'), "$who submitted a change for approval.", 'admin/approvals.html#' . $out['id']));
+        }
+        return $out;
+    }
+
+    /** Withdraw or discard one of the caller's own drafts. */
+    private static function ownStep(string $id, array $from, string $to, string $action, string $note): array
+    {
+        $out = Db::tx(function () use ($id, $from, $to, $note) {
+            $rev = self::find($id, true);
+            if ($rev['author_id'] !== Ctx::uid()) self::deny('This is not your draft');
+            if (!in_array($rev['status'], $from, true)) self::deny('This draft cannot be changed now');
+            Db::run('UPDATE content_revisions SET status = ?, history = ? WHERE id = ?', [$to, self::enc(self::step($rev, $to, $note)), $id]);
+            return self::find($id);
+        });
+        Activity::log(['action' => $action, 'section' => $out['section'], 'entity' => $out['kind'], 'entity_id' => $out['target_id'] ?? $out['id'],
+            'status' => $to, 'detail' => ['revision' => $out['id'], 'title' => $out['title']]]);
+        return $out;
+    }
+
+    // ==================================================== administrator ==
+    public static function review(): never
+    {
+        Ctx::requireUser();
+        if (!Ctx::isAdmin()) self::deny('Only the administrator can review, approve and publish');
+        $b = Http::json();
+        $id = (string) ($b['id'] ?? '');
+        match ((string) ($b['action'] ?? '')) {
+            'list' => Http::send(self::listAll($b)),
+            'count' => Http::send(['pending' => (int) Db::value("SELECT COUNT(*) FROM content_revisions WHERE status = 'pending'")]),
+            'get' => Http::send(self::detail($id)),
+            'approve' => Http::send(['revision' => self::approve($id, $b)]),
+            'changes' => Http::send(['revision' => self::decide($id, 'changes_requested', $b['feedback'] ?? null, 'review.changes', 'Corrections requested')]),
+            'reject' => Http::send(['revision' => self::decide($id, 'rejected', $b['feedback'] ?? null, 'review.reject', 'Rejected')]),
+            'admin_draft' => Http::send(['revision' => self::adminDraft($id, $b)]),
+            'versions' => Http::send(self::versions((string) ($b['kind'] ?? ''), (string) ($b['target_id'] ?? ''))),
+            'deleted' => Http::send(self::deleted()),
+            'restore' => Http::send(self::restore((int) ($b['version_id'] ?? 0))),
+            default => throw new HttpError(400, 'Unknown action'),
+        };
+    }
+
+    private static function listAll(array $b): array
+    {
+        $sql = 'SELECT r.*, p.full_name AS author_name, u.email AS author_email, p.staff_type AS author_type, p.role AS author_role
+                FROM content_revisions r LEFT JOIN profiles p ON p.id = r.author_id LEFT JOIN users u ON u.id = r.author_id WHERE 1=1';
+        $p = [];
+        $statuses = array_values(array_filter((array) ($b['status'] ?? ['pending', 'admin_draft', 'changes_requested']), 'is_string'));
+        if ($statuses && !in_array('all', $statuses, true)) { $sql .= ' AND r.status IN (' . implode(',', array_fill(0, count($statuses), '?')) . ')'; array_push($p, ...$statuses); }
+        else $sql .= " AND r.status <> 'draft'";   // unsent drafts are the author's own work in progress
+        if (!empty($b['section'])) { $sql .= ' AND r.section = ?'; $p[] = (string) $b['section']; }
+        if (!empty($b['author'])) { $sql .= ' AND r.author_id = ?'; $p[] = (string) $b['author']; }
+        $rows = Db::all($sql . ' ORDER BY COALESCE(r.submitted_at, r.updated_at) DESC LIMIT 300', $p);
+        return array_map(function ($r) {
+            $o = self::out($r);
+            unset($o['base'], $o['data']);
+            foreach (['author_name', 'author_email', 'author_type', 'author_role'] as $k) $o[$k] = $r[$k];
+            return $o;
+        }, $rows);
+    }
+
+    private static function detail(string $id): array
+    {
+        $r = self::find($id);
+        $a = Db::one('SELECT p.full_name, p.staff_type, p.role, p.designation, u.email FROM users u LEFT JOIN profiles p ON p.id = u.id WHERE u.id = ?', [$r['author_id']]);
+        $live = $r['target_id'] !== null ? self::live($r['kind'], $r['target_id']) : null;
+        $others = $r['target_id'] !== null ? array_map(fn($x) => array_diff_key(self::out($x), ['base' => 1]),
+            Db::all("SELECT * FROM content_revisions WHERE kind = ? AND target_id = ? AND id <> ? AND status <> 'draft' ORDER BY created_at DESC LIMIT 30", [$r['kind'], $r['target_id'], $id])) : [];
+        $reviewer = $r['reviewed_by'] ? Db::value('SELECT full_name FROM profiles WHERE id = ?', [$r['reviewed_by']]) : null;
+        return [
+            'revision' => $r, 'live' => $live,
+            // The live version changed after the draft was started (someone else published in between).
+            'stale' => $r['op'] === 'update' && $r['base'] !== null && $live !== null && Store::diff(self::strip($r['base']), self::strip(self::forStaff($r['kind'], $r['target_id'], $live) ?? [])) !== [],
+            'author' => ['name' => $a['full_name'] ?? null, 'email' => $a['email'] ?? null, 'type' => ($a['role'] ?? '') === 'admin' ? 'administrator' : ($a['staff_type'] ?? 'employee'), 'designation' => $a['designation'] ?? null],
+            'reviewer' => $reviewer, 'previous' => $others,
+            'versions' => $r['target_id'] !== null ? self::versions($r['kind'], $r['target_id']) : [],
+        ];
+    }
+
+    /** Approve & publish: the only way staff work reaches the public website. */
+    private static function approve(string $id, array $b): array
+    {
+        $out = Db::tx(function () use ($id, $b) {
+            $rev = self::find($id, true);
+            if (!in_array($rev['status'], ['pending', 'admin_draft', 'changes_requested'], true)) self::deny('Only submitted work can be approved');
+            $data = $rev['data'];
+            if (array_key_exists('data', $b) && $rev['op'] !== 'delete') {
+                $live = $rev['target_id'] !== null ? self::live($rev['kind'], $rev['target_id']) : null;
+                $data = self::cleanData($rev['kind'], $rev['target_id'], $b['data'], $live, true);   // the administrator corrected it before publishing
+            }
+            [$target, $versionId] = self::publish($rev, $data);
+            $note = self::text($b['feedback'] ?? null, 2000);
+            Db::run("UPDATE content_revisions SET status = 'approved', data = ?, target_id = ?, reviewed_by = ?, reviewed_at = UTC_TIMESTAMP(6), published_version_id = ?, admin_feedback = COALESCE(?, admin_feedback), history = ? WHERE id = ?",
+                [self::enc($data), $target, Ctx::uid(), $versionId, $note, self::enc(self::step($rev, 'approved', 'Approved & published' . ($note ? ': ' . $note : ''))), $id]);
+            return self::find($id);
+        });
+        Activity::log(['action' => 'review.approve', 'section' => $out['section'], 'entity' => $out['kind'], 'entity_id' => $out['target_id'] ?? $out['id'],
+            'status' => 'approved', 'detail' => ['revision' => $out['id'], 'title' => $out['title'], 'op' => $out['op'], 'author' => $out['author_id'], 'version' => $out['published_version_id']]]);
+        Ctx::asService(fn() => Hooks::notify($out['author_id'], 'Approved and published: ' . ($out['title'] ?? 'your change'), $out['admin_feedback'], 'admin/dashboard.html'));
+        return $out;
+    }
+
+    private static function decide(string $id, string $status, mixed $feedback, string $action, string $note): array
+    {
+        $fb = self::text($feedback, 4000);
+        if ($status === 'changes_requested' && $fb === null) throw new HttpError(400, 'Write what needs to be corrected');
+        $out = Db::tx(function () use ($id, $status, $fb, $note) {
+            $rev = self::find($id, true);
+            if (!in_array($rev['status'], ['pending', 'admin_draft', 'changes_requested'], true)) self::deny('This submission is not waiting for review');
+            Db::run('UPDATE content_revisions SET status = ?, admin_feedback = ?, reviewed_by = ?, reviewed_at = UTC_TIMESTAMP(6), history = ? WHERE id = ?',
+                [$status, $fb, Ctx::uid(), self::enc(self::step($rev, $status, $note . ($fb ? ': ' . $fb : ''))), $id]);
+            return self::find($id);
+        });
+        Activity::log(['action' => $action, 'section' => $out['section'], 'entity' => $out['kind'], 'entity_id' => $out['target_id'] ?? $out['id'],
+            'status' => $status, 'detail' => ['revision' => $out['id'], 'title' => $out['title'], 'feedback' => $fb, 'author' => $out['author_id']]]);
+        $title = $status === 'rejected' ? 'Not approved: ' : 'Corrections requested: ';
+        Ctx::asService(fn() => Hooks::notify($out['author_id'], $title . ($out['title'] ?? 'your change'), $fb, 'admin/dashboard.html'));
+        return $out;
+    }
+
+    /** The administrator keeps (and may correct) a submission without publishing it yet. */
+    private static function adminDraft(string $id, array $b): array
+    {
+        $out = Db::tx(function () use ($id, $b) {
+            $rev = self::find($id, true);
+            if (!in_array($rev['status'], ['pending', 'admin_draft', 'changes_requested'], true)) self::deny('This submission is not waiting for review');
+            $data = $rev['data'];
+            if (array_key_exists('data', $b) && $rev['op'] !== 'delete') {
+                $live = $rev['target_id'] !== null ? self::live($rev['kind'], $rev['target_id']) : null;
+                $data = self::cleanData($rev['kind'], $rev['target_id'], $b['data'], $live, true);
+            }
+            Db::run("UPDATE content_revisions SET status = 'admin_draft', data = ?, reviewed_by = ?, reviewed_at = UTC_TIMESTAMP(6), history = ? WHERE id = ?",
+                [self::enc($data), Ctx::uid(), self::enc(self::step($rev, 'admin_draft', 'Saved as administrator draft')), $id]);
+            return self::find($id);
+        });
+        Activity::log(['action' => 'review.admin_draft', 'section' => $out['section'], 'entity' => $out['kind'], 'entity_id' => $out['target_id'] ?? $out['id'],
+            'status' => 'admin_draft', 'detail' => ['revision' => $out['id'], 'title' => $out['title']]]);
+        return $out;
+    }
+
+    // ---------------------------------------------------------- publish --
+    /** Apply a draft to the live tables. Returns [target id, version id]. */
+    private static function publish(array $rev, mixed $data): array
+    {
+        $kind = $rev['kind'];
+        $op = $rev['op'];
+        if ($kind === 'import') return [null, null];   // the administrator's browser runs the import, then approves
+        return Ctx::asService(function () use ($kind, $op, $rev, $data) {
+            $target = $rev['target_id'];
+            $live = $target !== null ? self::live($kind, $target) : null;
+            if ($op === 'delete') {
+                if ($live === null) throw new HttpError(409, 'This item was already deleted');
+                self::ensureOriginal($kind, $target, $live);
+                self::deleteRow($kind, $target);
+                return [$target, self::version($kind, $target, $live, 'deleted', $rev['id'])];
+            }
+            if ($kind === 'site_settings') {
+                $value = $data;
+                if ($target === 'tax') $value = self::keepBank(is_array($value) ? $value : [], is_array($live) ? $live : []);
+                if ($live !== null) self::ensureOriginal($kind, $target, $live);
+                self::putSetting($target, $value);
+                return [$target, self::version($kind, $target, self::live($kind, $target), 'published', $rev['id'])];
+            }
+            $row = is_array($data) ? $data : [];
+            if (in_array($kind, ['entries', 'artworks', 'courses'], true) && !in_array($row['status'] ?? '', ['published', 'scheduled', 'closed'], true)) $row['status'] = 'published';
+            if ($kind === 'entries' && ($row['status'] ?? '') === 'published' && empty($row['publish_at'])) $row['publish_at'] = Db::now();
+            if ($op === 'create' || $live === null) {
+                if ($kind === 'entries') $row['author_id'] = $rev['author_id'];
+                $row['id'] = $target ?? Db::uuid();
+                $stored = Store::insert($kind, $row);
+                $target = (string) $stored['id'];
+                return [$target, self::version($kind, $target, self::live($kind, $target), 'published', $rev['id'])];
+            }
+            self::ensureOriginal($kind, $target, $live);
+            Store::update($kind, $target, $row);
+            return [$target, self::version($kind, $target, self::live($kind, $target), 'published', $rev['id'])];
+        });
+    }
+
+    // --------------------------------------------------------- versions --
+    private static function versions(string $kind, string $target): array
+    {
+        if ($kind === '' || $target === '') throw new HttpError(400, 'Which item?');
+        $rows = Db::all('SELECT v.*, p.full_name AS actor_name FROM content_versions v LEFT JOIN profiles p ON p.id = v.actor_id WHERE v.kind = ? AND v.target_id = ? ORDER BY v.id DESC LIMIT 100', [$kind, $target]);
+        return array_map(fn($r) => self::vout($r), $rows);
+    }
+
+    /** Content deleted from the administration panel that can still be recovered. */
+    private static function deleted(): array
+    {
+        $rows = Db::all("SELECT v.*, p.full_name AS actor_name FROM content_versions v LEFT JOIN profiles p ON p.id = v.actor_id
+                         WHERE v.action = 'deleted' AND v.id = (SELECT MAX(x.id) FROM content_versions x WHERE x.kind = v.kind AND x.target_id = v.target_id)
+                         ORDER BY v.id DESC LIMIT 200");
+        return array_values(array_filter(array_map(fn($r) => self::vout($r), $rows), fn($v) => self::live($v['kind'], $v['target_id']) === null));
+    }
+
+    /** Put an earlier version back on the live website (administrator only). */
+    private static function restore(int $versionId): array
+    {
+        $out = Db::tx(function () use ($versionId) {
+            $v = Db::one('SELECT * FROM content_versions WHERE id = ? FOR UPDATE', [$versionId]);
+            if (!$v) throw new HttpError(404, 'Version not found');
+            $v = self::vout($v);
+            if ($v['data'] === null) throw new HttpError(400, 'This version has no content to restore');
+            return Ctx::asService(function () use ($v) {
+                $kind = $v['kind'];
+                $target = $v['target_id'];
+                $live = self::live($kind, $target);
+                if ($live !== null) self::ensureOriginal($kind, $target, $live);
+                if ($kind === 'site_settings') {
+                    self::putSetting($target, $v['data']);
+                } else {
+                    $row = self::strip($v['data']);
+                    if ($live === null) { $row['id'] = $target; Store::insert($kind, $row); }
+                    else Store::update($kind, $target, $row);
+                }
+                $new = self::version($kind, $target, self::live($kind, $target), 'restored', null, $v['id']);
+                return ['version_id' => $new, 'kind' => $kind, 'target_id' => $target, 'title' => $v['title'], 'section' => $v['section'], 'from' => $v['id'], 'was_deleted' => $live === null];
+            });
+        });
+        Activity::log(['action' => 'version.restore', 'section' => $out['section'], 'entity' => $out['kind'], 'entity_id' => $out['target_id'],
+            'detail' => ['title' => $out['title'], 'restored_version' => $out['from'], 'recovered' => $out['was_deleted']]]);
+        return $out;
+    }
+
+    /** Record a version. $note: the version it was restored from. */
+    private static function version(string $kind, string $target, mixed $data, string $action, ?string $revisionId, ?int $from = null): int
+    {
+        $title = self::titleOf($kind, $target, $data);
+        Db::run('INSERT INTO content_versions (kind, target_id, section, title, data, action, revision_id, actor_id) VALUES (?,?,?,?,?,?,?,?)', [
+            $kind, $target, self::sectionFor($kind, $target, $data), $title, self::enc($from !== null && is_array($data) ? $data + ['_restored_from' => $from] : $data),
+            $action, $revisionId, Ctx::uid()]);
+        return (int) Db::pdo()->lastInsertId();
+    }
+
+    /** Before the first recorded change, keep what was there (content made before version history existed). */
+    private static function ensureOriginal(string $kind, string $target, mixed $live): void
+    {
+        if (Db::value('SELECT 1 FROM content_versions WHERE kind = ? AND target_id = ? LIMIT 1', [$kind, $target])) return;
+        Db::run("INSERT INTO content_versions (kind, target_id, section, title, data, action, actor_id) VALUES (?,?,?,?,?,'original',NULL)", [
+            $kind, $target, self::sectionFor($kind, $target, $live), self::titleOf($kind, $target, $live), self::enc($live)]);
+    }
+
+    // ===================================================== permissions ==
+    /** May the caller propose this change? The same per-action rules as a direct write, without publishing. */
+    private static function check(string $kind, string $op, ?string $target, mixed $live, mixed $data): void
+    {
+        if (Ctx::isAdmin()) return;
+        $row = is_array($data) ? $data : [];
+        switch ($kind) {
+            case 'entries':
+                $c = Access::entryCat($live ?? $row);
+                if ($op === 'create') {
+                    Access::checkInsert('entries', ['status' => 'draft'] + $row + ['author_id' => Ctx::uid()]);
+                } elseif ($op === 'delete') {
+                    if (!Ctx::can("$c.delete") || !Access::canEditEntry($live)) self::deny('You do not have permission to delete this');
+                } else {
+                    if (!Access::canEditEntry($live)) self::deny('You do not have permission to edit this');
+                    Access::checkUpdate('entries', $live, array_merge($live, $row, ['status' => $live['status'], 'publish_at' => $live['publish_at'] ?? null, 'author_id' => $live['author_id'] ?? null]));
+                }
+                return;
+            case 'artworks':
+                if ($op === 'create') {
+                    if (!Ctx::can('artworks.create')) self::deny('You do not have permission to add artworks');
+                    Access::checkInsert('artworks', ['status' => 'draft'] + $row);
+                } elseif ($op === 'delete') {
+                    if (!Ctx::can('artworks.delete')) self::deny('You do not have permission to delete artworks');
+                } else {
+                    Access::checkUpdate('artworks', $live, array_merge($live, $row, ['status' => $live['status'], 'featured' => $live['featured'] ?? false, 'sort' => $live['sort'] ?? 0]));
+                }
+                return;
+            case 'services':
+            case 'service_categories':
+                if (!Ctx::can('pricing.manage')) self::deny('You do not have permission to edit services and prices');
+                return;
+            case 'courses':
+                if (!Ctx::can('courses.manage')) self::deny('You do not have permission to edit courses');
+                return;
+            case 'import':
+                if (!Ctx::can('web_import.run')) self::deny('You do not have permission to import starter content');
+                return;
+            case 'site_settings':
+                $cat = Access::settingCat((string) $target);
+                if ($cat === null) self::deny('Only the administrator can change this setting');
+                if ($op !== 'update') self::deny('Website sections can only be edited');
+                if (!Ctx::can("$cat.edit")) self::deny('You do not have permission to edit ' . Access::CATALOG[$cat][0]);
+                if (isset(Access::CATALOG[$cat][2]['media']) && !Ctx::can("$cat.media") && self::files($live) !== self::files($data)) {
+                    self::deny('You do not have permission to change images in ' . Access::CATALOG[$cat][0]);
+                }
+                return;
+        }
+        self::deny('Unknown content');
+    }
+
+    /** Image and file references inside a settings value (to see whether a draft changes them). */
+    private static function files(mixed $v, string $k = ''): array
+    {
+        $out = [];
+        if (is_array($v)) { foreach ($v as $kk => $x) array_push($out, ...self::files($x, is_string($kk) ? $kk : $k)); return $out; }
+        if (is_string($v) && $v !== '' && (preg_match('/(image|portrait|logo|cover|poster|file|photo|hero)/i', $k) || preg_match('/\.(jpe?g|png|webp|svg|gif|pdf)(\?|$)/i', $v))) $out[] = $v;
+        sort($out);
+        return $out;
+    }
+
+    // ============================================================ data ==
+    /** The current live row (or settings value) of an item; null when it does not exist. */
+    private static function live(string $kind, ?string $target): mixed
+    {
+        if ($target === null || $kind === 'import') return null;
+        if ($kind === 'site_settings') {
+            $v = Db::value('SELECT value FROM site_settings WHERE `key` = ?', [$target]);
+            return $v === null ? null : json_decode((string) $v, true);
+        }
+        return Db::find($kind, 'id', $target);
+    }
+
+    /** What a non-administrator may see of a live item (bank details removed from the bills settings). */
+    private static function forStaff(string $kind, ?string $target, mixed $live): mixed
+    {
+        if ($kind === 'site_settings' && $target === 'tax' && is_array($live)) foreach (Access::BANK_KEYS as $k) unset($live[$k]);
+        return $live;
+    }
+
+    /** Only known columns; never ids, timestamps or (for staff) publishing columns. */
+    private static function cleanData(string $kind, ?string $target, mixed $data, mixed $live, bool $admin = false): mixed
+    {
+        if ($kind === 'import') return ['settings' => filter_var(is_array($data) ? ($data['settings'] ?? true) : true, FILTER_VALIDATE_BOOLEAN)];
+        if ($kind === 'site_settings') {
+            if (!is_array($data)) throw new HttpError(400, 'The section content is missing');
+            if ($target === 'tax') foreach (Access::BANK_KEYS as $k) unset($data[$k]);   // bank account, UPI and signature stay administrator-only
+            return $data;
+        }
+        if (!is_array($data) || array_is_list($data)) throw new HttpError(400, 'The draft content is missing');
+        $out = [];
+        foreach ($data as $k => $v) {
+            if (!is_string($k) || !Db::hasColumn($kind, $k) || in_array($k, ['id', 'created_at', 'updated_at'], true)) continue;
+            $out[$k] = $v;
+        }
+        if (!$admin) {
+            // Staff never decide publishing; the administrator does when approving.
+            foreach (['status', 'publish_at', 'featured', 'sort', 'author_id'] as $k) unset($out[$k]);
+            if ($kind === 'services' || $kind === 'service_categories') unset($out['is_active']);
+        }
+        if ($live === null && $kind === 'entries' && empty($out['collection'])) throw new HttpError(400, 'Which collection is this for?');
+        return $out;
+    }
+
+    private static function putSetting(string $key, mixed $value): void
+    {
+        Db::run('INSERT INTO site_settings (`key`, value, updated_by) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE value = VALUES(value), updated_by = VALUES(updated_by), updated_at = UTC_TIMESTAMP(6)',
+            [$key, self::enc($value ?? new \stdClass()), Ctx::uid()]);
+    }
+
+    private static function keepBank(array $value, array $live): array
+    {
+        foreach (Access::BANK_KEYS as $k) { unset($value[$k]); if (array_key_exists($k, $live)) $value[$k] = $live[$k]; }
+        return $value;
+    }
+
+    private static function deleteRow(string $kind, string $target): void
+    {
+        if ($kind === 'site_settings') Db::run('DELETE FROM site_settings WHERE `key` = ?', [$target]);
+        else Db::run("DELETE FROM `$kind` WHERE id = ?", [$target]);
+    }
+
+    private static function targetOf(string $table, ?array $row): string
+    {
+        return (string) ($row[$table === 'site_settings' ? 'key' : 'id'] ?? '');
+    }
+
+    private static function sectionFor(string $kind, ?string $target, mixed $row): string
+    {
+        return match ($kind) {
+            'site_settings' => Access::settingCat((string) $target) ?? 'settings',
+            'import' => 'web_import',
+            default => Activity::sectionOf($kind, is_array($row) ? $row : []),
+        };
+    }
+
+    private static function titleOf(string $kind, ?string $target, mixed $row): string
+    {
+        if ($kind === 'site_settings') { $c = Access::settingCat((string) $target); return $c ? Access::CATALOG[$c][0] : (string) $target; }
+        if ($kind === 'import') return self::LABELS['import'];
+        $t = is_array($row) ? ($row['title'] ?? $row['name'] ?? null) : null;
+        return mb_substr((string) ($t ?: self::LABELS[$kind] ?? $kind), 0, 300);
+    }
+
+    /** Only what the draft changes, for the activity log. */
+    private static function changesOf(mixed $live, mixed $data): mixed
+    {
+        if (!is_array($live) || !is_array($data)) return $data;
+        $ch = Store::diff($live, $data);
+        return $ch ?: null;
+    }
+
+    private static function strip(mixed $row): array
+    {
+        if (!is_array($row)) return [];
+        unset($row['created_at'], $row['updated_at'], $row['_restored_from']);
+        return $row;
+    }
+
+    private static function step(?array $rev, string $status, string $note): array
+    {
+        $h = is_array($rev['history'] ?? null) ? $rev['history'] : [];
+        $h[] = ['at' => gmdate('c'), 'by' => Ctx::uid(), 'status' => $status, 'note' => mb_substr($note, 0, 500)];
+        return array_slice($h, -100);
+    }
+
+    private static function find(string $id, bool $lock = false): array
+    {
+        $r = Db::isUuid($id) ? Db::one('SELECT * FROM content_revisions WHERE id = ?' . ($lock ? ' FOR UPDATE' : ''), [$id]) : null;
+        if (!$r) throw new HttpError(404, 'Draft not found');
+        return self::out($r);
+    }
+
+    private static function out(array $r): array
+    {
+        $r = Db::out('content_revisions', array_intersect_key($r, Db::columns('content_revisions')));
+        return $r;
+    }
+
+    private static function vout(array $r): array
+    {
+        $name = $r['actor_name'] ?? null;
+        $o = Db::out('content_versions', array_intersect_key($r, Db::columns('content_versions')));
+        $o['actor_name'] = $name;
+        return $o;
+    }
+
+    private static function enc(mixed $v): ?string
+    {
+        return $v === null ? null : json_encode($v, JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION);
+    }
+
+    private static function text(mixed $v, int $max): ?string
+    {
+        if ($v === null || !is_scalar($v)) return null;
+        $s = mb_substr(trim((string) $v), 0, $max);
+        return $s === '' ? null : $s;
+    }
+}

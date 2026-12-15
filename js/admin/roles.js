@@ -10,7 +10,7 @@
    anyone but the administrator. The server checks every permission again on
    every request; this screen only chooses them.
    ========================================================================== */
-import { $, $$, esc, fmtDate, toast, showError, confirmDialog } from '../components.js';
+import { $, $$, esc, url, fmtDate, toast, showError, confirmDialog } from '../components.js';
 import { invoke } from '../database.js';
 
 let catalog = [];
@@ -19,6 +19,24 @@ const api = (action, body = {}) => invoke('staff-manage', { action, ...body });
 const typeLabel = (t) => (t === 'collaborator' ? 'Collaborator' : 'Employee');
 const catOf = (key) => catalog.find((c) => c.key === key);
 const countIn = (perms, cat) => cat.actions.filter((a) => perms.includes(a.key)).length;
+/* Preset levels for a category page (the server marks each action view / limited / full). */
+const LEVELS = [['none', 'No access'], ['view', 'View only'], ['limited', 'Limited access'], ['full', 'Full access'], ['custom', 'Custom permissions']];
+const presetSet = (c, lvl) => c.actions.filter((a) => (lvl === 'full' ? true : lvl === 'limited' ? a.level !== 'full' : lvl === 'view' ? a.level === 'view' : false)).map((a) => a.key);
+const presets = (c) => {   // the levels that make sense for this category (no duplicates, e.g. a category without a "view" action)
+  const seen = new Set(); const out = [];
+  for (const [k, l] of LEVELS) {
+    if (k === 'custom') { out.push([k, l]); continue; }
+    const sig = presetSet(c, k).join(',');
+    if (!seen.has(sig)) { seen.add(sig); out.push([k, l]); }
+  }
+  return out;
+};
+const levelOf = (c, perms) => {
+  const mine = c.actions.filter((a) => perms.includes(a.key)).map((a) => a.key).join(',');
+  for (const [k] of presets(c)) if (k !== 'custom' && presetSet(c, k).join(',') === mine) return k;
+  return 'custom';
+};
+const levelName = (c, perms) => LEVELS.find(([k]) => k === levelOf(c, perms))[1];
 const actionLabel = (key) => { for (const c of catalog) { const a = c.actions.find((x) => x.key === key); if (a) return `${c.label}: ${a.label}`; } return key; };
 
 export async function roles(target) {
@@ -49,7 +67,7 @@ async function list() {
         <td>${p.is_active ? '<span class="badge ok">Active</span>' : '<span class="badge sold">Inactive</span>'}</td>
         <td class="small roles-access">${catalog.filter((c) => countIn(p.permissions, c)).map((c) => esc(c.label)).join(', ') || '<span class="muted">Nothing yet</span>'}
           <div class="muted">${p.last_sign_in_at ? 'Last signed in ' + esc(fmtDate(p.last_sign_in_at, { dateStyle: 'medium' })) : 'Never signed in'}</div>
-          <div class="mt-05"><button class="btn small ghost" data-edit="${esc(p.id)}" aria-label="Edit permissions for ${esc(p.full_name || p.email)}">Edit permissions</button></div></td></tr>`).join('')}
+          <div class="mt-05 flex"><button class="btn small ghost" data-edit="${esc(p.id)}" aria-label="Edit permissions for ${esc(p.full_name || p.email)}">Edit permissions</button><a class="link small" href="${url('admin/activity.html?person=' + p.id)}">Activity</a></div></td></tr>`).join('')}
       ${team.length ? '' : '<tr><td colspan="5" class="muted">No employees or collaborators yet. Use “Add person”.</td></tr>'}
     </tbody></table></div>`;
   $('[data-add]', pane).onclick = () => personForm(null);
@@ -82,16 +100,19 @@ function personForm(person, draft = null) {
 
     <h3 class="h5 mt-2">Permissions</h3>
     <p class="small muted">Open each category and choose exactly what ${isNew ? 'this person' : esc(person.full_name || 'they')} can do. Access to one action never gives access to the rest of the category.</p>
-    <div class="perm-cards">${catalog.map((c) => {
+    ${[...new Set(catalog.map((c) => c.group || 'Work'))].map((g) => `<h4 class="perm-group">${esc(g === 'Work' ? 'Work sections' : g)}</h4>
+    <div class="perm-cards">${catalog.filter((c) => (c.group || 'Work') === g).map((c) => {
       const n = countIn(d.permissions, c);
       return `<button type="button" class="perm-card ${n ? 'has' : ''}" data-cat="${esc(c.key)}"><strong>${esc(c.label)}</strong>
-        <span class="small muted">${esc(c.about)}</span><span class="perm-count">${n ? `${n} of ${c.actions.length} allowed` : 'No access'}</span></button>`;
-    }).join('')}</div>
+        <span class="small muted">${esc(c.about)}</span><span class="perm-count">${esc(levelName(c, d.permissions))}${n ? ` · ${n} of ${c.actions.length}` : ''}</span></button>`;
+    }).join('')}</div>`).join('')}
+    <p class="small muted mt-1">Nothing here lets anyone publish. Employees and collaborators save drafts and submit them; you approve and publish them in Pending approvals.</p>
 
     ${isNew ? `<div class="flex mt-2 sticky-save"><button class="btn" data-create>Create account</button><button class="btn ghost" data-back>Cancel</button></div>`
       : `<div class="card-lite mt-2"><h3 class="h5">Account</h3><div class="flex">
           ${person.is_active ? '<button class="btn small ghost" data-active="0">Deactivate account</button>' : '<button class="btn small" data-active="1">Reactivate account</button>'}
-          <button class="btn small ghost danger" data-remove>Remove all access</button></div>
+          <button class="btn small ghost danger" data-remove>Remove all access</button>
+          <a class="btn small ghost" href="${url('admin/activity.html?person=' + person.id)}">Activity history</a></div>
           <p class="small muted">Deactivating signs them out everywhere at once and stops them signing in, keeping their permissions for later. Removing access turns them back into a normal customer account.</p></div>`}`;
 
   const f = $('[data-details]', pane);
@@ -148,15 +169,29 @@ function categoryPage(person, draft, key) {
     <h2 class="h3">${esc(c.label)}</h2>
     <p class="muted">${esc(c.about)} Choose what ${esc(draft.full_name || 'this person')} can do here.</p>
     <form class="card-lite perm-form" data-perm novalidate>
+      <fieldset class="level-pick"><legend>Access level</legend>${presets(c).map(([k, l]) => `<label class="level-opt"><input type="radio" name="level" value="${k}" ${levelOf(c, draft.permissions) === k ? 'checked' : ''}><span>${esc(l)}</span></label>`).join('')}</fieldset>
+      <p class="small muted" data-level-note></p>
       <div class="flex between"><span class="small muted">${c.actions.length} permission${c.actions.length === 1 ? '' : 's'}</span>
-        <span class="flex"><button type="button" class="link small" data-all>Select all</button><button type="button" class="link small" data-none>Clear all</button></span></div>
+        <span class="flex" data-custom-tools><button type="button" class="link small" data-all>Select all</button><button type="button" class="link small" data-none>Clear all</button></span></div>
       <ul class="perm-list">${c.actions.map((a) => `<li><label class="switch-row"><input type="checkbox" role="switch" value="${esc(a.key)}" ${draft.permissions.includes(a.key) ? 'checked' : ''}>
         <span class="switch" aria-hidden="true"></span><span>${esc(a.label)}</span></label></li>`).join('')}</ul>
-      ${key === 'requests' || key === 'orders' || key === 'artworks' || key === 'bookings' ? '<p class="small muted">Bank account, UPI and payment details are never included. They stay with the administrator in Settings → Bank & payment details.</p>' : ''}
+      ${['requests', 'orders', 'artworks', 'bookings', 'web_bills'].includes(key) ? '<p class="small muted">Bank account, UPI, signature and payment details are never included. They stay with the administrator in Settings → Bank & payment details.</p>' : ''}
+      <p class="small muted">Full access never includes administrator-only areas: your password & Face ID, Roles & permissions, and Bank & payment details. Publishing to the website always needs your approval.</p>
       <div class="flex mt-1"><button class="btn small" type="submit">Save changes</button><button type="button" class="btn small ghost" data-cancel>Cancel</button></div>
     </form>`;
   const form = $('[data-perm]', pane);
   const boxes = () => $$('input[type=checkbox]', form);
+  const NOTES = { none: 'This section is hidden from them and the server refuses it.', view: 'They can look but not change anything.',
+    limited: 'Everyday work, without the actions marked as full access (deleting, approving, settings).', full: 'Every action in this section.', custom: 'Tick exactly the actions they need.' };
+  const applyLevel = (lvl, set = true) => {
+    const custom = lvl === 'custom';
+    if (set && !custom) { const want = presetSet(c, lvl); boxes().forEach((b) => { b.checked = want.includes(b.value); }); }
+    boxes().forEach((b) => { b.disabled = !custom; });
+    $('[data-custom-tools]', form).hidden = !custom;
+    $('[data-level-note]', form).textContent = NOTES[lvl];
+  };
+  form.addEventListener('change', (e) => { if (e.target.name === 'level') applyLevel(e.target.value); });
+  applyLevel(levelOf(c, draft.permissions), false);
   $('[data-all]', form).onclick = () => boxes().forEach((b) => { b.checked = true; });
   $('[data-none]', form).onclick = () => boxes().forEach((b) => { b.checked = false; });
   pane.querySelectorAll('[data-cancel]').forEach((b) => { b.onclick = () => personForm(person, isNew ? draft : null); });

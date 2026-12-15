@@ -94,6 +94,22 @@ try {
         $pdo->exec('ALTER TABLE profiles MODIFY permissions TEXT NULL');
         $say('database upgraded: per-action staff permissions');
     }
+    // Activity log: who did what, where, before and after (the administrator's audit history).
+    $auditCols = ['actor_name' => 'VARCHAR(200) NULL', 'actor_email' => 'VARCHAR(320) NULL', 'actor_type' => 'VARCHAR(20) NULL', 'section' => 'VARCHAR(40) NULL',
+        'old_value' => 'JSON NULL', 'new_value' => 'JSON NULL', 'status' => 'VARCHAR(30) NULL', 'outcome' => "VARCHAR(10) NOT NULL DEFAULT 'ok'", 'ip' => 'VARCHAR(64) NULL'];
+    $added = 0;
+    foreach ($auditCols as $col => $def) {
+        $has = (int) $pdo->query("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'audit_log' AND column_name = '$col'")->fetchColumn();
+        if (!$has) { $pdo->exec("ALTER TABLE audit_log ADD COLUMN $col $def AFTER detail"); $added++; }
+    }
+    foreach (['audit_log_actor_idx' => '(actor, created_at)', 'audit_log_section_idx' => '(section, created_at)'] as $idx => $cols) {
+        $has = (int) $pdo->query("SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = 'audit_log' AND index_name = '$idx'")->fetchColumn();
+        if (!$has) $pdo->exec("ALTER TABLE audit_log ADD KEY $idx $cols");
+    }
+    if ($added) $say('database upgraded: activity log details added');
+    $hadRevisions = (int) $pdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'content_revisions'")->fetchColumn();
+    $pdo->exec((string) file_get_contents(dirname(__DIR__) . '/database/mysql/workflow.sql'));
+    if (!$hadRevisions) $say('database upgraded: drafts, approvals and version history added');
     $hadPasskeys = (int) $pdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'passkeys'")->fetchColumn();
     $pdo->exec((string) file_get_contents(dirname(__DIR__) . '/database/mysql/passkeys.sql'));
     if (!$hadPasskeys) $say('database upgraded: passkey (Face ID) tables added');

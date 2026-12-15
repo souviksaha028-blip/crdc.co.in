@@ -112,7 +112,8 @@ final class Storage
     private static function canChange(string $b, string $name): bool
     {
         if (Ctx::$service) return true;
-        if ($b === 'media') return self::mediaWriter();
+        // Replacing or deleting a website file changes the live site at once: administrator only.
+        if ($b === 'media') return Ctx::isAdmin();
         return Ctx::uid() !== null && Ctx::can('requests.status');
     }
 
@@ -122,12 +123,16 @@ final class Storage
         return Ctx::can('requests.view') || Ctx::can('bookings.view');
     }
 
-    /** Website images and documents: content media, research editors and artwork details. */
+    /**
+     * Upload a NEW website image or document: anyone who may add images to a draft. A new file is not
+     * shown anywhere until the administrator approves the draft that uses it.
+     */
     private static function mediaWriter(): bool
     {
-        foreach (['content.media', 'research.create', 'research.edit_own', 'research.edit_all', 'artworks.details', 'content.pages', 'website.edit'] as $p) {
-            if (Ctx::can($p)) return true;
-        }
+        $perms = ['content.media', 'research.create', 'research.edit_own', 'research.edit_all', 'artworks.details', 'pricing.manage', 'courses.manage'];
+        foreach (array_keys(Access::WEB_KEYS) as $c) $perms[] = "$c.media";
+        foreach (['web_founder.edit', 'web_privacy.edit'] as $p) $perms[] = $p;   // documents linked from those pages
+        foreach ($perms as $p) if (Ctx::can($p)) return true;
         return false;
     }
 

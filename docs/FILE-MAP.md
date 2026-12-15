@@ -120,6 +120,8 @@ Staff only: crdc.co.in/admin/… Each page's code is in js/admin/ (700s), style 
 | **312** | [`admin/customers.html`](../admin/customers.html) | Customers & staff roles | Code: js/admin/customers.js (#712) | 1.1 KB |
 | **313** | [`admin/settings.html`](../admin/settings.html) | Settings (site text, colours, logo, menu, contact) | Code: js/admin/settings.js (#713) | 1.1 KB |
 | **314** | [`admin/account.html`](../admin/account.html) | My account: own password and what I can do (staff) | Code: js/admin/account.js (#715) | 1.2 KB |
+| **315** | [`admin/approvals.html`](../admin/approvals.html) | Pending approvals: review staff drafts, approve & publish, request corrections, reject (administrator only) | Code: js/admin/approvals.js (#718) | 1.2 KB |
+| **316** | [`admin/activity.html`](../admin/activity.html) | Activity log & audit history, per-person history (administrator only) | Code: js/admin/activity.js (#719) | 1.2 KB |
 
 ## 4 · DESIGN / STYLE — CSS (400–499) — folder css/
 
@@ -195,6 +197,9 @@ One file per group of public pages.
 | **714** | [`js/admin/crud.js`](../js/admin/crud.js) | Generic list + edit panel (helper) |  | 3.2 KB |
 | **715** | [`js/admin/account.js`](../js/admin/account.js) | My account | #314 | 4.0 KB |
 | **716** | [`js/admin/roles.js`](../js/admin/roles.js) | Roles & permissions: team, add person, per-category toggles (administrator only) | Used by #713 | 14.6 KB |
+| **717** | [`js/admin/review.js`](../js/admin/review.js) | Drafts, submit for approval, change view (diff) and version history, shared by editors | Used by the admin editors | 15.3 KB |
+| **718** | [`js/admin/approvals.js`](../js/admin/approvals.js) | Pending approvals list, review page, bulk approve, recover deleted content | Used by #315 | 14.1 KB |
+| **719** | [`js/admin/activity.js`](../js/admin/activity.js) | Activity log filters, table, per-person history, CSV download | Used by #316 | 11.0 KB |
 
 ## 8 · PICTURES, LOGOS, FONTS, VIDEO (800–899) — folder assets/
 
@@ -322,6 +327,8 @@ Runs on Supabase, not on the website host. Change only if you know SQL/Deno.
 | **922** | [`database/tests/fixtures.sql`](../database/tests/fixtures.sql) | Test data for the MySQL copy test |  | 3.1 KB |
 | **924** | [`database/mysql/seed.sql`](../database/mysql/seed.sql) | Starter content for a fresh MySQL test database (no customer data) | Made from supabase/seed.sql | 88.7 KB |
 | **923** | [`database/README.md`](../database/README.md) | Hostinger database guide |  | 2.0 KB |
+| **925** | [`database/mysql/passkeys.sql`](../database/mysql/passkeys.sql) | Table for Face ID / passkey sign-in | Applied by api/setup.php | 1.3 KB |
+| **926** | [`database/mysql/workflow.sql`](../database/mysql/workflow.sql) | Tables for drafts/approvals (content_revisions) and version history (content_versions) | Applied by api/setup.php | 3.2 KB |
 
 ## 10 · TOOLS, GUIDES, SITE FILES (930–999)
 
@@ -380,6 +387,8 @@ Runs on Hostinger beside the pages and replaces Supabase. Secrets are never in t
 | **1025** | [`api/make-admin.php`](../api/make-admin.php) | Give an account a staff role | Command line / cron only | 1.3 KB |
 | **1027** | [`api/lib/Access.php`](../api/lib/Access.php) | API: permission list and per-action checks; hides bank and payment details from staff |  | 21.6 KB |
 | **1028** | [`api/lib/Staff.php`](../api/lib/Staff.php) | API: add/edit/deactivate staff, my-access, change own password | Administrator only (except own account) | 13.9 KB |
+| **1029** | [`api/lib/Activity.php`](../api/lib/Activity.php) | API: activity log (logins, visits, changes, denied attempts); staff cannot change it |  | 12.5 KB |
+| **1030** | [`api/lib/Review.php`](../api/lib/Review.php) | API: drafts, approval workflow, publishing, version history and restore | Only administrators publish | 36.4 KB |
 
 ## Uploading changes to GitHub
 

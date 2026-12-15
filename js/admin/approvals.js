@@ -1,0 +1,175 @@
+// FILE #718 · Pending approvals: review, compare, approve & publish staff work · see docs/FILE-MAP.md
+/* ==========================================================================
+   CRDC Admin — Pending approvals (administrator only)
+   Everything employees and collaborators submit waits here. The
+   administrator compares it with what is published, corrects it, asks for
+   corrections, rejects it, or approves and publishes it. Every decision is
+   recorded in the Activity log. Content deleted from the panel can be
+   recovered from "Deleted content".
+   ========================================================================== */
+import { $, $$, esc, url, toast, showError, confirmDialog, dialog } from '../components.js';
+import { ctx, area } from './shell.js';
+import { table } from './ui.js';
+import { review, statusPill, when, diffView, historyPanel, STATUS, editorUrl } from './review.js';
+
+const TABS = [
+  ['pending', 'Pending', ['pending']], ['admin_draft', 'Administrator drafts', ['admin_draft']], ['changes_requested', 'Corrections requested', ['changes_requested']],
+  ['approved', 'Approved', ['approved']], ['rejected', 'Rejected', ['rejected']], ['all', 'All', ['all']], ['deleted', 'Deleted content', null],
+];
+const OP = { create: 'New', update: 'Changes', delete: 'Deletion request', import: 'Import' };
+const KIND = { entries: 'Content', artworks: 'Artwork', services: 'Service', service_categories: 'Service category', courses: 'Course', site_settings: 'Website section', import: 'Starter content' };
+let tab = 'pending'; let rows = [];
+const sectionLabel = (k) => ctx.access?.catalog?.find((c) => c.key === k)?.label || ({ settings: 'Settings', approvals: 'Approvals' }[k] || k);
+const typeLabel = (t, role) => (role === 'admin' || t === 'administrator' ? 'Administrator' : t === 'collaborator' ? 'Collaborator' : 'Employee');
+
+export async function render() {
+  area().innerHTML = `<p class="muted">Work submitted by employees and collaborators. Nothing they do reaches the website until you approve it here.</p>
+    <div class="filters mt-1">${TABS.map(([k, l]) => `<button class="chip ${k === tab ? 'is-active' : ''}" data-tab="${k}">${esc(l)}</button>`).join('')}</div>
+    <div class="flex between mt-1" data-filters><div class="flex"><select data-f-section><option value="">All sections</option></select><select data-f-person><option value="">Everyone</option></select></div>
+      <button class="btn small gold" data-bulk hidden>Approve selected</button></div>
+    <div data-pane class="mt-1"></div>`;
+  area().addEventListener('click', onClick);
+  area().addEventListener('change', (e) => { if (e.target.closest('[data-f-section],[data-f-person]')) draw(); if (e.target.closest('[data-pick]')) bulkState(); });
+  window.addEventListener('hashchange', route);
+  await route();
+}
+
+async function route() {
+  const id = location.hash.slice(1);
+  if (/^[0-9a-f-]{36}$/.test(id)) return detail(id).catch(showError);
+  $('[data-filters]').hidden = false; $$('[data-tab]').forEach((b) => (b.hidden = false));
+  return load().catch(showError);
+}
+
+async function load() {
+  const pane = $('[data-pane]'); pane.innerHTML = '<p class="muted">Loading…</p>';
+  if (tab === 'deleted') return deleted();
+  rows = await review('list', { status: TABS.find(([k]) => k === tab)[2] });
+  const fill = (sel, items) => { const cur = sel.value; sel.innerHTML = sel.options[0].outerHTML + items.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join(''); sel.value = cur; };
+  fill($('[data-f-section]'), [...new Set(rows.map((r) => r.section))].map((s) => [s, sectionLabel(s)]));
+  fill($('[data-f-person]'), [...new Map(rows.map((r) => [r.author_id, r.author_name || r.author_email])).entries()]);
+  draw();
+}
+
+function draw() {
+  const sec = $('[data-f-section]').value; const who = $('[data-f-person]').value;
+  const f = rows.filter((r) => (!sec || r.section === sec) && (!who || r.author_id === who));
+  $('[data-pane]').innerHTML = table([
+    { label: '', html: (r) => (r.status === 'pending' && r.kind !== 'import' ? `<input type="checkbox" data-pick="${r.id}" aria-label="Select">` : '') },
+    { label: 'Submission', html: (r) => `<code class="small">${esc(r.id.slice(0, 8))}</code>` },
+    { label: 'Submitted by', html: (r) => `${esc(r.author_name || '—')}<div class="small muted">${esc(typeLabel(r.author_type, r.author_role))}</div>` },
+    { label: 'Section', html: (r) => esc(sectionLabel(r.section)) },
+    { label: 'Description', html: (r) => `<strong>${esc(r.title || KIND[r.kind])}</strong><div class="small muted">${esc(OP[r.op])} · ${esc(KIND[r.kind] || r.kind)}${r.author_comment ? ` · “${esc(r.author_comment.slice(0, 80))}”` : ''}</div>` },
+    { label: 'Submitted', html: (r) => when(r.submitted_at) },
+    { label: 'Last modified', html: (r) => when(r.updated_at) },
+    { label: 'Status', html: (r) => statusPill(r.status) },
+    { label: '', cls: 'right', html: (r) => `<a class="btn small ${r.status === 'pending' ? '' : 'ghost'}" href="#${r.id}">Review</a>` },
+  ], f, { empty: tab === 'pending' ? 'Nothing is waiting for your approval.' : 'Nothing here.' });
+  bulkState();
+}
+
+const bulkState = () => { const n = $$('[data-pick]:checked').length; const b = $('[data-bulk]'); b.hidden = !n; b.textContent = `Approve & publish ${n} selected`; };
+
+async function deleted() {
+  const list = await review('deleted');
+  $('[data-pane]').innerHTML = `<p class="small muted">Content deleted from the administration panel. Recovering puts it back exactly as it was when it was deleted.</p>` + table([
+    { label: 'Title', html: (v) => `<strong>${esc(v.title || v.target_id)}</strong><div class="small muted">${esc(KIND[v.kind] || v.kind)}</div>` },
+    { label: 'Section', html: (v) => esc(sectionLabel(v.section)) },
+    { label: 'Deleted', html: (v) => `${when(v.created_at)}<div class="small muted">${esc(v.actor_name || '')}</div>` },
+    { label: '', cls: 'right', html: (v) => `<button class="btn small ghost" data-recover="${v.id}">Recover</button>` },
+  ], list, { empty: 'Nothing has been deleted.' });
+}
+
+async function detail(id) {
+  $('[data-filters]').hidden = true; $$('[data-tab]').forEach((b) => (b.hidden = true));
+  const pane = $('[data-pane]'); pane.innerHTML = '<p class="muted">Loading…</p>';
+  const det = await review('get', { id });
+  const r = det.revision; const a = det.author;
+  const open = ['pending', 'admin_draft', 'changes_requested'].includes(r.status);
+  const before = r.op === 'create' ? null : det.live ?? r.base;
+  const cmp = r.op === 'delete' ? null : r.kind === 'import' ? null : diffView(before, r.data, { beforeLabel: r.op === 'create' ? 'Nothing yet' : 'Published now', afterLabel: 'Proposed' });
+  const since = det.stale ? diffView(r.base, det.live, { beforeLabel: 'When the draft was started', afterLabel: 'Published now' }) : null;
+  const edit = editorUrl(r);
+  pane.innerHTML = `<p><a class="link small" href="#">← All submissions</a></p>
+    <div class="review-head"><div><h2 class="h3">${esc(r.title || KIND[r.kind])}</h2>
+      <p class="small muted">${esc(OP[r.op])} · ${esc(KIND[r.kind] || r.kind)} · ${esc(sectionLabel(r.section))} · <code>${esc(r.id)}</code></p></div>${statusPill(r.status)}</div>
+    <div class="admin-cols mt-1">
+      <div class="card"><h3 class="h5">Submitted by</h3><p><strong>${esc(a.name || '—')}</strong><br><span class="small">${esc(a.email || '')}</span><br>
+        <span class="small muted">${esc([a.designation, typeLabel(a.type)].filter(Boolean).join(' · '))}</span></p>
+        <p class="small">Submitted ${when(r.submitted_at)}<br>Last modified ${when(r.updated_at)}${r.reviewed_at ? `<br>${esc(STATUS[r.status]?.[0] || r.status)} ${when(r.reviewed_at)}${det.reviewer ? ` by ${esc(det.reviewer)}` : ''}` : ''}</p></div>
+      <div class="card"><h3 class="h5">Their note</h3>${r.author_comment ? `<p>${esc(r.author_comment)}</p>` : '<p class="muted small">No note.</p>'}
+        ${r.admin_feedback ? `<h3 class="h5 mt-1">Your feedback</h3><p>${esc(r.admin_feedback)}</p>` : ''}</div>
+    </div>
+    ${det.stale ? `<div class="notice error mt-1"><strong>The published version changed after this draft was started.</strong> Approving replaces those newer changes with the proposed version. ${since.count} field(s) changed in between:</div>${since.html}` : ''}
+    <h3 class="h5 mt-2">${r.op === 'delete' ? 'Requested: delete this item' : r.kind === 'import' ? 'Requested: import starter content' : `Changes (${cmp.count})`}</h3>
+    ${r.op === 'delete' ? `<p>Approving removes it from the website. It stays recoverable under “Deleted content”.</p>${diffView(det.live, {}, { beforeLabel: 'Published now', afterLabel: 'After deletion' }).html}`
+      : r.kind === 'import' ? `<p>Copies the starter website text${r.data?.settings ? ' (sections not yet saved)' : ''}, archive entries, artworks, services and courses into the database. Existing records are never overwritten. Approving runs the import now.</p><pre class="small" data-log></pre>`
+        : cmp.html}
+    ${open ? `<div class="card mt-2 review-actions"><h3 class="h5">Your decision</h3>
+      <div class="field"><label for="fb">Feedback for ${esc(a.name || 'them')} (needed for corrections or rejection)</label><textarea id="fb" rows="3" data-fb>${esc(r.status === 'changes_requested' ? r.admin_feedback || '' : '')}</textarea></div>
+      <div class="flex mt-1"><button class="btn gold" data-approve="${r.id}">Approve & publish</button>
+        <button class="btn ghost" data-changes="${r.id}">Request corrections</button>
+        <button class="btn ghost danger" data-reject="${r.id}">Reject</button>
+        ${edit && r.op !== 'delete' ? `<a class="btn ghost" href="${url(edit)}">Edit before publishing</a>` : ''}
+        ${r.status !== 'admin_draft' ? `<button class="btn ghost" data-admin-draft="${r.id}">Save as admin draft</button>` : ''}</div>
+      <p class="small muted mt-1">Only you can publish. Every decision is recorded in the Activity log with the date and time.</p></div>` : ''}
+    <div class="admin-cols mt-2">
+      <div class="card"><h3 class="h5">Steps of this submission</h3><ol class="timeline-list">${(r.history || []).map((h) => `<li>${statusPill(h.status)} <span class="small">${when(h.at)}</span><div class="small muted">${esc(h.note || '')}</div></li>`).join('')}</ol></div>
+      <div class="card"><h3 class="h5">Earlier submissions for this item</h3>${det.previous.length ? `<ul class="plain-list">${det.previous.map((p) => `<li><a href="#${p.id}">${esc(p.title || '')}</a> ${statusPill(p.status)}<div class="small muted">${when(p.submitted_at || p.created_at)}${p.admin_feedback ? ` · ${esc(p.admin_feedback)}` : ''}</div></li>`).join('')}</ul>` : '<p class="small muted">None.</p>'}
+        ${r.target_id && r.kind !== 'import' ? `<p class="mt-1"><button class="btn small ghost" data-history>Version history (${det.versions.length})</button></p>` : ''}</div>
+    </div>`;
+  pane.dataset.kind = r.kind; pane.dataset.target = r.target_id || ''; pane.dataset.title = r.title || '';
+  pane.dataset.importSettings = r.data?.settings ? '1' : '';
+  scrollTo(0, 0);
+}
+
+async function approveOne(id, kind, note) {
+  if (kind === 'import') {
+    const { runStarterImport } = await import('./settings.js');
+    const log = $('[data-log]'); const say = (m) => { if (log) log.textContent += m + '\n'; };
+    await runStarterImport($('[data-pane]').dataset.importSettings === '1', say);
+  }
+  return review('approve', { id, feedback: note || undefined });
+}
+
+async function onClick(e) {
+  const t = e.target.closest('[data-tab]');
+  if (t) { tab = t.dataset.tab; $$('[data-tab]').forEach((x) => x.classList.toggle('is-active', x === t)); return load().catch(showError); }
+  const fb = () => $('[data-fb]')?.value.trim() || '';
+  try {
+    const ap = e.target.closest('[data-approve]');
+    if (ap) {
+      if (!(await confirmDialog('Approve and publish?', 'The proposed version becomes visible on the website now. You can restore the earlier version from the history.', 'Approve & publish'))) return;
+      ap.disabled = true;
+      await approveOne(ap.dataset.approve, $('[data-pane]').dataset.kind, fb());
+      toast('Approved and published.', 'success'); location.hash = ''; return;
+    }
+    const ch = e.target.closest('[data-changes]');
+    if (ch) {
+      if (!fb()) { $('[data-fb]').focus(); return toast('Write what needs to be corrected.', 'error'); }
+      await review('changes', { id: ch.dataset.changes, feedback: fb() }); toast('Sent back for corrections.', 'success'); location.hash = ''; return;
+    }
+    const rj = e.target.closest('[data-reject]');
+    if (rj) {
+      if (!(await confirmDialog('Reject this submission?', 'It stays unpublished. The person sees your feedback.', 'Reject'))) return;
+      await review('reject', { id: rj.dataset.reject, feedback: fb() || null }); toast('Rejected.'); location.hash = ''; return;
+    }
+    const ad = e.target.closest('[data-admin-draft]');
+    if (ad) { await review('admin_draft', { id: ad.dataset.adminDraft }); toast('Kept as an administrator draft. Publish it whenever you are ready.', 'success'); return detail(ad.dataset.adminDraft); }
+    if (e.target.closest('[data-history]')) { const p = $('[data-pane]'); return historyPanel(p.dataset.kind, p.dataset.target, { title: `History — ${p.dataset.title}` }); }
+    const rc = e.target.closest('[data-recover]');
+    if (rc) {
+      if (!(await confirmDialog('Recover this content?', 'It is put back on the website exactly as it was when it was deleted.', 'Recover'))) return;
+      await review('restore', { version_id: +rc.dataset.recover }); toast('Recovered.', 'success'); return deleted();
+    }
+    if (e.target.closest('[data-bulk]')) {
+      const ids = $$('[data-pick]:checked').map((c) => c.dataset.pick);
+      const ok = await dialog({ title: `Approve and publish ${ids.length} submissions?`, body: '<p>Each one is published and recorded separately in the Activity log.</p>',
+        actions: [{ label: 'Cancel', value: false, ghost: true }, { label: 'Approve & publish all', value: true }] });
+      if (!ok) return;
+      let done = 0;
+      for (const id of ids) { try { await review('approve', { id }); done++; } catch (err) { showError(new Error(`${rows.find((r) => r.id === id)?.title}: ${err.message}`)); } }
+      toast(`${done} of ${ids.length} approved and published.`, 'success'); return load();
+    }
+  } catch (err) { showError(err); }
+}

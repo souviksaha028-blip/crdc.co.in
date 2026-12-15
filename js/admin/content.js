@@ -9,6 +9,7 @@ import { $, $$, esc, url, fmtDate, statusBadge, confirmDialog, toast, showError 
 import { must, SEED } from '../database.js';
 import { ctx, area, setActions } from './shell.js';
 import { formHTML, readForm, table, panel, slugify } from './ui.js';
+import { drafts, review, usesDrafts, openDraft, revisionFromUrl, draftBar, draftButtons, wireDraft, requestDelete, historyPanel, statusPill } from './review.js';
 
 const JOURNAL_CATS = ['Studio notes', 'Experiments', 'Research notes', 'Ideas', 'Memories', 'Travel', 'Institutional developments', 'Artwork progress', 'Announcements'];
 const EVIDENCE = [['observation', 'Experimental observation'], ['hypothesis', 'Hypothesis'], ['conclusion', 'Verified conclusion']];
@@ -71,69 +72,119 @@ const PUBLISH = [{ section: 'Publishing' },
   { key: 'status', label: 'Status', type: 'select', required: true, options: [['draft', 'Draft'], ['scheduled', 'Scheduled'], ['published', 'Published'], ['archived', 'Archived']] },
   { key: 'publish_at', label: 'Publish at', type: 'datetime', hint: 'Scheduled entries appear automatically at this time. Journal entries are dated by it.' }];
 
-let coll; let rows = [];
+let coll; let rows = []; let mine = [];
 /* Content & Posts and Research are separate permission categories. The server checks each action
    again (api/lib/Access.php); here we only hide what this person cannot do. */
 let cat = 'content';
 const can = (a) => ctx.can(`${cat}.${a}`);
-const PUBLIC = ['published', 'scheduled'];
 const mayEdit = (r) => can('edit_all') || (can('edit_own') && r.author_id === ctx.profile.id);
 
 async function load() {
   let q = ctx.db.from('entries').select('id,slug,title,category,status,publish_at,sort,updated_at,author_id').eq('collection', coll);
   if (!can('view') && !can('edit_all')) q = q.eq('author_id', ctx.profile.id);   // no "View": only their own posts are listed
   rows = must(await q.order('sort').order('publish_at', { ascending: false, nullsFirst: false }));
+  // Employees and collaborators: their own drafts and submissions in this section.
+  mine = usesDrafts() ? (await drafts('mine', { kind: 'entries' })).filter((r) => r.section === cat && (r.op !== 'create' || r.data?.collection === coll)) : [];
+}
+
+/** Staff: new posts waiting as drafts (they are not on the website yet, so not in the list below). */
+function myDrafts() {
+  const box = $('[data-mine]'); if (!box) return;
+  box.innerHTML = mine.length ? `<div class="card mine-drafts"><h3 class="h5">My drafts & submissions</h3>${table([
+    { label: 'Title', html: (r) => `<button class="link strong" data-rev="${r.id}">${esc(r.title || 'Untitled')}</button><div class="small muted">${r.op === 'create' ? 'New' : r.op === 'delete' ? 'Deletion request' : 'Changes to a published item'}</div>` },
+    { label: 'Status', html: (r) => statusPill(r.status) + (r.admin_feedback && r.status === 'changes_requested' ? `<div class="small">${esc(r.admin_feedback)}</div>` : '') },
+    { label: 'Updated', html: (r) => esc(fmtDate(r.updated_at, { dateStyle: 'medium', timeStyle: 'short' })) },
+  ], mine)}</div>` : '';
 }
 
 function list(filter = {}) {
+  myDrafts();
+  const pending = new Map(mine.filter((r) => r.target_id).map((r) => [r.target_id, r]));
   const f = rows.filter((r) => (!filter.status || r.status === filter.status) && (!filter.q || r.title.toLowerCase().includes(filter.q)));
   $('[data-list]').innerHTML = table([
-    { label: 'Title', html: (r) => `<button class="link strong" data-edit="${r.id}">${esc(r.title)}</button><div class="small muted">${esc(r.slug)}</div>` },
+    { label: 'Title', html: (r) => `<button class="link strong" data-edit="${r.id}">${esc(r.title)}</button><div class="small muted">${esc(r.slug)}</div>${pending.has(r.id) ? `<div class="mt-05">${statusPill(pending.get(r.id).status)}</div>` : ''}` },
     { label: 'Category', key: 'category' },
     { label: 'Status', html: (r) => statusBadge(r.status === 'scheduled' && r.publish_at && new Date(r.publish_at) <= new Date() ? 'published' : r.status) },
     { label: 'Date', html: (r) => esc(r.publish_at ? fmtDate(r.publish_at, { dateStyle: 'medium', timeStyle: 'short' }) : '—') },
     { label: '', cls: 'right', html: (r) => [`<a class="small" href="${url(COLLECTIONS[coll].view(r))}" target="_blank">View</a>`,
       can('create') ? `<button class="link small" data-dup="${r.id}">Duplicate</button>` : '',
-      can('delete') && mayEdit(r) ? `<button class="link small danger" data-del="${r.id}">Delete</button>` : ''].filter(Boolean).join(' · ') },
+      ctx.isAdmin() ? `<button class="link small" data-hist="${r.id}">History</button>` : '',
+      can('delete') && mayEdit(r) ? `<button class="link small danger" data-del="${r.id}">${usesDrafts() ? 'Ask to delete' : 'Delete'}</button>` : ''].filter(Boolean).join(' · ') },
   ], f, { empty: 'No entries yet.' });
 }
 
-async function edit(id, copy) {
+/**
+ * Open the editor.
+ *  - Administrator: edits the website directly (every change is versioned), or reviews a submission (rev).
+ *  - Employees and collaborators: edit a DRAFT; "Submit for administrator approval" sends it.
+ */
+async function edit(id, copy, rev = null) {
   const c = COLLECTIONS[coll];
+  const staff = usesDrafts();
+  const reviewing = !staff && rev;            // administrator correcting a submission before publishing
   let rec = { collection: coll, status: 'draft', sort: 0, data: {}, gallery: [], tags: [] };
   if (id) rec = must(await ctx.db.from('entries').select('*').eq('id', id).single());
-  if (copy) { delete rec.id; delete rec.author_id; rec.slug += '-copy'; rec.title += ' (copy)'; rec.status = 'draft'; }
-  const isNew = !id || copy;
-  const editable = isNew ? can('create') : mayEdit(rec);
-  const wasPublic = PUBLIC.includes(rec.status);
+  if (staff && !rev && id && !copy) rev = await openDraft('entries', id);
+  if (rev?.data) rec = { ...rec, ...structuredClone(rev.data), data: { ...(rec.data || {}), ...(rev.data.data || {}) } };
+  if (copy) { delete rec.id; delete rec.author_id; rec.slug += '-copy'; rec.title += ' (copy)'; rec.status = 'draft'; rev = null; }
+  const isNew = (!id && !rev?.target_id) || copy;
+  const editable = staff ? (isNew ? can('create') : mayEdit(rec)) && rev?.status !== 'pending' : true;
   // Show as read-only what this person may not change; the server refuses it anyway.
   const lock = (f) => ({ ...f, type: 'readonly' });
-  const status = { ...PUBLISH[1], options: PUBLISH[1].options.filter(([v]) => v === rec.status
-    || (PUBLIC.includes(v) ? can('publish') : (!wasPublic || can(cat === 'research' ? 'publish' : 'unpublish')))) };
-  const fields = [...COMMON, ...c.fields].map((f) => {
+  let fields = [...COMMON, ...c.fields].map((f) => {
     if (f.section) return f;
     if (!editable) return lock(f);
-    if (!isNew && ['category', 'tags'].includes(f.key) && !can(cat === 'research' ? 'settings' : 'categories')) return lock(f);
-    if (cat === 'content' && ['cover', 'gallery'].includes(f.key) && !can('media')) return lock(f);
+    if (staff && !isNew && ['category', 'tags'].includes(f.key) && !can(cat === 'research' ? 'settings' : 'categories')) return lock(f);
+    if (staff && cat === 'content' && ['cover', 'gallery'].includes(f.key) && !can('media')) return lock(f);
     return f;
-  }).concat([PUBLISH[0], status.options.length > 1 ? status : lock(status), can('publish') ? PUBLISH[2] : lock(PUBLISH[2])]);
-  panel({
-    title: id && !copy ? `Edit — ${rec.title}` : `New ${c.label.replace(/s$/, '').toLowerCase()}`,
-    body: formHTML(fields, rec),
-    extra: id && !copy ? `<a class="btn ghost small" href="${url(c.view(rec))}" target="_blank">Preview</a>` : '',
-    onSave: async (d) => {
-      const v = readForm($('[data-scope]', d), fields, rec);
-      if (!v.title) throw new Error('Title is required');
-      v.slug = slugify(v.slug || v.title);
+  });
+  // Publishing is the administrator's: staff see where it stands, not the switch.
+  fields = staff ? fields.concat([PUBLISH[0], lock({ ...PUBLISH[1], label: 'Status on the website' })]) : fields.concat(PUBLISH);
+  const collect = () => {
+    const v = readForm($('[data-scope]', d), fields, rec);
+    if (!v.title) throw new Error('Title is required');
+    v.slug = slugify(v.slug || v.title);
+    if (!staff) {
       if (v.status === 'scheduled' && !v.publish_at) throw new Error('Choose a "Publish at" time for scheduled entries');
       if (v.status === 'published' && !v.publish_at && coll === 'journal') v.publish_at = new Date().toISOString();
-      if (coll === 'research' && (v.data.findings || []).some((x) => !x.kind)) throw new Error('Every finding must be labelled as a hypothesis, observation or verified conclusion');
-      delete v.created_at; v.updated_at = new Date().toISOString(); v.author_id ??= ctx.profile.id;
-      if (!editable && !v.id) throw new Error('You do not have permission to create this.');
+    }
+    if (coll === 'research' && (v.data.findings || []).some((x) => !x.kind)) throw new Error('Every finding must be labelled as a hypothesis, observation or verified conclusion');
+    delete v.created_at; delete v.updated_at;
+    return v;
+  };
+  const refresh = async () => { await load(); list(); };
+  const titleText = reviewing ? `Review — ${rec.title || 'new item'}` : id && !copy ? `Edit — ${rec.title}` : rev ? `Draft — ${rec.title || 'new item'}` : `New ${c.label.replace(/s$/, '').toLowerCase()}`;
+  const preview = id && !copy ? `<a class="btn ghost small" href="${url(c.view(rec))}" target="_blank">View on website</a>` : '';
+  const d = panel({
+    title: titleText,
+    body: (staff ? draftBar(rev) : reviewing ? `<div class="draft-bar">${statusPill(rev.status)} <span class="small">Your corrections are saved as an administrator draft, or published at once with “Approve & publish”.</span></div>` : '') + formHTML(fields, rec),
+    saveLabel: staff ? 'Save draft' : reviewing ? 'Save as admin draft' : 'Save',
+    extra: staff ? preview + (editable || rev?.status === 'pending' ? draftButtons(rev) : '')
+      : reviewing ? '<button type="button" class="btn small gold" data-approve>Approve & publish</button>'
+        : preview + (id && !copy ? '<button type="button" class="btn ghost small" data-history>History</button>' : ''),
+    onSave: !editable ? null : async () => {
+      const v = collect();
+      if (staff) { await saveDraft(); toast('Draft saved. Submit it when it is ready.', 'success'); await refresh(); return; }
+      if (reviewing) { await review('admin_draft', { id: rev.id, data: v }); toast('Saved as an administrator draft.', 'success'); return; }
+      v.author_id ??= ctx.profile.id;
       const saved = must(v.id ? await ctx.db.from('entries').update(v).eq('id', v.id).select('id') : await ctx.db.from('entries').insert(v).select('id'));
-      if (!saved?.length) throw new Error('You can only edit your own posts.');
-      toast('Saved.', 'success'); await load(); list();
+      if (!saved?.length) throw new Error('Could not save this entry.');
+      toast('Saved.', 'success'); await refresh();
     },
+  });
+  let saveDraft = null;
+  if (staff) {
+    saveDraft = wireDraft(d, { getRev: () => rev, setRev: (r) => { rev = r; }, collect, base: isNew ? { kind: 'entries', op: 'create' } : { kind: 'entries', target_id: id }, done: () => { d.close(); d.remove(); refresh(); } });
+  }
+  d.addEventListener('click', async (e) => {
+    try {
+      if (e.target.closest('[data-history]')) await historyPanel('entries', id, { title: `History — ${rec.title}`, onRestored: () => { d.close(); d.remove(); refresh(); } });
+      if (e.target.closest('[data-approve]')) {
+        await review('approve', { id: rev.id, data: collect() });
+        toast('Approved and published.', 'success'); d.close(); d.remove();
+        location.href = url('admin/approvals.html');
+      }
+    } catch (err) { showError(err, $('[data-sp-status]', d)); }
   });
 }
 
@@ -146,16 +197,27 @@ export async function render(page) {
     ${page === 'admin-research' ? '<p class="muted">Research projects, experiments and findings. Label every finding: hypothesis, experimental observation or verified conclusion.</p>'
       : `<div class="filters">${Object.entries(COLLECTIONS).filter(([k]) => k !== 'research').map(([k, v]) => `<a class="chip ${k === coll ? 'is-active' : ''}" href="?c=${k}">${esc(v.label)}</a>`).join('')}</div>`}
     <div class="flex between mt-1"><input type="search" placeholder="Search titles" data-q class="search-input"><select data-status><option value="">All statuses</option><option value="draft">Drafts</option><option value="scheduled">Scheduled</option><option value="published">Published</option><option value="archived">Archived</option></select></div>
-    <div data-list class="mt-1"></div>`;
+    <div data-mine class="mt-1"></div><div data-list class="mt-1"></div>`;
   await load(); list();
+  // Opened from Pending approvals ("Edit before publishing") or from "My drafts" on the dashboard.
+  const fromUrl = await revisionFromUrl();
+  if (fromUrl && fromUrl.kind === 'entries') edit(fromUrl.op === 'create' ? null : fromUrl.target_id, false, fromUrl).catch(showError);
   const filt = () => list({ q: $('[data-q]').value.trim().toLowerCase(), status: $('[data-status]').value });
   $('[data-q]').oninput = filt; $('[data-status]').onchange = filt;
   const nb = document.querySelector('[data-new]'); if (nb) nb.onclick = () => edit(null);
   area().addEventListener('click', async (e) => {
-    const ed = e.target.closest('[data-edit]'); if (ed) return edit(ed.dataset.edit);
-    const du = e.target.closest('[data-dup]'); if (du) return edit(du.dataset.dup, true);
+    const ed = e.target.closest('[data-edit]'); if (ed) return edit(ed.dataset.edit).catch(showError);
+    const du = e.target.closest('[data-dup]'); if (du) return edit(du.dataset.dup, true).catch(showError);
+    const rv = e.target.closest('[data-rev]');
+    if (rv) { const r = mine.find((x) => x.id === rv.dataset.rev); return edit(r.op === 'create' ? null : r.target_id, false, r).catch(showError); }
+    const hi = e.target.closest('[data-hist]');
+    if (hi) return historyPanel('entries', hi.dataset.hist, { onRestored: async () => { await load(); filt(); } }).catch(showError);
     const del = e.target.closest('[data-del]');
-    if (del && await confirmDialog('Delete this entry?', 'This cannot be undone. Consider archiving instead.', 'Delete')) {
+    if (del && usesDrafts()) {
+      try { if (await requestDelete('entries', del.dataset.del, rows.find((r) => r.id === del.dataset.del)?.title || 'this entry')) { await load(); filt(); } } catch (err) { showError(err); }
+      return;
+    }
+    if (del && await confirmDialog('Delete this entry?', 'It is removed from the website. You can recover it later from Pending approvals → Deleted content.', 'Delete')) {
       try { must(await ctx.db.from('entries').delete().eq('id', del.dataset.del)); toast('Deleted.'); await load(); filt(); } catch (err) { showError(err); }
     }
   });

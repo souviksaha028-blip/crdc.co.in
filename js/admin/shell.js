@@ -15,6 +15,8 @@ import { currentProfile, signOut, loginUrl } from '../session.js';
    Someone sees a section only if the administrator gave them at least one action in it. */
 export const NAV = [
   ['admin-dashboard', 'dashboard.html', 'Dashboard', null],
+  ['admin-approvals', 'approvals.html', 'Pending approvals', 'admin'],
+  ['admin-activity', 'activity.html', 'Activity log', 'admin'],
   ['admin-content', 'content.html', 'Content & posts', 'content'],
   ['admin-research', 'research.html', 'Research', 'research'],
   ['admin-bookings', 'bookings.html', 'Bookings', 'bookings'],
@@ -32,12 +34,12 @@ const MODULE = {
   'admin-dashboard': './dashboard.js', 'admin-content': './content.js', 'admin-research': './content.js', 'admin-bookings': './bookings.js',
   'admin-calendar': './calendar.js', 'admin-requests': './requests.js', 'admin-artworks': './artworks.js', 'admin-orders': './orders.js',
   'admin-pricing': './pricing.js', 'admin-courses': './courses.js', 'admin-customers': './customers.js', 'admin-settings': './settings.js',
-  'admin-account': './account.js',
+  'admin-account': './account.js', 'admin-approvals': './approvals.js', 'admin-activity': './activity.js',
 };
 
 /**
  * Shared context for admin modules.
- *   ctx.can('content.publish')  one action          ctx.any('orders')  any action in a category
+ *   ctx.can('content.create')   one action          ctx.any('orders')  any action in a category
  *   ctx.isAdmin()                the administrator (everything, plus the administrator-only settings)
  * This only decides what is SHOWN. The server checks every request again and refuses anything not allowed.
  */
@@ -52,7 +54,8 @@ export const ctx = {
 export function canOpen(cat) {
   if (!cat) return true;
   if (cat === 'account') return !ctx.isAdmin();   // the administrator uses Settings → My password & Face ID
-  if (cat === 'settings') return ctx.isAdmin() || ctx.can('website.edit') || ctx.can('content.pages');
+  if (cat === 'admin') return ctx.isAdmin();   // approvals and the activity log
+  if (cat === 'settings') return ctx.isAdmin() || [...ctx.perms].some((p) => p.startsWith('web_'));
   return ctx.any(cat);
 }
 
@@ -63,7 +66,7 @@ function frame(page, title, inner) {
     <div class="admin">
       <aside class="admin-side is-dark">
         <a class="admin-brand" href="${url('admin/dashboard.html')}"><img src="${url('assets/logo/crdc-wordmark-ivory.svg')}" alt="CRDC"><span>Administration</span></a>
-        <nav>${items.map(([p, h, l]) => `<a href="${url('admin/' + h)}" ${p === page ? 'aria-current="page"' : ''}>${esc(l)}</a>`).join('')}</nav>
+        <nav>${items.map(([p, h, l]) => `<a href="${url('admin/' + h)}" ${p === page ? 'aria-current="page"' : ''}>${esc(l)}${p === 'admin-approvals' ? ' <span class="nav-count" data-pending hidden></span>' : ''}</a>`).join('')}</nav>
         <div class="admin-me"><span>${esc(ctx.profile?.full_name || ctx.profile?.email || '')}</span><small>${esc(who || ctx.profile?.role || '')}</small>
           <a href="${url('index.html')}" target="_blank">View site ↗</a><button class="link" data-signout>Sign out</button></div>
       </aside>
@@ -107,6 +110,11 @@ export async function boot(page) {
       area().innerHTML = `<p class="notice error">You do not have access to ${esc(title)}.${ctx.isAdmin() ? '' : ' Ask the administrator to give you access in Settings → Roles & permissions.'}</p>`;
       return;
     }
+    // Activity log: the administrator sees which sections each person opens.
+    if (!ctx.isAdmin()) ctx.db.functions.invoke('activity', { body: { action: 'visit', page, section: need || 'dashboard' } }).catch(() => {});
+    else ctx.db.functions.invoke('review', { body: { action: 'count' } }).then(({ data }) => {
+      const b = document.querySelector('[data-pending]'); if (b && data?.pending) { b.textContent = data.pending; b.hidden = false; }
+    }).catch(() => {});
     const mod = await import(MODULE[page]);
     await mod.render(page);
   } catch (err) { showError(err, $('[data-admin-error]') || document.querySelector('[data-page-error]')); }

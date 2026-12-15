@@ -28,6 +28,9 @@ final class Functions
             'staff-manage' => Staff::manage($cfg),
             'my-access' => Staff::myAccess(),
             'change-password' => Staff::changePassword($cfg),
+            'drafts' => Review::drafts(),
+            'review' => Review::review(),
+            'activity' => Activity::route(),
             default => throw new HttpError(404, 'Function not found'),
         };
     }

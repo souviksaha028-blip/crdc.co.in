@@ -179,14 +179,20 @@ final class Auth
         $ok = $u && $u['password_hash'] && password_verify($password, (string) $u['password_hash']);
         self::attempt('login:email:' . $email, $ok);
         self::attempt('login:ip:' . (Http::clientIp() ?? '-'), $ok);
-        if (!$ok) self::fail(400, 'invalid_credentials', 'Invalid login credentials');
+        if (!$ok) {
+            if ($u) Activity::logFor($u['id'], 'login_failed', 'failed', ['reason' => 'wrong password']);
+            self::fail(400, 'invalid_credentials', 'Invalid login credentials');
+        }
         if (!$u['email_confirmed_at'] && empty($cfg['auth']['autoconfirm'])) self::fail(400, 'email_not_confirmed', 'Email not confirmed');
 
         // Upgrade old hashes ($2a$ from Supabase, or a weaker cost) on a successful sign-in.
         if (password_needs_rehash((string) $u['password_hash'], PASSWORD_BCRYPT, ['cost' => 10])) {
             Db::run('UPDATE users SET password_hash = ? WHERE id = ?', [password_hash($password, PASSWORD_BCRYPT, ['cost' => 10]), $u['id']]);
         }
-        if (!self::isActiveAccount($u['id'])) self::fail(400, 'user_banned', 'This account has been deactivated. Please contact the CRDC administrator.');
+        if (!self::isActiveAccount($u['id'])) {
+            Activity::logFor($u['id'], 'login_blocked', 'denied', ['reason' => 'account deactivated']);
+            self::fail(400, 'user_banned', 'This account has been deactivated. Please contact the CRDC administrator.');
+        }
         // Staff accounts sign in in two steps: the right password only sends a code by email.
         if (self::isStaffAccount($u['id'])) {
             self::issueCode($cfg, $u['id'], $email, true);
@@ -221,6 +227,7 @@ final class Auth
             Db::utc(new \DateTimeImmutable('+' . self::SESSION_TTL . ' seconds')),
         ]);
         Db::run('UPDATE users SET last_sign_in_at = UTC_TIMESTAMP(6) WHERE id = ?', [$userId]);
+        Activity::logFor($userId, 'login');
         return self::sessionJson($cfg, $userId, $sid, $refresh);
     }
 
@@ -453,7 +460,10 @@ final class Auth
         $ok = $row && hash_equals((string) $row['token_hash'], self::otpHash($cfg, $email, $code, self::isStaffAccount($u['id'])));
         self::attempt('otp-verify:email:' . $email, $ok);
         self::attempt('otp-verify:ip:' . (Http::clientIp() ?? '-'), $ok);
-        if (!$ok) self::fail(403, 'otp_expired', 'Token has expired or is invalid');
+        if (!$ok) {
+            if ($u) Activity::logFor($u['id'], 'login_failed', 'failed', ['reason' => 'wrong or expired code']);
+            self::fail(403, 'otp_expired', 'Token has expired or is invalid');
+        }
 
         Db::run('UPDATE auth_tokens SET used_at = UTC_TIMESTAMP(6) WHERE id = ?', [$row['id']]);
         Db::run('UPDATE users SET email_confirmed_at = COALESCE(email_confirmed_at, UTC_TIMESTAMP(6)) WHERE id = ?', [$u['id']]);
@@ -509,6 +519,7 @@ final class Auth
     {
         $u = Ctx::$user;
         if ($u) {
+            Activity::logFor($u['id'], 'logout');
             $scope = $_GET['scope'] ?? 'global';
             if ($scope === 'local') Db::run('DELETE FROM auth_sessions WHERE id = ?', [Ctx::$sessionId]);
             elseif ($scope === 'others') Db::run('DELETE FROM auth_sessions WHERE user_id = ? AND id <> ?', [$u['id'], Ctx::$sessionId]);

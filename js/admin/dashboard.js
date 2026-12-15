@@ -4,6 +4,7 @@
 import { esc, url, money, fmtDate, fmtDateTime, statusBadge, statusLabel } from '../components.js';
 import { ctx, area, setActions, NAV, canOpen } from './shell.js';
 import { table } from './ui.js';
+import { drafts, review, statusPill, when, editorUrl } from './review.js';
 
 const bars = (rows, label, value, fmt = (v) => v) => {
   const max = Math.max(1, ...rows.map(value));
@@ -32,13 +33,28 @@ export async function render() {
       ctx.can('orders.view') ? db.from('orders').select('id,code,status,total_paise,created_at').in('status', ['paid', 'processing']).order('created_at').limit(8) : { data: [] },
     ]);
     const s = stats.data;
+    // Approval workflow: what waits for the administrator, or where this person's own work stands.
+    const [queue, recent, myWork] = await Promise.all([
+      ctx.isAdmin() ? review('list', { status: ['pending'] }).catch(() => []) : [],
+      ctx.isAdmin() ? db.from('audit_log').select('created_at,actor,actor_name,actor_type,action,section,outcome,detail').neq('action', 'visit').neq('actor_type', 'administrator').order('id', { ascending: false }).limit(8).then((r) => r.data || []) : [],
+      ctx.isAdmin() ? [] : drafts('mine', { all: true }).then((l) => l.filter((r) => r.status !== 'discarded').slice(0, 10)).catch(() => []),
+    ]);
     const mine = ctx.isAdmin() ? [] : NAV.filter(([p, , , cat]) => cat && !['settings', 'account'].includes(cat) && canOpen(cat));
     area().innerHTML = `
       ${ctx.isAdmin() ? '' : `<div class="card"><h3>Welcome${ctx.profile?.full_name ? ', ' + esc(ctx.profile.full_name.split(' ')[0]) : ''}</h3>
         ${mine.length ? `<p class="muted small">Your sections:</p><p class="flex">${mine.map(([, h, l]) => `<a class="btn small ghost" href="${url('admin/' + h)}">${esc(l)}</a>`).join('')}</p>`
           : '<p class="muted">The administrator has not given you any sections yet.</p>'}
         <p class="small"><a href="${url('admin/account.html')}">My account and password</a></p></div>`}
-      ${s ? `<div class="tiles">
+      ${ctx.isAdmin() ? `<div class="admin-cols">
+        <div class="card ${queue.length ? 'is-attention' : ''}"><h3>Pending approvals <a class="small" href="${url('admin/approvals.html')}">All</a></h3>
+          ${queue.length ? `<p><strong>${queue.length}</strong> submission${queue.length === 1 ? '' : 's'} waiting for you.</p>${table([{ label: 'From', html: (r) => esc(r.author_name || '') }, { label: 'What', html: (r) => `<a href="${url('admin/approvals.html')}#${r.id}">${esc(r.title || '')}</a>` }, { label: 'Submitted', html: (r) => when(r.submitted_at) }], queue.slice(0, 5))}` : '<p class="muted small">Nothing is waiting for your approval.</p>'}</div>
+        <div class="card"><h3>Recent staff activity <a class="small" href="${url('admin/activity.html')}">Activity log</a></h3>
+          ${table([{ label: 'When', html: (r) => when(r.created_at) }, { label: 'Who', html: (r) => esc(r.actor_name || '') }, { label: 'What', html: (r) => `${r.outcome !== 'ok' ? '<span class="badge sold">refused</span> ' : ''}${esc(r.action.replace(/[._]/g, ' '))}${r.detail?.title ? ` · ${esc(r.detail.title)}` : ''}` }], recent, { empty: 'No staff activity yet.' })}</div>
+      </div>` : `<div class="card mt-1"><h3>My drafts & submissions</h3>
+        ${table([{ label: 'What', html: (r) => (editorUrl(r) && r.status !== 'approved' && r.status !== 'rejected' ? `<a href="${url(editorUrl(r))}">${esc(r.title || 'Untitled')}</a>` : esc(r.title || 'Untitled')) },
+          { label: 'Status', html: (r) => statusPill(r.status) + (r.admin_feedback ? `<div class="small">Administrator: ${esc(r.admin_feedback)}</div>` : '') },
+          { label: 'Updated', html: (r) => when(r.updated_at) }], myWork, { empty: 'You have no drafts. Whatever you change is saved as a draft and published after the administrator approves it.' })}</div>`}
+      ${s ? `<div class="tiles mt-2">
         ${[['Visitors', s.visitors], ['Page views', s.views], ['Bookings', s.bookings], ['Orders', s.orders], ['Revenue', money(s.revenue_paise)], ['Enquiries', s.requests], ['Customers', s.customers]]
           .map(([k, v]) => `<div class="stat"><span>${k}</span><strong>${esc(v)}</strong></div>`).join('')}</div>
       <div class="admin-cols mt-2">

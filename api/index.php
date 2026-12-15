@@ -15,7 +15,7 @@ declare(strict_types=1);
 
 namespace Crdc;
 
-foreach (['Http', 'Db', 'Jwt', 'Mail', 'Auth', 'Access', 'Policy', 'Quotes', 'Hooks', 'Booking', 'Rest', 'Rpc', 'Razorpay', 'Payments', 'Functions', 'Storage', 'Passkey', 'Staff'] as $f) {
+foreach (['Http', 'Db', 'Jwt', 'Mail', 'Auth', 'Access', 'Policy', 'Quotes', 'Hooks', 'Booking', 'Rest', 'Rpc', 'Razorpay', 'Payments', 'Functions', 'Storage', 'Passkey', 'Staff', 'Activity', 'Review'] as $f) {
     require_once __DIR__ . '/lib/' . $f . '.php';
 }
 
@@ -59,6 +59,7 @@ function errorBody(string $area, HttpError $e): array
 function handle(?array $cfg = null): Response
 {
     [$area, $path] = route();
+    Activity::reset();
     try {
         $cfg ??= config();
         date_default_timezone_set('UTC');
@@ -79,8 +80,10 @@ function handle(?array $cfg = null): Response
             'functions' => Functions::route($path, $cfg),
         };
     } catch (Response $r) {
+        if ($r->status < 400) Activity::flush($area, $path); else Activity::failed($area, $path, new HttpError($r->status, 'Refused'));
         return $r;
     } catch (HttpError $e) {
+        Activity::failed($area, $path, $e);
         if ($e->status >= 500) error_log('[crdc-api] ' . $e->status . ' ' . $e->getMessage());
         // Internal details never reach visitors.
         if ($e->status >= 500 && $e->status !== 502) $e = new HttpError($e->status, 'Something went wrong on our side. Please try again.', $e->errCode);

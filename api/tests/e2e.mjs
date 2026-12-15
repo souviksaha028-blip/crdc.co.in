@@ -33,7 +33,7 @@ const ok = (r) => { if (r.error) throw new Error(`${r.error.code || ''} ${r.erro
 
 const anon = client(), alice = client(), bob = client(), admin = client();
 const pw = 'correct horse 42';
-let aliceId, bobId, serviceId, slot, bookingId, uploadPath;
+let aliceId, bobId, serviceId, slot, bookingId, uploadPath, emmaPostId;
 
 await step('sign up two customers (auto-confirm) and sign in', async () => {
   aliceId = ok(await alice.auth.signUp({ email: 'alice@example.com', password: pw, options: { data: { full_name: 'Alice' } } })).user.id;
@@ -342,6 +342,8 @@ const staffSignIn = async (c, email, password) => {
 const manage = (c, body) => c.functions.invoke('staff-manage', { body });
 const denied = async (r, why) => { const res = await r; assert.ok(res.error, why); return res; };
 const changedRows = async (r) => ok(await r).length;
+const drafts = (c, body) => c.functions.invoke('drafts', { body });
+const review = (c, body) => c.functions.invoke('review', { body });
 
 await step('administrator: creates an employee and a collaborator with an initial password', async () => {
   ok(await boss.auth.signUp({ email: 'erin@example.com', password: pw }));
@@ -426,20 +428,58 @@ await step('employee: signs in with email, password and code; sees only what was
 });
 
 await step('employee: every action is checked on the server, one by one', async () => {
-  // Content: view + create + edit own. No publish, no delete, cannot edit others'.
+  // Content: view + create + edit own, always as drafts. Nothing reaches the website without the administrator.
   const bossDraft = ok(await boss.from('entries').insert({ collection: 'journal', slug: 'boss-draft', title: 'Boss draft', status: 'draft', author_id: bossId }).select().single());
   assert.equal(ok(await emma.from('entries').select('id').eq('id', bossDraft.id)).length, 1, 'View content shows drafts');
-  const mine = ok(await emma.from('entries').insert({ collection: 'journal', slug: 'emma-post', title: 'Emma post', status: 'draft', author_id: emmaId }).select().single());
-  await denied(emma.from('entries').insert({ collection: 'journal', slug: 'emma-live', title: 'Live', status: 'published', author_id: emmaId }), 'no Publish permission');
-  await denied(emma.from('entries').insert({ collection: 'journal', slug: 'as-boss', title: 'x', status: 'draft', author_id: bossId }), 'cannot post as someone else');
-  assert.equal(await changedRows(emma.from('entries').update({ title: 'Emma post 2' }).eq('id', mine.id).select()), 1, 'edit own');
-  await denied(emma.from('entries').update({ status: 'published' }).eq('id', mine.id), 'cannot publish own post either');
-  assert.equal(await changedRows(emma.from('entries').update({ title: 'Hacked' }).eq('id', bossDraft.id).select()), 0, 'cannot edit others\' posts');
-  await denied(emma.from('entries').update({ category: 'Ideas' }).eq('id', mine.id), 'no Manage categories permission');
-  ok(await emma.from('entries').delete().eq('id', mine.id));
-  assert.equal(await mysql(`SELECT COUNT(*) FROM entries WHERE id = '${mine.id}'`), '1', 'Edit does not include Delete');
-  await denied(emma.from('entries').insert({ collection: 'research', slug: 'r1', title: 'R', status: 'draft', author_id: emmaId }), 'Research is a separate category');
+  await denied(emma.from('entries').insert({ collection: 'journal', slug: 'emma-live', title: 'Live', status: 'draft', author_id: emmaId }), 'no direct writes to the website');
+  assert.equal(await changedRows(emma.from('entries').update({ title: 'Hacked' }).eq('id', bossDraft.id).select().then((r) => (r.error ? { data: [] } : r))), 0);
+  const d1 = ok(await drafts(emma, { action: 'save', kind: 'entries', op: 'create', data: { collection: 'journal', slug: 'emma-post', title: 'Emma post', status: 'published', summary: 'First' } })).revision;
+  assert.equal(d1.status, 'draft');
+  assert.equal(d1.data.status, undefined, 'staff cannot choose to publish');
+  assert.equal(await mysql("SELECT COUNT(*) FROM entries WHERE slug = 'emma-post'"), '0', 'a draft does not change the website');
+  await denied(drafts(emma, { action: 'save', kind: 'entries', target_id: bossDraft.id, data: { title: 'Hacked' } }), 'cannot edit others\' posts');
+  await denied(drafts(emma, { action: 'save', kind: 'entries', op: 'create', data: { collection: 'research', slug: 'r1', title: 'R' } }), 'Research is a separate category');
+  await denied(drafts(emma, { action: 'save', kind: 'entries', op: 'create', data: { collection: 'journal', slug: 'pic', title: 'P', cover: 'media/x.jpg' } }), 'no Manage images permission');
+  await denied(drafts(emma, { action: 'save', kind: 'artworks', op: 'create', data: { slug: 'a1', title: 'A' } }), 'Artworks is separate');
+  await denied(drafts(emma, { action: 'save', kind: 'site_settings', target_id: 'payment_details', data: { bank_details: 'Mine' } }), 'bank details: administrator only');
+  const sub = ok(await drafts(emma, { action: 'submit', id: d1.id, comment: 'Please check the summary' })).revision;
+  assert.equal(sub.status, 'pending');
+  await denied(drafts(emma, { action: 'save', id: d1.id, data: { title: 'Changed while waiting' } }), 'cannot change a submitted draft');
+  await denied(review(emma, { action: 'approve', id: d1.id }), 'employees cannot approve');
+  await denied(review(emma, { action: 'list' }), 'or see the approvals list');
+  assert.equal(await changedRows(emma.from('content_revisions').update({ status: 'approved' }).eq('id', d1.id).select().then((r) => (r.error ? { data: [] } : r))), 0, 'or change the status through the data API');
+  assert.equal(await mysql(`SELECT status FROM content_revisions WHERE id = '${d1.id}'`), 'pending');
+  assert.equal(ok(await emma.from('content_revisions').select('id')).length, 1, 'staff see only their own drafts');
 
+  // Administrator: sees it, compares, asks for corrections; Emma corrects and resubmits; approved and published.
+  assert.equal(ok(await review(boss, { action: 'count' })).pending, 1);
+  const lst = ok(await review(boss, { action: 'list' }));
+  assert.deepEqual([lst[0].id, lst[0].author_name, lst[0].author_type, lst[0].section], [d1.id, 'Emma', 'employee', 'content']);
+  ok(await review(boss, { action: 'changes', id: d1.id, feedback: 'Add a longer summary' }));
+  const back = ok(await drafts(emma, { action: 'mine' }));
+  assert.deepEqual([back[0].status, back[0].admin_feedback], ['changes_requested', 'Add a longer summary']);
+  ok(await drafts(emma, { action: 'save', id: d1.id, data: { ...d1.data, summary: 'A longer, corrected summary' } }));
+  ok(await drafts(emma, { action: 'submit', id: d1.id }));
+  const det = ok(await review(boss, { action: 'get', id: d1.id }));
+  assert.equal(det.revision.data.summary, 'A longer, corrected summary');
+  assert.equal(det.author.email, 'emma@example.com');
+  assert.equal(det.revision.history.map((h) => h.status).join(','), 'draft,pending,changes_requested,draft,pending', 'every step is kept');
+  const appr = ok(await review(boss, { action: 'approve', id: d1.id })).revision;
+  assert.equal(appr.status, 'approved');
+  const live = ok(await anon.from('entries').select('id, title, summary, status, author_id').eq('slug', 'emma-post').single());
+  assert.deepEqual([live.status, live.summary, live.author_id], ['published', 'A longer, corrected summary', emmaId], 'only approved content becomes public');
+  emmaPostId = live.id;
+  const vers = ok(await review(boss, { action: 'versions', kind: 'entries', target_id: live.id }));
+  assert.equal(vers[0].action, 'published');
+
+  // Emma edits her published post: the website keeps the approved text until the next approval.
+  await denied(drafts(emma, { action: 'save', kind: 'entries', target_id: live.id, data: { title: 'Emma post (new title)', category: 'Ideas' } }), 'no Manage categories permission');
+  const d2 = ok(await drafts(emma, { action: 'save', kind: 'entries', target_id: live.id, data: { title: 'Emma post (new title)' } })).revision;
+  ok(await drafts(emma, { action: 'submit', id: d2.id }));
+  assert.equal(ok(await anon.from('entries').select('title').eq('id', live.id).single()).title, 'Emma post', 'website unchanged while waiting');
+  ok(await review(boss, { action: 'reject', id: d2.id, feedback: 'Keep the old title' }));
+  assert.equal(ok(await anon.from('entries').select('title').eq('id', live.id).single()).title, 'Emma post', 'rejected work stays unpublished');
+  await denied(drafts(emma, { action: 'save', kind: 'entries', target_id: live.id, op: 'delete' }), 'Edit does not include Delete');
   // Bookings: view + approve. Not edit, not cancel. Calendar: nothing.
   await mysql(`UPDATE bookings SET status = 'pending_approval' WHERE id = '${bookingId}'`);
   await denied(emma.from('bookings').update({ meeting_link: 'https://meet.example/x' }).eq('id', bookingId), 'no Edit bookings');
@@ -479,18 +519,21 @@ await step('collaborator: own posts only; changes and revocations apply at once;
   assert.equal(ok(await colin.from('entries').select('id').eq('id', bossDraft)).length, 0, 'no View permission: others\' drafts are hidden');
   assert.equal(ok(await colin.from('bookings').select('id')).length, 0, 'no bookings');
   assert.equal(ok(await colin.from('orders').select('id')).length, 0, 'no orders');
-  const post = ok(await colin.from('entries').insert({ collection: 'journal', slug: 'colin-post', title: 'Colin post', status: 'draft', author_id: colinId }).select().single());
-  await denied(colin.from('entries').update({ status: 'published' }).eq('id', post.id), 'cannot publish yet');
-
-  // The administrator opens Content & Posts for Colin and ticks Publish: works on his very next request
-  ok(await manage(boss, { action: 'update', user_id: colinId, category: 'content', actions: ['content.create', 'content.edit_own', 'content.publish'] }));
-  assert.equal(await changedRows(colin.from('entries').update({ status: 'published', publish_at: new Date().toISOString() }).eq('id', post.id).select('id')), 1);
-  await denied(colin.from('entries').update({ status: 'draft' }).eq('id', post.id), 'Publish does not include Unpublish');
-  // ...and takes Edit away again: refused at once
+  // Colin writes a post; the administrator corrects it and publishes it.
+  const cd = ok(await drafts(colin, { action: 'save', kind: 'entries', op: 'create', data: { collection: 'journal', slug: 'colin-post', title: 'Colin post', body: '<p>Hello wrold</p>' } })).revision;
+  ok(await drafts(colin, { action: 'submit', id: cd.id }));
+  ok(await review(boss, { action: 'admin_draft', id: cd.id, data: { ...cd.data, body: '<p>Hello world</p>' } }));
+  assert.equal(await mysql("SELECT COUNT(*) FROM entries WHERE slug = 'colin-post'"), '0', 'an admin draft is not published either');
+  ok(await review(boss, { action: 'approve', id: cd.id }));
+  const post = ok(await colin.from('entries').select('id, body, status').eq('slug', 'colin-post').single());
+  assert.deepEqual([post.status, post.body], ['published', '<p>Hello world</p>'], 'the corrected version is published');
+  // Colin may edit his own post (as a draft): the revocation applies to his very next request
+  const cd2 = ok(await drafts(colin, { action: 'save', kind: 'entries', target_id: post.id, data: { title: 'Colin post, edited' } })).revision;
   ok(await manage(boss, { action: 'update', user_id: colinId, category: 'content', actions: ['content.create'] }));
-  assert.equal(await changedRows(colin.from('entries').update({ title: 'Edited' }).eq('id', post.id).select('id')), 0, 'revoked immediately');
+  await denied(drafts(colin, { action: 'submit', id: cd2.id }), 'revoked immediately, also for a draft saved earlier');
+  await denied(drafts(colin, { action: 'save', kind: 'entries', target_id: post.id, data: { title: 'Again' } }), 'and for new drafts');
   const audit = ok(await boss.from('audit_log').select('action, detail').eq('entity_id', colinId).eq('action', 'staff.update').order('id'));
-  assert.deepEqual(audit.at(-1).detail.revoked, ['content.edit_own', 'content.publish'], 'changes are logged');
+  assert.deepEqual(audit.at(-1).detail.revoked, ['content.edit_own'], 'changes are logged');
   // Other details: designation and type
   const upd = ok(await manage(boss, { action: 'update', user_id: colinId, designation: 'Guest writer', staff_type: 'employee' }));
   assert.deepEqual([upd.person.designation, upd.person.staff_type, upd.person.permissions], ['Guest writer', 'employee', ['content.create']]);
@@ -498,7 +541,7 @@ await step('collaborator: own posts only; changes and revocations apply at once;
   // Deactivate: signed out everywhere, cannot sign in; reactivate: can again
   ok(await manage(boss, { action: 'set_active', user_id: colinId, active: false }));
   assert.equal(ok(await colin.from('entries').select('id').eq('id', post.id)).length, 1, 'published post is still public');
-  assert.ok((await colin.from('entries').insert({ collection: 'journal', slug: 'x2', title: 'x', author_id: colinId })).error, 'deactivated: nothing works');
+  assert.ok((await drafts(colin, { action: 'save', kind: 'entries', op: 'create', data: { collection: 'journal', slug: 'x2', title: 'x' } })).error, 'deactivated: nothing works');
   assert.ok((await colin.functions.invoke('my-access', { body: {} })).error, 'treated as signed out');
   assert.equal((await client().auth.signInWithPassword({ email: 'colin@example.com', password: COLIN_PW })).error?.code, 'user_banned');
   await denied(manage(boss, { action: 'set_active', user_id: bossId, active: false }), 'the administrator cannot be deactivated');
@@ -512,6 +555,90 @@ await step('collaborator: own posts only; changes and revocations apply at once;
   // Remove access completely: back to a customer
   ok(await manage(boss, { action: 'remove', user_id: colinId }));
   assert.equal(await mysql(`SELECT CONCAT_WS('|', role, COALESCE(permissions, '-')) FROM profiles WHERE id = '${colinId}'`), 'customer|-');
+});
+
+await step('website sections: each has its own permission; Full access never reaches administrator-only settings', async () => {
+  const cat = ok(await manage(boss, { action: 'catalog' }));
+  const web = cat.filter((c) => c.group === 'Website management').map((c) => c.label);
+  assert.deepEqual(web, ['Site & Contact', 'Colours & Logo', 'Navigation', 'Footer', 'Homepage', 'About', 'Founding Story', 'Founder', 'Fellowship Page',
+    'Privacy & Terms', 'Support Contacts (on Bills)', 'Bills: Letterhead, GST, PAN & Bank Account', 'Import Starter Content']);
+  assert.equal(JSON.stringify(cat).includes('publish'), false, 'publishing is never a staff permission');
+  ok(await boss.from('site_settings').upsert([{ key: 'page:home', value: { title: 'Welcome', hero_images: ['media/a.jpg'] } }, { key: 'nav', value: [{ label: 'Home', href: 'index.html' }] }]));
+  // Homepage: edit (no images). About: view only. Navigation: nothing.
+  ok(await manage(boss, { action: 'update', user_id: emmaId, category: 'web_home', actions: ['web_home.view', 'web_home.edit'] }));
+  ok(await manage(boss, { action: 'update', user_id: emmaId, category: 'web_about', actions: ['web_about.view'] }));
+  const h = ok(await drafts(emma, { action: 'save', kind: 'site_settings', target_id: 'page:home', data: { title: 'Welcome to CRDC', hero_images: ['media/a.jpg'] } })).revision;
+  assert.equal(h.section, 'web_home');
+  await denied(drafts(emma, { action: 'save', kind: 'site_settings', target_id: 'page:home', data: { title: 'Welcome to CRDC', hero_images: ['media/b.jpg'] } }), 'Homepage images need Change images');
+  await denied(drafts(emma, { action: 'save', kind: 'site_settings', target_id: 'page:about', data: { title: 'About' } }), 'About is view only');
+  await denied(drafts(emma, { action: 'save', kind: 'site_settings', target_id: 'nav', data: [] }), 'Navigation: no access');
+  await denied(emma.from('site_settings').update({ value: { title: 'Direct' } }).eq('key', 'page:home').select().then((r) => (r.data?.length ? r : { error: 'refused' })), 'never directly');
+  // Full access to the Homepage: images too, but still no bank details, roles or other sections.
+  ok(await manage(boss, { action: 'update', user_id: emmaId, category: 'web_home', actions: ['web_home.view', 'web_home.edit', 'web_home.media'] }));
+  ok(await drafts(emma, { action: 'save', id: h.id, data: { title: 'Welcome to CRDC', hero_images: ['media/b.jpg'] } }));
+  await denied(drafts(emma, { action: 'save', kind: 'site_settings', target_id: 'payment_details', data: { note: 'x' } }), 'bank & payment details stay administrator-only');
+  await denied(drafts(emma, { action: 'save', kind: 'site_settings', target_id: 'security', data: { captcha_required: false } }), 'security settings too');
+  await denied(manage(emma, { action: 'list' }), 'roles & permissions too');
+  ok(await drafts(emma, { action: 'submit', id: h.id }));
+  ok(await review(boss, { action: 'approve', id: h.id }));
+  assert.deepEqual(ok(await anon.from('site_settings').select('value').eq('key', 'page:home').single()).value, { title: 'Welcome to CRDC', hero_images: ['media/b.jpg'] });
+
+  // Bills: letterhead, GST and PAN only. The bank account in a draft is dropped and the administrator's is kept.
+  ok(await manage(boss, { action: 'update', user_id: emmaId, category: 'web_bills', actions: ['web_bills.view', 'web_bills.edit'] }));
+  const b = ok(await drafts(emma, { action: 'save', kind: 'site_settings', target_id: 'tax', data: { legal_name: 'CRDC Studio', account_no: '000000000000', upi: 'emma@upi' } })).revision;
+  assert.equal(b.data.account_no, undefined, 'bank fields are removed from staff drafts');
+  assert.equal(b.base.account_no, undefined, 'and are not shown to staff');
+  ok(await drafts(emma, { action: 'submit', id: b.id }));
+  ok(await review(boss, { action: 'approve', id: b.id }));
+  const tax = JSON.parse(await mysql("SELECT value FROM site_settings WHERE `key` = 'tax'"));
+  assert.deepEqual([tax.legal_name, tax.account_no, tax.upi], ['CRDC Studio', '123456789012', 'crdc@sbi']);
+});
+
+await step('version history: compare, restore an earlier version, recover deleted content', async () => {
+  const id = (await mysql("SELECT id FROM entries WHERE slug = 'boss-draft'"));
+  ok(await boss.from('entries').update({ title: 'Boss draft v2' }).eq('id', id));
+  ok(await boss.from('entries').update({ title: 'Boss draft v3' }).eq('id', id));
+  const v = ok(await review(boss, { action: 'versions', kind: 'entries', target_id: id }));
+  assert.deepEqual(v.map((x) => [x.action, x.data.title]), [['edited', 'Boss draft v3'], ['edited', 'Boss draft v2'], ['created', 'Boss draft']]);
+  await denied(review(emma, { action: 'restore', version_id: v[2].id }), 'only the administrator restores');
+  ok(await review(boss, { action: 'restore', version_id: v[2].id }));
+  assert.equal(await mysql(`SELECT title FROM entries WHERE id = '${id}'`), 'Boss draft');
+  ok(await boss.from('entries').delete().eq('id', id));
+  const gone = ok(await review(boss, { action: 'deleted' }));
+  const del = gone.find((x) => x.target_id === id);
+  assert.ok(del, 'deleted content is listed for recovery');
+  ok(await review(boss, { action: 'restore', version_id: del.id }));
+  assert.equal(await mysql(`SELECT title FROM entries WHERE id = '${id}'`), 'Boss draft', 'recovered');
+  assert.equal(ok(await review(boss, { action: 'deleted' })).some((x) => x.target_id === id), false);
+  // Settings keep their history too (by value).
+  const hv = ok(await review(boss, { action: 'versions', kind: 'site_settings', target_id: 'page:home' }));
+  assert.deepEqual(hv.map((x) => x.action).slice(0, 2), ['published', 'created']);
+  assert.equal(hv[0].data.title, 'Welcome to CRDC');
+});
+
+await step('activity log: every action recorded with who, where, before and after; nobody can change it', async () => {
+  ok(await emma.functions.invoke('activity', { body: { action: 'visit', page: 'admin-content', section: 'content' } }));
+  const rows = ok(await boss.from('audit_log').select('action, actor_name, actor_email, actor_type, section, outcome, status, old_value, new_value, detail').eq('actor_email', 'emma@example.com').order('id'));
+  const acts = rows.map((r) => r.action);
+  for (const a of ['login', 'password.change', 'draft.create', 'draft.update', 'draft.submit', 'denied', 'visit']) assert.ok(acts.includes(a), `${a} is recorded`);
+  assert.ok(rows.every((r) => r.actor_name === 'Emma' && r.actor_type === 'employee'));
+  assert.ok(rows.some((r) => r.outcome === 'denied' && r.section === 'web_about'), 'refused attempts are recorded with their section');
+  assert.ok(rows.some((r) => r.action === 'update' && r.section === 'orders' && r.old_value?.status === 'paid' && r.new_value?.status === 'processing'), 'old and new values');
+  const bossActs = ok(await boss.from('audit_log').select('action, status, detail').in('action', ['review.approve', 'review.changes', 'review.reject', 'version.restore']));
+  assert.ok(bossActs.some((r) => r.action === 'review.approve' && r.status === 'approved'));
+  assert.ok(bossActs.some((r) => r.action === 'review.reject' && r.status === 'rejected'));
+  assert.ok(bossActs.some((r) => r.action === 'version.restore'));
+  const failed = ok(await boss.from('audit_log').select('action, outcome').eq('actor_email', 'colin@example.com').eq('action', 'login_blocked'));
+  assert.equal(failed.length, 1, 'sign-in attempts of a deactivated account are recorded');
+  // Nobody can alter or delete the history, not even the administrator.
+  assert.equal(ok(await emma.from('audit_log').select('id')).length, 0, 'staff cannot read it');
+  assert.ok((await emma.from('audit_log').insert({ action: 'fake' })).error, 'or write to it');
+  const n = await mysql('SELECT COUNT(*) FROM audit_log');
+  await emma.from('audit_log').delete().gt('id', 0);
+  await boss.from('audit_log').delete().gt('id', 0);
+  await boss.from('audit_log').update({ action: 'x' }).gt('id', 0);
+  assert.ok(Number(await mysql('SELECT COUNT(*) FROM audit_log')) >= Number(n), 'nothing deleted');
+  assert.equal(await mysql("SELECT COUNT(*) FROM audit_log WHERE action = 'x'"), '0', 'nothing changed');
 });
 
 await step('administrator: full access, sees bank details, old section permissions still understood', async () => {

@@ -21,11 +21,12 @@ async function registrations(c) {
     { label: 'Name', html: (r) => `${esc(r.name)}<div class="small muted">${esc(r.email)} ${esc(r.phone || '')}</div>` }, { label: 'Code', key: 'code' }, { label: 'Paid', html: (r) => money(r.amount_paise) },
     { label: 'Status', html: (r) => `<select data-reg="${r.id}">${['interest', 'pending_payment', 'confirmed', 'waitlist', 'cancelled', 'expired'].map((s) => `<option value="${s}" ${s === r.status ? 'selected' : ''}>${statusLabel(s)}</option>`).join('')}</select>` },
   ], rows, { empty: 'No registrations yet.' }) + (rows.length ? `<p class="mt-1"><a class="btn small ghost" download="${esc(c.slug)}-registrations.csv" href="data:text/csv;charset=utf-8,${encodeURIComponent(['name,email,phone,status,code', ...rows.map((r) => [r.name, r.email, r.phone || '', r.status, r.code].map((x) => `"${String(x).replace(/"/g, '""')}"`).join(','))].join('\n'))}">Download CSV</a></p>` : '') });
-  d.addEventListener('change', async (e) => { const s = e.target.closest('[data-reg]'); if (!s) return; try { must(await ctx.db.from('course_registrations').update({ status: s.value }).eq('id', s.dataset.reg)); toast('Updated.', 'success'); } catch (err) { showError(err); } });
+  d.addEventListener('change', async (e) => { const s = e.target.closest('[data-reg]'); if (!s) return; if (!ctx.can('courses.manage')) { s.disabled = true; return showError(new Error('You can view registrations but not change them.')); } try { must(await ctx.db.from('course_registrations').update({ status: s.value }).eq('id', s.dataset.reg)); toast('Updated.', 'success'); } catch (err) { showError(err); } });
 }
 
 export async function render() {
-  const api = await crud({ el: area(), table: 'courses', noun: 'course', fields: FIELDS, order: [['sort', true], ['starts_on', true]],
+  const may = ctx.can('courses.manage');
+  const api = await crud({ el: area(), table: 'courses', noun: 'course', fields: FIELDS, order: [['sort', true], ['starts_on', true]], drafts: true, canEdit: may, canCreate: may, canDelete: may,
     defaults: { mode: 'in_person', status: 'draft', fee_paise: 0, sort: 0 },
     columns: [{ label: 'Course', key: 'title' }, { label: 'Dates', html: (r) => esc(r.starts_on ? fmtDate(r.starts_on, { dateStyle: 'medium' }) : r.schedule || 'TBA') },
       { label: 'Fee', html: (r) => (r.fee_paise ? money(r.fee_paise) : 'Free') }, { label: 'Seats', key: 'seats' }, { label: 'Status', html: (r) => statusBadge(r.status) }],

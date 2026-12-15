@@ -616,6 +616,17 @@ CREATE TABLE IF NOT EXISTS audit_log (
   entity     VARCHAR(100)    NULL,
   entity_id  VARCHAR(100)    NULL,
   detail     JSON            NULL,
+  actor_name  VARCHAR(200)   NULL,
+  actor_email VARCHAR(320)   NULL,
+  actor_type  VARCHAR(20)    NULL,
+  section     VARCHAR(40)    NULL,
+  old_value   JSON           NULL,
+  new_value   JSON           NULL,
+  status      VARCHAR(30)    NULL,
+  outcome     VARCHAR(10)    NOT NULL DEFAULT 'ok',
+  ip          VARCHAR(64)    NULL,
   created_at DATETIME(6)     NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
-  KEY audit_log_time_idx (created_at)
+  KEY audit_log_time_idx (created_at),
+  KEY audit_log_actor_idx (actor, created_at),
+  KEY audit_log_section_idx (section, created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
