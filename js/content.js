@@ -63,7 +63,7 @@ export const SETTINGS = {
       { label: 'Research Fellowship', href: 'fellowship.html', note: 'Open research submissions' },
       { label: 'FAQs', href: 'faq.html', note: 'Practical answers' },
     ] },
-    { label: 'Journal', href: 'journal.html' },
+    { label: 'Daily Journal', href: 'journal.html' },
   ],
   footer: {
     dedication: 'In memory of Subhas Saha, whose dream this institution continues.',

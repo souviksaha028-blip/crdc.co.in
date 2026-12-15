@@ -5,6 +5,7 @@ import { $, esc, url, money, fmtDateTime, statusBadge, statusLabel, toast, showE
 import { must, invoke } from '../database.js';
 import { ctx, area, setActions, canOpen } from './shell.js';
 import { table, panel, formHTML, readForm, signedUrlSafe } from './ui.js';
+import { badge as customBadge } from './custombooking.js';
 
 const TZ = 'Asia/Kolkata';
 let rows = []; let filter = { status: 'upcoming', q: '' };
@@ -12,7 +13,8 @@ let rows = []; let filter = { status: 'upcoming', q: '' };
 async function load() {
   let q = ctx.db.from('bookings').select('*').order('starts_at', { ascending: filter.status === 'upcoming' }).limit(300);
   const now = new Date().toISOString();
-  if (filter.status === 'upcoming') q = q.gte('starts_at', now).in('status', ['confirmed', 'pending_approval']);
+  if (filter.status === 'upcoming') q = q.gte('starts_at', now).in('status', ['confirmed', 'pending_approval', 'partially_paid']);
+  else if (filter.status === 'custom') q = q.eq('kind', 'custom').neq('status', 'expired');
   else if (filter.status === 'approval') q = q.eq('status', 'pending_approval');
   else if (filter.status === 'refunds') q = q.eq('payment_status', 'refund_pending');
   else if (filter.status) q = q.eq('status', filter.status);
@@ -20,18 +22,21 @@ async function load() {
   rows = must(await q);
 }
 function draw() {
-  const f = rows.filter((r) => !filter.q || `${r.code} ${r.customer_name} ${r.customer_email} ${r.service_title}`.toLowerCase().includes(filter.q));
+  const f = rows.filter((r) => !filter.q || `${r.code} ${r.customer_name} ${r.customer_email} ${r.service_title} ${r.title || ''}`.toLowerCase().includes(filter.q));
   $('[data-list]').innerHTML = table([
-    { label: 'When (IST)', html: (r) => `<button class="link strong" data-open="${r.id}">${esc(fmtDateTime(r.starts_at, TZ))}</button><div class="small muted">${esc(r.code)}</div>` },
-    { label: 'Service', html: (r) => `${esc(r.service_title)}<div class="small muted">${r.mode === 'online' ? 'Online' : 'In person'}</div>` },
+    { label: 'When (IST)', html: (r) => (r.kind === 'custom'
+      ? `<a class="strong" href="${url('admin/custom-booking.html')}?id=${r.id}">${r.starts_at ? esc(fmtDateTime(r.starts_at, TZ)) : 'Date not set'}</a><div class="small muted">${esc(r.code)} · custom</div>`
+      : `<button class="link strong" data-open="${r.id}">${esc(fmtDateTime(r.starts_at, TZ))}</button><div class="small muted">${esc(r.code)}</div>`) },
+    { label: 'Service', html: (r) => `${esc(r.kind === 'custom' ? r.title : r.service_title)}<div class="small muted">${r.mode === 'online' ? 'Online' : 'In person'}</div>` },
     { label: 'Client', html: (r) => `${esc(r.customer_name)}<div class="small muted">${esc(r.customer_email)}</div>` },
     { label: 'Amount', html: (r) => money(r.amount_paise, r.currency) },
-    { label: 'Status', html: (r) => `${statusBadge(r.status)} ${r.payment_status !== 'paid' ? statusBadge(r.payment_status) : ''}` },
+    { label: 'Status', html: (r) => (r.kind === 'custom' ? `${customBadge(r.status)} ${r.payment_status === 'refund_pending' ? statusBadge(r.payment_status) : ''}` : `${statusBadge(r.status)} ${r.payment_status !== 'paid' ? statusBadge(r.payment_status) : ''}`) },
   ], f, { empty: 'No bookings in this view.' });
 }
 
 async function open(id) {
   const b = rows.find((r) => r.id === id) || must(await ctx.db.from('bookings').select('*').eq('id', id).single());
+  if (b.kind === 'custom' && !ctx.isAdmin()) { location.href = `${url('admin/custom-booking.html')}?id=${b.id}`; return; }
   const { data: pays } = await ctx.db.from('payments').select('*').eq('purpose', 'booking').eq('ref_id', b.id).order('created_at');
   const paid = (pays || []).find((p) => ['paid', 'refund_pending'].includes(p.status));
   // Only the changes this person may make (the server checks them again).
@@ -91,9 +96,12 @@ async function open(id) {
 }
 
 export async function render() {
-  setActions(`${canOpen('calendar') ? `<a class="btn small ghost" href="${url('admin/calendar.html')}">Calendar & availability</a>` : ''}${ctx.can('bookings.settings') ? '<button class="btn small ghost" data-rules>Booking rules</button>' : ''}`);
+  // Notifications about custom bookings point here with ?custom=…: they open on their own page.
+  const custom = new URLSearchParams(location.search).get('custom');
+  if (custom) { location.replace(`${url('admin/custom-booking.html')}?id=${encodeURIComponent(custom)}`); return; }
+  setActions(`${ctx.can('bookings.custom') ? `<a class="btn small gold" href="${url('admin/custom-booking.html')}?new=1">Create custom booking</a><a class="btn small ghost" href="${url('admin/custom-booking.html')}">Custom bookings</a>` : ''}${canOpen('calendar') ? `<a class="btn small ghost" href="${url('admin/calendar.html')}">Calendar & availability</a>` : ''}${ctx.can('bookings.settings') ? '<button class="btn small ghost" data-rules>Booking rules</button>' : ''}`);
   document.querySelector('[data-rules]')?.addEventListener('click', async () => { try { await (await import('./calendar.js')).bookingRulesPanel(); } catch (err) { showError(err); } });
-  area().innerHTML = `<div class="flex between"><div class="filters mb-0">${[['upcoming', 'Upcoming'], ['approval', 'Awaiting approval'], ['refunds', 'Refunds due'], ['completed', 'Completed'], ['cancelled', 'Cancelled'], ['', 'All']]
+  area().innerHTML = `<div class="flex between"><div class="filters mb-0">${[['upcoming', 'Upcoming'], ['approval', 'Awaiting approval'], ['custom', 'Custom bookings'], ['refunds', 'Refunds due'], ['completed', 'Completed'], ['cancelled', 'Cancelled'], ['', 'All']]
     .map(([k, l]) => `<button class="chip ${k === filter.status ? 'is-active' : ''}" data-f="${k}">${l}</button>`).join('')}</div><input type="search" class="search-input" placeholder="Search name, email, code" data-q></div><div data-list class="mt-1"></div>`;
   await load(); draw();
   area().addEventListener('click', async (e) => {

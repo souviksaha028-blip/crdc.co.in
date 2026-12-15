@@ -132,6 +132,47 @@ em, .italic { font-family: var(--f-serif); font-style: italic; font-size: 1.08em
 .matra.center { --wedge-x: calc(50% - 7px); }
 .bindu { display: inline-block; width: .45em; height: .6em; background: currentColor; clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); vertical-align: middle; }
 
+/* Writing styles — the approved fonts, sizes, colours and spacing of the CRDC Creative Editor (js/editor/writing.js) */
+.ff-display { font-family: var(--f-matra); } .ff-serif { font-family: var(--f-serif); } .ff-sans { font-family: var(--f-sans); }
+.fs-s { font-size: .86em; } .fs-m { font-size: 1em; } .fs-l { font-size: 1.25em; } .fs-xl { font-size: 1.6em; line-height: 1.25; }
+.tc-ink { color: var(--ink); } .tc-midnight { color: var(--midnight); } .tc-ultramarine { color: var(--ultramarine); } .tc-gold { color: var(--gold); }
+.tc-cinnabar { color: var(--cinnabar); } .tc-malachite { color: var(--malachite); } .tc-ochre { color: var(--ochre); } .tc-muted { color: var(--muted); }
+.lh-tight { line-height: 1.25; } .lh-normal { line-height: 1.6; } .lh-loose { line-height: 2; }
+.ta-left { text-align: left; } .ta-center { text-align: center; } .ta-right { text-align: right; } .ta-justify { text-align: justify; hyphens: auto; }
+.prose table.rt-table, table.rt-table { width: 100%; border-collapse: collapse; margin: 2rem 0; font-size: .95em; }
+table.rt-table th, table.rt-table td { border-bottom: 1px solid var(--line); padding: .7rem .8rem; text-align: left; vertical-align: top; }
+table.rt-table th { font: 500 .74rem/1.3 var(--f-sans); letter-spacing: .14em; text-transform: uppercase; color: var(--muted); border-bottom-color: var(--gold); }
+.prose h4 { font: 500 .8rem/1.4 var(--f-sans); letter-spacing: .16em; text-transform: uppercase; margin-top: 2em; }
+/* Edited videos played with their recipe (js/editor/videoplay.js) */
+.vp { position: relative; overflow: hidden; background: #000; width: min(100%, calc(85vh * var(--ar, 1.78))); margin-inline: auto; }
+.vp-background { width: 100%; }
+.vp video { margin: 0 !important; display: block; width: 100%; height: 100%; object-fit: cover; }
+.vp-crop video { position: absolute; max-width: none; }
+.vp-tint { position: absolute; inset: 0; mix-blend-mode: multiply; pointer-events: none; }
+.vp-title { position: absolute; left: 4%; bottom: 5%; right: 4%; color: #fff; font: 400 clamp(1.1rem, 3.4vw, 2.6rem)/1.1 var(--f-matra); text-shadow: 0 2px 14px rgba(0, 0, 0, .55); pointer-events: none; }
+.vp-contained video { object-fit: contain; }
+.vp-poster { cursor: pointer; }
+.vp-poster::after { content: '▶'; position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 4.2rem; height: 4.2rem; display: grid; place-items: center; border-radius: 50%; background: rgba(13, 21, 48, .7); color: var(--ivory); font-size: 1.3rem; border: 1px solid var(--gold); }
+.vp-poster.playing::after { display: none; }
+
+/* Daily Journal cards (homepage and the Daily Journal page) */
+.diary-card { text-decoration: none; color: inherit; display: block; }
+.diary-img { position: relative; overflow: hidden; aspect-ratio: 4 / 5; background: var(--parchment); }
+.diary-img img { width: 100%; height: 100%; object-fit: cover; transition: transform 1.2s var(--ease); }
+.diary-card:hover .diary-img img { transform: scale(1.035); }
+.diary-play { position: absolute; right: .8rem; bottom: .8rem; width: 2.6rem; height: 2.6rem; border-radius: 50%; display: grid; place-items: center; background: rgba(13, 21, 48, .75); color: var(--ivory); border: 1px solid var(--gold); font-size: .8rem; }
+.diary-body { padding-top: 1rem; }
+.diary-card.no-img .diary-body { border-left: 2px solid var(--gold); padding: .4rem 0 .4rem 1.2rem; }
+.diary-meta { display: flex; gap: .8rem; font: 500 .68rem/1.3 var(--f-sans); letter-spacing: .16em; text-transform: uppercase; color: var(--gold); margin: 0 0 .5rem; }
+.diary-card h3 { font: 400 var(--step-1)/1.15 var(--f-serif); margin: 0 0 .5rem; }
+.diary-card p { margin: 0 0 .5rem; color: var(--muted); }
+.diary-count { font-size: .8rem; }
+.home-diary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: clamp(.8rem, 2vw, 1.6rem); }
+.home-diary .diary-card:first-child { grid-column: span 2; grid-row: span 2; }
+.home-diary .diary-card:first-child .diary-img { aspect-ratio: 4 / 5; }
+.home-diary .diary-img { aspect-ratio: 1; }
+@media (max-width: 900px) { .home-diary { grid-template-columns: 1fr 1fr; } }
+
 /* 5. HEADER --------------------------------------------------------------- */
 .site-header { position: fixed; inset: 0 0 auto 0; z-index: 50; height: var(--header-h); display: flex; align-items: center; color: var(--ivory); transition: background .5s var(--ease), color .5s var(--ease), transform .5s var(--ease); }
 .site-header::after { content: ""; position: absolute; left: var(--gutter); right: var(--gutter); bottom: 0; height: 1px; background: currentColor; opacity: .14; }

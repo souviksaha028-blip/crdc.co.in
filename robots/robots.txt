@@ -3,5 +3,6 @@ Disallow: /admin/
 Disallow: /customer/
 Disallow: /pages/checkout/
 Disallow: /pages/cart/
+Disallow: /pages/client-booking/
 
 Sitemap: https://crdc.co.in/sitemap/sitemap.xml

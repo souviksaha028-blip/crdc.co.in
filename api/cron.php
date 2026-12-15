@@ -19,12 +19,18 @@ try {
     $cfg = config();
     date_default_timezone_set('UTC');
     Db::connect($cfg);
+    Mail::init($cfg);
+    Storage::init($cfg);
+    CustomBooking::init($cfg);
     Ctx::asService(function () {
         Db::tx(fn () => Booking::expireStaleHolds());
         Db::run('DELETE FROM login_attempts WHERE created_at < UTC_TIMESTAMP(6) - INTERVAL 1 DAY');
         Db::run('DELETE FROM auth_sessions WHERE expires_at < UTC_TIMESTAMP(6)');
         Db::run('DELETE FROM auth_tokens WHERE expires_at < UTC_TIMESTAMP(6) - INTERVAL 1 DAY');
     });
+    // Video edits waiting for the server (Creative Editor), one at a time, for at most ~4 minutes.
+    $jobs = Media::runJobs(240);
+    if ($jobs !== '') echo $jobs, PHP_EOL;
     echo 'ok ', gmdate('c'), PHP_EOL;
 } catch (\Throwable $e) {
     fwrite(STDERR, 'cron failed: ' . $e->getMessage() . PHP_EOL);

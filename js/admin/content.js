@@ -1,6 +1,6 @@
 // FILE #704 · Content + Research editor · see docs/FILE-MAP.md
 /* ==========================================================================
-   CRDC Admin — Content (journal, research, concepts, gallery, publications,
+   CRDC Admin — Content (research, concepts, gallery, publications,
    exhibitions, timeline, encyclopedia, library, FAQs, interviews)
    Every collection lives in the "entries" table. Status: draft → scheduled
    (publishes automatically at "Publish at") → published → archived.
@@ -11,14 +11,9 @@ import { ctx, area, setActions } from './shell.js';
 import { formHTML, readForm, table, panel, slugify } from './ui.js';
 import { drafts, review, usesDrafts, openDraft, revisionFromUrl, draftBar, draftButtons, wireDraft, requestDelete, historyPanel, statusPill } from './review.js';
 
-const JOURNAL_CATS = ['Studio notes', 'Experiments', 'Research notes', 'Ideas', 'Memories', 'Travel', 'Institutional developments', 'Artwork progress', 'Announcements'];
 const EVIDENCE = [['observation', 'Experimental observation'], ['hypothesis', 'Hypothesis'], ['conclusion', 'Verified conclusion']];
 
 export const COLLECTIONS = {
-  journal: { label: 'Journal', view: (e) => `post.html?slug=${e.slug}`, fields: [
-    { key: 'category', label: 'Category', type: 'select', options: JOURNAL_CATS }, { key: 'tags', label: 'Tags', type: 'tags' },
-    { key: 'summary', label: 'Summary', type: 'textarea', rows: 2, full: true }, { key: 'cover', label: 'Cover image', type: 'image', full: true },
-    { key: 'body', label: 'Text', type: 'richtext' }, { key: 'gallery', label: 'Image gallery', type: 'images' }] },
   research: { label: 'Research projects', view: (e) => `research-project.html?slug=${e.slug}`, fields: [
     { key: 'category', label: 'Field', placeholder: 'e.g. Optics & perception' }, { key: 'data.stage', label: 'Stage', type: 'select', options: ['Proposed', 'Ongoing', 'Paused', 'Completed', 'Published'] },
     { key: 'data.started', label: 'Started (year)' }, { key: 'tags', label: 'Tags', type: 'tags' },
@@ -70,7 +65,7 @@ const COMMON = [
 ];
 const PUBLISH = [{ section: 'Publishing' },
   { key: 'status', label: 'Status', type: 'select', required: true, options: [['draft', 'Draft'], ['scheduled', 'Scheduled'], ['published', 'Published'], ['archived', 'Archived']] },
-  { key: 'publish_at', label: 'Publish at', type: 'datetime', hint: 'Scheduled entries appear automatically at this time. Journal entries are dated by it.' }];
+  { key: 'publish_at', label: 'Publish at', type: 'datetime', hint: 'Scheduled entries appear automatically at this time.' }];
 
 let coll; let rows = []; let mine = [];
 /* Content & Posts and Research are separate permission categories. The server checks each action
@@ -146,7 +141,6 @@ async function edit(id, copy, rev = null) {
     v.slug = slugify(v.slug || v.title);
     if (!staff) {
       if (v.status === 'scheduled' && !v.publish_at) throw new Error('Choose a "Publish at" time for scheduled entries');
-      if (v.status === 'published' && !v.publish_at && coll === 'journal') v.publish_at = new Date().toISOString();
     }
     if (coll === 'research' && (v.data.findings || []).some((x) => !x.kind)) throw new Error('Every finding must be labelled as a hypothesis, observation or verified conclusion');
     delete v.created_at; delete v.updated_at;
@@ -190,8 +184,10 @@ async function edit(id, copy, rev = null) {
 
 export async function render(page) {
   cat = page === 'admin-research' ? 'research' : 'content';
-  coll = page === 'admin-research' ? 'research' : (new URLSearchParams(location.search).get('c') || 'journal');
-  if (!COLLECTIONS[coll] || (cat === 'content' && coll === 'research')) coll = 'journal';
+  coll = page === 'admin-research' ? 'research' : (new URLSearchParams(location.search).get('c') || 'concepts');
+  // The Daily Journal has its own editor and permissions (admin/journal.html).
+  if (coll === 'journal') { location.replace(url('admin/journal.html') + location.search.replace(/([?&])c=journal&?/, '$1')); return; }
+  if (!COLLECTIONS[coll] || (cat === 'content' && coll === 'research')) coll = 'concepts';
   setActions(can('create') ? `<button class="btn small" data-new>New ${esc(COLLECTIONS[coll].label.replace(/s$/, '').toLowerCase())}</button>` : '');
   area().innerHTML = `
     ${page === 'admin-research' ? '<p class="muted">Research projects, experiments and findings. Label every finding: hypothesis, experimental observation or verified conclusion.</p>'

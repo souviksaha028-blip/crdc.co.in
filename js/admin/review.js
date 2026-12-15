@@ -35,7 +35,8 @@ export const when = (d) => (d ? esc(fmtDateTime(d)) : '—');
 export function editorUrl(r) {
   const q = `revision=${encodeURIComponent(r.id)}`;
   switch (r.kind) {
-    case 'entries': return r.section === 'research' ? `admin/research.html?${q}` : `admin/content.html?c=${encodeURIComponent(r.data?.collection || r.base?.collection || 'journal')}&${q}`;
+    case 'entries': return r.section === 'research' ? `admin/research.html?${q}` : r.section === 'journal' || (r.data?.collection || r.base?.collection) === 'journal' ? `admin/journal.html?${q}`
+      : `admin/content.html?c=${encodeURIComponent(r.data?.collection || r.base?.collection || 'concepts')}&${q}`;
     case 'artworks': return `admin/artworks.html?${q}`;
     case 'services': case 'service_categories': return `admin/pricing.html?${q}`;
     case 'courses': return `admin/courses.html?${q}`;

@@ -105,6 +105,7 @@ async function detail(id) {
     ${r.op === 'delete' ? `<p>Approving removes it from the website. It stays recoverable under “Deleted content”.</p>${diffView(det.live, {}, { beforeLabel: 'Published now', afterLabel: 'After deletion' }).html}`
       : r.kind === 'import' ? `<p>Copies the starter website text${r.data?.settings ? ' (sections not yet saved)' : ''}, archive entries, artworks, services and courses into the database. Existing records are never overwritten. Approving runs the import now.</p><pre class="small" data-log></pre>`
         : cmp.html}
+    <div data-media-review></div>
     ${open ? `<div class="card mt-2 review-actions"><h3 class="h5">Your decision</h3>
       <div class="field"><label for="fb">Feedback for ${esc(a.name || 'them')} (needed for corrections or rejection)</label><textarea id="fb" rows="3" data-fb>${esc(r.status === 'changes_requested' ? r.admin_feedback || '' : '')}</textarea></div>
       <div class="flex mt-1"><button class="btn gold" data-approve="${r.id}">Approve & publish</button>
@@ -121,6 +122,69 @@ async function detail(id) {
   pane.dataset.kind = r.kind; pane.dataset.target = r.target_id || ''; pane.dataset.title = r.title || '';
   pane.dataset.importSettings = r.data?.settings ? '1' : '';
   scrollTo(0, 0);
+  if (r.op !== 'delete' && r.kind !== 'import') mediaReview(r, before).catch(() => {});
+}
+
+/** Every picture and video address inside a record (fields, galleries, journal blocks, rich text). */
+function mediaUrls(v) {
+  const out = new Set();
+  const walk = (x) => {
+    if (typeof x === 'string') {
+      if (/\/storage\/v1\/object\/public\/media\//.test(x) && !/[<\s]/.test(x)) out.add(x);
+      for (const m of x.matchAll(/(?:src|poster)="([^"]+\/storage\/v1\/object\/public\/media\/[^"]+)"/g)) out.add(m[1].replace(/&amp;/g, '&'));
+    } else if (Array.isArray(x)) x.forEach(walk);
+    else if (x && typeof x === 'object') Object.values(x).forEach(walk);
+  };
+  walk(v);
+  return [...out];
+}
+const RECIPE_WORDS = (rc) => {
+  if (!rc) return '';
+  const w = [];
+  if (rc.crop) w.push('cropped'); if (rc.rotate) w.push(`rotated ${rc.rotate}°`); if (rc.flipH || rc.flipV) w.push('flipped'); if (rc.straighten) w.push('straightened');
+  if (rc.resize) w.push(`resized to ${rc.resize.w}×${rc.resize.h}`);
+  if (rc.adjust) { const a = Object.entries(rc.adjust).filter(([, v]) => v).map(([k]) => k); if (a.length) w.push(`adjusted ${a.join(', ')}`); }
+  if (rc.effects?.filter && rc.effects.filter !== 'none') w.push(`${rc.effects.filter} filter`);
+  if (rc.background?.mode && rc.background.mode !== 'original') w.push(`background: ${rc.background.mode}`);
+  if (rc.overlays?.length) w.push(`${rc.overlays.length} text/shape item(s)`);
+  if (rc.watermark?.text) w.push('watermark'); if (rc.retouch?.length) w.push('retouched');
+  if (rc.start || rc.end) w.push(`trimmed ${rc.start || 0}s–${rc.end}s`); if (rc.speed && rc.speed !== 1) w.push(`${rc.speed}× speed`); if (rc.muted) w.push('muted'); if (rc.title) w.push('title overlay');
+  return w.join(' · ');
+};
+
+/** Approvals: new or edited media in a submission, each edited file beside its original; journal entries as they will look. */
+async function mediaReview(r, before) {
+  const box = $('[data-media-review]'); if (!box) return;
+  const old = new Set(mediaUrls(before));
+  const urls = mediaUrls(r.data).filter((u) => !old.has(u));
+  let html = '';
+  if ((r.data?.collection || r.base?.collection) === 'journal') {
+    html += `<h3 class="h5 mt-2">As it will look on the website</h3><p><button class="btn small ghost" data-journal-preview>Preview the entry</button></p>`;
+  }
+  if (urls.length) {
+    const { invoke } = await import('../database.js');
+    const { items } = await invoke('media', { action: 'lookup', urls });
+    const fig = (src, kind, label) => `<figure class="mr-fig">${kind === 'video' ? `<video src="${esc(src)}" controls preload="metadata" muted playsinline></video>` : `<img src="${esc(src)}" alt="">`}<figcaption>${esc(label)}</figcaption></figure>`;
+    html += `<h3 class="h5 mt-2">New pictures and videos (${urls.length})</h3><p class="small muted">Each file edited in the Creative Editor is shown beside its untouched original.</p><div class="mr-grid">${urls.map((u) => {
+      const it = items?.[u]; const a = it?.asset; const kind = a?.kind || (/\.(mp4|webm|mov|m4v)/i.test(u) ? 'video' : 'image');
+      return `<div class="card mr-item"><div class="mr-pair">${fig(u, kind, a?.role === 'edited' || a?.role === 'render' ? 'Edited version' : a?.role === 'poster' ? 'Cover image' : 'As uploaded')}${it?.original ? fig(it.original.url, it.original.kind, 'Original (kept unchanged)') : ''}</div>
+        <p class="small">${a ? `${esc(a.name || '')} · uploaded by ${esc(a.uploader_name || '—')}${a.recipe ? `<br><span class="muted">${esc(RECIPE_WORDS(a.recipe))}</span>` : ''}` : '<span class="muted">Not in the Media Library</span>'}</p>
+        ${a ? `<a class="small" href="${url('admin/media.html')}?id=${esc(a.original_id || a.id)}" target="_blank">Open in the Media Library</a>` : ''}</div>`;
+    }).join('')}</div>`;
+  }
+  // Video edits not yet made into a file travel inside the content (data-recipe): describe them too.
+  const recipes = (r.data?.data?.blocks || []).filter((b) => b.type === 'video' && b.recipe);
+  if (recipes.length) html += `<p class="small mt-1"><strong>Video edits applied while playing:</strong> ${recipes.map((b) => esc(RECIPE_WORDS(b.recipe) || 'display settings')).join('; ')}</p>`;
+  box.innerHTML = html;
+  box.querySelector('[data-journal-preview]')?.addEventListener('click', async () => {
+    const { entryBody } = await import('../journal-view.js');
+    const { enhanceVideos } = await import('../editor/videoplay.js');
+    const v = r.data;
+    const body = `<div class="journal-preview"><h1>${esc(v.title || '')}</h1>${v.summary ? `<p class="lede">${esc(v.summary)}</p>` : ''}${v.cover ? `<img class="journal-preview-cover" src="${esc(url(v.cover))}" alt="">` : ''}${entryBody(v)}</div>`;
+    const p = dialog({ title: 'Preview — as submitted', body, actions: [{ label: 'Close', value: null }] });
+    const d = document.querySelector('dialog.modal:last-of-type'); d?.classList.add('modal-wide'); if (d) enhanceVideos(d);
+    await p;
+  });
 }
 
 async function approveOne(id, kind, note) {

@@ -5,6 +5,7 @@
 import { $, $$, esc, url, thumb, money, fmtDate, reveal, arrowLink, validate, formData, setBusy, notice, showError, icon } from '../components.js';
 import { getSetting, listArtworks, listEntries, listServiceCategories, submitRequest } from '../database.js';
 import { captchaToken } from '../captcha.js';
+import { diaryCard, entryDay } from '../journal-view.js';
 
 /** Fill [data-bind] elements with editable text from Admin → Website → Homepage */
 export function bindText(data, scope = document) {
@@ -79,7 +80,7 @@ export async function render() {
 
   const [concepts, works, categories, journal, gallery, pubs, materials] = await Promise.all([
     listEntries('concepts'), listArtworks({ featured: true, limit: 10 }), listServiceCategories(),
-    listEntries('journal', { order: 'date', limit: 3 }), listEntries('gallery', { limit: 8 }), listEntries('publications', { limit: 3 }),
+    listEntries('journal', { order: 'date', limit: 5 }), listEntries('gallery', { limit: 8 }), listEntries('publications', { limit: 3 }),
     listEntries('encyclopedia', { limit: 6 }),
   ]);
 
@@ -106,7 +107,9 @@ export async function render() {
     row.addEventListener('mousemove', (e) => { prev.style.left = e.clientX + 'px'; prev.style.top = e.clientY + 'px'; });
   });
 
-  $('[data-journal]').innerHTML = journal.length ? journal.map((p) => leafCard(p, url('post.html?slug=' + p.slug))).join('') : '<p class="empty">The first entries are being written.</p>';
+  // Daily Journal: the most recent days, picture-led (the first one large).
+  journal.sort((a, b) => entryDay(b).localeCompare(entryDay(a)));
+  $('[data-journal]').innerHTML = journal.length ? journal.map((p) => diaryCard(p, url('post.html?slug=' + encodeURIComponent(p.slug)))).join('') : '<p class="empty">The first entries are being written.</p>';
 
   $('[data-gallery]').innerHTML = gallery.slice(0, 8).map((g) => `
     <button class="tile" data-lightbox="home" data-src="${esc(url(g.cover))}" data-title="${esc(g.title)}" data-caption="${esc(g.summary || '')}">

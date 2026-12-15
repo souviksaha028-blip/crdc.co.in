@@ -28,7 +28,7 @@ export const safeHTML = (html) => DOMPurify.sanitize(String(html ?? ''), {
  *  (menus, saved links, text written in the admin editor) is found there. Keep in step with PUBLIC in tools/build_pages.py. */
 const PUBLIC_PAGES = new Set([
   'about', 'artwork', 'artwork-details', 'artworks', 'booking', 'cart',
-  'checkout', 'collaborations', 'commissions', 'concept', 'concepts', 'consultancy',
+  'checkout', 'client-booking', 'collaborations', 'commissions', 'concept', 'concepts', 'consultancy',
   'contact', 'education', 'encyclopedia', 'exhibitions', 'faq', 'fellowship',
   'founder', 'founding-story', 'gallery', 'interviews', 'journal', 'library',
   'materials', 'payment-process', 'post', 'privacy', 'publications', 'research',

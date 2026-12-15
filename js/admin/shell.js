@@ -18,14 +18,17 @@ export const NAV = [
   ['admin-approvals', 'approvals.html', 'Pending approvals', 'admin'],
   ['admin-activity', 'activity.html', 'Activity log', 'admin'],
   ['admin-content', 'content.html', 'Content & posts', 'content'],
+  ['admin-journal', 'journal.html', 'Daily Journal', 'journal'],
   ['admin-research', 'research.html', 'Research', 'research'],
   ['admin-bookings', 'bookings.html', 'Bookings', 'bookings'],
+  ['admin-custom-booking', 'custom-booking.html', 'Custom booking', 'bookings', 'admin-bookings'],   // opened from Bookings; not in the menu
   ['admin-calendar', 'calendar.html', 'Calendar', 'calendar'],
   ['admin-requests', 'requests.html', 'Requests & quotes', 'requests'],
   ['admin-artworks', 'artworks.html', 'Artworks', 'artworks'],
   ['admin-orders', 'orders.html', 'Orders', 'orders'],
   ['admin-pricing', 'pricing.html', 'Services & pricing', 'pricing'],
   ['admin-courses', 'courses.html', 'Courses', 'courses'],
+  ['admin-media', 'media.html', 'Media Library', 'media'],
   ['admin-customers', 'customers.html', 'Customers', 'customers'],
   ['admin-settings', 'settings.html', 'Settings', 'settings'],
   ['admin-account', 'account.html', 'My account', 'account'],
@@ -35,6 +38,7 @@ const MODULE = {
   'admin-calendar': './calendar.js', 'admin-requests': './requests.js', 'admin-artworks': './artworks.js', 'admin-orders': './orders.js',
   'admin-pricing': './pricing.js', 'admin-courses': './courses.js', 'admin-customers': './customers.js', 'admin-settings': './settings.js',
   'admin-account': './account.js', 'admin-approvals': './approvals.js', 'admin-activity': './activity.js',
+  'admin-journal': './journal.js', 'admin-media': './media.js', 'admin-custom-booking': './custombooking.js',
 };
 
 /**
@@ -60,13 +64,14 @@ export function canOpen(cat) {
 }
 
 function frame(page, title, inner) {
-  const items = NAV.filter(([, , , cat]) => canOpen(cat));
+  const items = NAV.filter(([, , , cat, under]) => !under && canOpen(cat));
+  const here = NAV.find(([p]) => p === page)?.[4] || page;
   const who = ctx.isAdmin() ? 'Administrator' : [ctx.access?.designation, ctx.access?.staff_type === 'collaborator' ? 'Collaborator' : 'Employee'].filter(Boolean).join(' · ');
   document.querySelector('[data-view]').innerHTML = `
     <div class="admin">
       <aside class="admin-side is-dark">
         <a class="admin-brand" href="${url('admin/dashboard.html')}"><img src="${url('assets/logo/crdc-wordmark-ivory.svg')}" alt="CRDC"><span>Administration</span></a>
-        <nav>${items.map(([p, h, l]) => `<a href="${url('admin/' + h)}" ${p === page ? 'aria-current="page"' : ''}>${esc(l)}${p === 'admin-approvals' ? ' <span class="nav-count" data-pending hidden></span>' : ''}</a>`).join('')}</nav>
+        <nav>${items.map(([p, h, l]) => `<a href="${url('admin/' + h)}" ${p === here ? 'aria-current="page"' : ''}>${esc(l)}${p === 'admin-approvals' ? ' <span class="nav-count" data-pending hidden></span>' : ''}</a>`).join('')}</nav>
         <div class="admin-me"><span>${esc(ctx.profile?.full_name || ctx.profile?.email || '')}</span><small>${esc(who || ctx.profile?.role || '')}</small>
           <a href="${url('index.html')}" target="_blank">View site ↗</a><button class="link" data-signout>Sign out</button></div>
       </aside>

@@ -15,7 +15,7 @@ declare(strict_types=1);
 
 namespace Crdc;
 
-foreach (['Http', 'Db', 'Jwt', 'Mail', 'Auth', 'Access', 'Policy', 'Quotes', 'Hooks', 'Booking', 'Rest', 'Rpc', 'Razorpay', 'Payments', 'Functions', 'Storage', 'Passkey', 'Staff', 'Activity', 'Review'] as $f) {
+foreach (['Http', 'Db', 'Jwt', 'Mail', 'Auth', 'Access', 'Policy', 'Quotes', 'Hooks', 'Booking', 'Rest', 'Rpc', 'Razorpay', 'Payments', 'Functions', 'Storage', 'Passkey', 'Staff', 'Activity', 'Review', 'CustomBooking', 'Media'] as $f) {
     require_once __DIR__ . '/lib/' . $f . '.php';
 }
 
@@ -49,7 +49,8 @@ function errorBody(string $area, HttpError $e): array
         'storage' => ['statusCode' => (string) $e->status, 'error' => $e->errCode ?? 'Error', 'message' => $msg],
         'functions' => array_filter([
             'error' => preg_replace('/^SLOT_UNAVAILABLE:\s*/', '', $msg),
-            'code' => str_starts_with($msg, 'SLOT_UNAVAILABLE') ? 'SLOT_UNAVAILABLE' : null,
+            'code' => str_starts_with($msg, 'SLOT_UNAVAILABLE') ? 'SLOT_UNAVAILABLE' : (str_starts_with((string) $e->errCode, 'MEDIA_') ? $e->errCode : null),
+            'details' => str_starts_with((string) $e->errCode, 'MEDIA_') ? ($e->extra['details'] ?? []) : null,
         ], fn ($v) => $v !== null),
         default => ['error' => $msg],
     };
@@ -71,6 +72,7 @@ function handle(?array $cfg = null): Response
         Mail::init($cfg);
         Razorpay::init($cfg);
         Storage::init($cfg);
+        CustomBooking::init($cfg);
         Auth::identify($cfg);
 
         match ($area) {

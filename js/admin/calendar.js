@@ -43,7 +43,7 @@ async function drawMonth() {
   const y = month.getFullYear(); const m = month.getMonth();
   const from = new Date(y, m, 1); const to = new Date(y, m + 1, 1);
   const [bk, ex] = await Promise.all([
-    ctx.db.from('bookings').select('id,code,starts_at,service_title,customer_name,status').in('status', ['confirmed', 'pending_approval', 'completed']).gte('starts_at', from.toISOString()).lt('starts_at', to.toISOString()).order('starts_at'),
+    ctx.db.from('bookings').select('id,code,kind,starts_at,service_title,customer_name,status').in('status', ['confirmed', 'pending_approval', 'completed', 'partially_paid', 'link_generated', 'link_sent', 'viewed', 'change_requested', 'awaiting_payment']).gte('starts_at', from.toISOString()).lt('starts_at', to.toISOString()).order('starts_at'),
     ctx.db.from('availability_exceptions').select('*').gte('date', from.toISOString().slice(0, 10)).lt('date', to.toISOString().slice(0, 10)),
   ]);
   const byDay = {}; (bk.data || []).forEach((b) => { const k = new Date(b.starts_at).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }); (byDay[k] ??= []).push(b); });
@@ -54,7 +54,7 @@ async function drawMonth() {
     ${Array.from({ length: last }, (_, i) => {
       const k = `${y}-${String(m + 1).padStart(2, '0')}-${String(i + 1).padStart(2, '0')}`; const x = exc[k];
       return `<div class="am-day ${x ? 'is-' + x.kind : ''}"><span class="am-n">${i + 1}</span>${x ? `<span class="am-x">${esc(x.kind === 'custom' ? `${x.start_time.slice(0, 5)}–${x.end_time.slice(0, 5)}` : x.kind)}${x.note ? ' · ' + esc(x.note) : ''}</span>` : ''}
-        ${(byDay[k] || []).map((b) => `<a class="am-b ${b.status}" href="${url('admin/bookings.html?id=' + b.id)}">${esc(fmtTime(b.starts_at, 'Asia/Kolkata'))} ${esc(b.customer_name)}</a>`).join('')}</div>`;
+        ${(byDay[k] || []).map((b) => `<a class="am-b ${b.status} ${['confirmed', 'completed', 'partially_paid', 'pending_approval'].includes(b.status) ? '' : 'is-held'}" href="${url(b.kind === 'custom' ? 'admin/custom-booking.html?id=' + b.id : 'admin/bookings.html?id=' + b.id)}" ${b.kind === 'custom' && !['confirmed', 'completed', 'partially_paid'].includes(b.status) ? 'title="Held for a client link (not yet paid)"' : ''}>${esc(fmtTime(b.starts_at, 'Asia/Kolkata'))} ${esc(b.customer_name)}</a>`).join('')}</div>`;
     }).join('')}</div>`;
 }
 

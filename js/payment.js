@@ -55,8 +55,16 @@ export async function pay(body, { onStatus } = {}) {
   onStatus?.('Preparing secure payment…');
   const created = await invoke('payments-create', body);
   if (created.free) return created; // nothing to pay (e.g. free session awaiting approval)
+  return openCheckout(created.checkout, (response) => verify(response, onStatus), { onStatus, extra: { created } });
+}
+
+/**
+ * Open Razorpay Checkout for an order the server already created, then hand the
+ * response to verifyFn (a server call). Also used by the client booking page
+ * (js/pages/clientbooking.js), whose orders and checks go through booking-link.
+ */
+export async function openCheckout(c, verifyFn, { onStatus, extra = {} } = {}) {
   const Razorpay = await loadCheckout();
-  const c = created.checkout;
 
   return new Promise((resolve, reject) => {
     let settled = false;
@@ -68,7 +76,7 @@ export async function pay(body, { onStatus } = {}) {
       handler: async (response) => {
         settled = true;
         onStatus?.('Verifying your payment with CRDC…');
-        try { resolve({ ...(await verify(response, onStatus)), created }); }
+        try { resolve({ ...(await verifyFn(response)), ...extra }); }
         catch (err) { err.paymentId = response.razorpay_payment_id; reject(err); }
       },
       modal: {

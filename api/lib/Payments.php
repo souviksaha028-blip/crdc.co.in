@@ -26,6 +26,14 @@ final class Payments
                     Booking::settings(true);   // same lock as new holds: no double booking
                     $b = Db::find('bookings', 'id', $p['ref_id'], true);
                     if (!$b) break;
+                    if ($b['kind'] === 'custom') {
+                        // A private client link (CustomBooking.php): advance, balance or full payment.
+                        $b = CustomBooking::applyPayment($b, $p);
+                        $part = match ($p['part']) { 'deposit' => ' — advance', 'balance' => ' — balance', default => '' };
+                        $items = [['label' => ($b['title'] ?: $b['service_title']) . $part . ($b['starts_at'] ? ' — ' . (new \DateTimeImmutable($b['starts_at']))->setTimezone(new \DateTimeZone('Asia/Kolkata'))->format('d M Y H:i') . ' IST' : ''), 'amount_paise' => $p['amount_paise']]];
+                        $billed = ['name' => $b['customer_name'], 'email' => $b['customer_email'], 'phone' => $b['customer_phone']];
+                        break;
+                    }
                     if (in_array($b['status'], ['pending_payment', 'expired'], true)) {
                         if (Booking::canConfirm($b)) {
                             $approval = (bool) Db::value('SELECT requires_approval FROM services WHERE id = ?', [$b['service_id']]);
@@ -121,6 +129,25 @@ final class Payments
             if ($p['purpose'] === 'booking') {
                 $b = Db::find('bookings', 'id', $p['ref_id']);
                 if (!$b) return $result;
+                if ($b['kind'] === 'custom') {
+                    $result['booking'] = ['code' => $b['code'], 'status' => $b['status'], 'starts_at' => $b['starts_at'], 'service' => $b['title'], 'payment_status' => $b['payment_status']];
+                    if ($b['payment_status'] === 'refund_pending') {
+                        // Paid after the booking was cancelled or its time was taken: return this payment.
+                        try {
+                            Razorpay::refundPayment((string) $p['razorpay_payment_id']);
+                            Db::run("UPDATE payments SET status = 'refunded' WHERE id = ?", [$p['id']]);
+                            Db::run('UPDATE bookings SET paid_paise = GREATEST(0, paid_paise - ?) WHERE id = ?', [(int) $p['amount_paise'], $b['id']]);
+                            $result['status'] = 'refunded';
+                        } catch (\Throwable $e) {
+                            error_log('[crdc] automatic refund failed: ' . $e->getMessage());
+                            $result['status'] = 'refund_pending';
+                        }
+                    } elseif (!$done) {
+                        CustomBooking::confirmedMessages($b, $p, $inv ?: null);
+                    }
+                    if (!$done) self::audit($p['user_id'], 'email.payment', 'booking', $p['id']);
+                    return $result;
+                }
                 $result['booking'] = ['code' => $b['code'], 'status' => $b['status'], 'starts_at' => $b['starts_at'], 'service' => $b['service_title'], 'payment_status' => $b['payment_status']];
                 if ($b['payment_status'] === 'refund_pending') {
                     try {

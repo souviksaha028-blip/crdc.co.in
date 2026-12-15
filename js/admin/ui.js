@@ -8,6 +8,8 @@ import { $, $$, esc, url, safeHTML, toast, showError, icon } from '../components
 import { uploadFiles, signedUrl } from '../database.js';
 import { hsnInput, wireHsnPicker } from '../hsn.js';
 import { CONFIG } from '../config.js';
+import { toolbarHTML, writeCommand } from '../editor/writing.js';
+import { pickAndUpload, editExisting, canMedia } from '../editor/media.js';
 
 let n = 0;
 const get = (o, path) => path.split('.').reduce((v, k) => (v == null ? v : v[k]), o);
@@ -20,43 +22,27 @@ export const slugify = (s) => String(s || '').toLowerCase().normalize('NFKD').re
 const toLocalInput = (iso) => { if (!iso) return ''; const d = new Date(iso); return new Date(d.getTime() - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 16); };
 
 /* ------------------------------------------------------- rich text -- */
-const RT_TOOLS = [['h2', 'H2'], ['h3', 'H3'], ['p', '¶'], ['bold', '<b>B</b>'], ['italic', '<i>I</i>'], ['ul', '••'], ['ol', '1.'], ['quote', '“ ”'], ['link', 'Link'], ['image', 'Image'], ['video', 'Video'], ['caption', 'Caption'], ['clear', 'Clear']];
+// The writing tools are shared with the CRDC Creative Editor (js/editor/writing.js).
 function richText(id, value) {
-  return `<div class="rt" data-rt><div class="rt-bar" role="toolbar">${RT_TOOLS.map(([c, l]) => `<button type="button" data-cmd="${c}" title="${c}">${l}</button>`).join('')}
-    <button type="button" data-cmd="html" title="Edit HTML">HTML</button></div>
+  return `<div class="rt" data-rt><div class="rt-bar" role="toolbar">${toolbarHTML()}</div>
     <div class="rt-area prose" contenteditable="true" id="${id}">${safeHTML(value || '')}</div><textarea class="rt-src" hidden></textarea></div>`;
 }
-async function rtCommand(rt, cmd) {
+/** Which part of the site an upload is for (shown in the Media Library). */
+export const sectionOf = (el) => el?.closest?.('[data-media-section]')?.dataset.mediaSection || (document.body.dataset.page || '').replace(/^admin-/, '') || 'admin';
+async function rtCommand(rt, cmd, value) {
   const area = $('.rt-area', rt); const src = $('.rt-src', rt);
-  area.focus();
-  const ex = (c, v) => document.execCommand(c, false, v);
-  switch (cmd) {
-    case 'h2': case 'h3': case 'p': ex('formatBlock', cmd); break;
-    case 'quote': ex('formatBlock', 'blockquote'); break;
-    case 'bold': case 'italic': ex(cmd); break;
-    case 'ul': ex('insertUnorderedList'); break;
-    case 'ol': ex('insertOrderedList'); break;
-    case 'link': { const u = prompt('Link address (https://… or a page such as research.html)'); if (u) ex('createLink', u); break; }
-    case 'clear': ex('removeFormat'); break;
-    case 'caption': ex('insertHTML', '<figcaption>Caption</figcaption>'); break;
-    case 'video': {
-      const u = prompt('YouTube or Vimeo link, or a video file URL'); if (!u) break;
-      const yt = u.match(/(?:youtu\.be\/|v=)([\w-]{11})/); const vm = u.match(/vimeo\.com\/(\d+)/);
-      const html = yt ? `<figure><iframe src="https://www.youtube-nocookie.com/embed/${yt[1]}" allowfullscreen loading="lazy" width="100%" height="420"></iframe></figure>`
-        : vm ? `<figure><iframe src="https://player.vimeo.com/video/${vm[1]}" allowfullscreen loading="lazy" width="100%" height="420"></iframe></figure>`
-        : `<figure><video src="${esc(u)}" controls preload="metadata"></video></figure>`;
-      ex('insertHTML', html); break;
-    }
-    case 'image': {
-      const file = await pickFile('image/*'); if (!file) break;
-      try { toast('Uploading image…'); const [up] = await uploadFiles([file], { bucket: CONFIG.MEDIA_BUCKET }); area.focus(); ex('insertHTML', `<figure><img src="${esc(up.url)}" alt=""><figcaption>Caption</figcaption></figure>`); } catch (e) { showError(e); }
-      break;
-    }
-    case 'html': {
-      if (src.hidden) { src.value = area.innerHTML; src.hidden = false; area.hidden = true; } else { area.innerHTML = safeHTML(src.value); src.hidden = true; area.hidden = false; }
-      break;
-    }
+  if (cmd === 'html') {
+    if (src.hidden) { src.value = area.innerHTML; src.hidden = false; area.hidden = true; } else { area.innerHTML = safeHTML(src.value); src.hidden = true; area.hidden = false; }
+    return;
   }
+  if (cmd === 'expand') {
+    const { openWriting } = await import('../editor/writing.js');
+    const res = await openWriting({ html: rtValue(rt), label: 'Writing workspace', upload: (accept) => pickAndUpload(accept, { multiple: accept.startsWith('image'), section: sectionOf(rt) }), key: `${location.pathname}|${rt.closest('[data-field]')?.dataset.field || ''}` });
+    if (res) { area.innerHTML = safeHTML(res.html); src.hidden = true; area.hidden = false; }
+    return;
+  }
+  try { await writeCommand(area, cmd, { value, upload: (accept) => pickAndUpload(accept, { multiple: accept.startsWith('image'), section: sectionOf(rt) }) }); }
+  catch (e) { showError(e); }
 }
 const rtValue = (rt) => { const src = $('.rt-src', rt); const area = $('.rt-area', rt); return safeHTML(src.hidden ? area.innerHTML : src.value).trim(); };
 
@@ -96,7 +82,7 @@ export function fieldHTML(f, values) {
     case 'color': return wrap(`${lab}<div class="color-pair"><input id="${id}" type="color" value="${esc(v || '#26367a')}"><output>${esc(v || '')}</output></div>`);
     case 'json': return wrap(`${lab}<textarea id="${id}" rows="${f.rows || 8}" class="mono">${esc(JSON.stringify(v ?? f.empty ?? {}, null, 2))}</textarea>`, 'full');
     case 'image': case 'file': return wrap(`${lab}<div class="media-in"><input id="${id}" value="${esc(v || '')}" placeholder="${f.type === 'image' ? 'assets/images/… or uploaded URL' : 'Document URL'}">
-      <button type="button" class="btn small ghost" data-upload="${f.type === 'image' ? 'image/*' : ''}">Upload</button>${f.type === 'image' ? `<img class="media-prev" src="${esc(v ? url(v) : '')}" alt="" ${v ? '' : 'hidden'}>` : ''}</div>`, f.full ? 'full' : '');
+      <button type="button" class="btn small ghost" data-upload="${f.type === 'image' ? 'image/*' : ''}">Upload</button>${f.type === 'image' ? `<button type="button" class="btn small ghost" data-edit-media ${v ? '' : 'hidden'}>Edit</button><img class="media-prev" src="${esc(v ? url(v) : '')}" alt="" ${v ? '' : 'hidden'}>` : ''}</div>`, f.full ? 'full' : '');
     case 'images': return wrap(`<span class="label">${esc(f.label)}</span><div class="img-list" data-images>${(v || []).map((it) => imgItem(typeof it === 'string' ? { src: it } : it, f.captions !== false)).join('')}</div>
       <button type="button" class="btn small ghost mt-1" data-add-images="${f.captions !== false ? 1 : 0}">Add images</button>`, 'full');
     case 'repeater': return wrap(`<span class="label">${esc(f.label)}</span><div class="rep" data-rep>${(v || []).map((it) => repItem(f, it)).join('')}</div>
@@ -106,7 +92,7 @@ export function fieldHTML(f, values) {
     default: return wrap(`${lab}<input id="${id}" type="${f.type === 'slug' ? 'text' : f.type || 'text'}" value="${esc(v ?? '')}" ${req} ${f.placeholder ? `placeholder="${esc(f.placeholder)}"` : ''} ${f.type === 'slug' ? 'pattern="[a-z0-9][a-z0-9-]*"' : ''}>`);
   }
 }
-const imgItem = (it, captions) => `<div class="img-item" draggable="true"><img src="${esc(url(it.src))}" alt=""><input type="hidden" value="${esc(it.src)}">
+const imgItem = (it, captions) => `<div class="img-item" draggable="true"><img src="${esc(url(it.src))}" alt=""><input type="hidden" value="${esc(it.src)}"><button type="button" class="img-edit" data-edit-media title="Open in the Creative Editor">Edit</button>
   ${captions ? `<input class="cap" value="${esc(it.caption || '')}" placeholder="Caption">` : ''}<button type="button" class="icon-btn" data-rm-img aria-label="Remove">${icon.close}</button></div>`;
 const repItem = (f, it) => `<div class="rep-item" data-scope><div class="form-grid">${f.fields.map((sf) => fieldHTML(sf, it)).join('')}</div>
   <div class="rep-tools"><button type="button" class="link small" data-rep-up>↑</button><button type="button" class="link small" data-rep-down>↓</button><button type="button" class="link small" data-rep-rm>Remove</button></div></div>`;
@@ -149,16 +135,40 @@ export function wireForm(box) {
     const cmd = t.closest('[data-cmd]'); if (cmd) { e.preventDefault(); return rtCommand(cmd.closest('[data-rt]'), cmd.dataset.cmd); }
     const up = t.closest('[data-upload]');
     if (up) {
-      const file = await pickFile(up.dataset.upload); if (!file) return;
-      try { up.textContent = 'Uploading…'; const [r] = await uploadFiles([file], { bucket: CONFIG.MEDIA_BUCKET }); const inp = up.parentElement.querySelector('input'); inp.value = r.url; const p = up.parentElement.querySelector('.media-prev'); if (p) { p.src = r.url; p.hidden = false; } }
-      catch (err) { showError(err); }
-      up.textContent = 'Upload'; return;
+      const accept = up.dataset.upload;
+      try {
+        up.disabled = true;
+        // Images open the Creative Editor first; documents are uploaded as they are.
+        const res = accept ? await pickAndUpload(accept, { section: sectionOf(up) }) : await uploadFiles(await pickFile('').then((f) => (f ? [f] : [])), { bucket: CONFIG.MEDIA_BUCKET });
+        const r = res[0];
+        if (r) {
+          const inp = up.parentElement.querySelector('input'); inp.value = r.url;
+          const p = up.parentElement.querySelector('.media-prev'); if (p) { p.src = r.url; p.hidden = false; }
+          const ed = up.parentElement.querySelector('[data-edit-media]'); if (ed) ed.hidden = false;
+          inp.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+      } catch (err) { showError(err); }
+      up.disabled = false; return;
+    }
+    const edit = t.closest('[data-edit-media]');
+    if (edit) {
+      e.preventDefault();
+      const holder = edit.closest('.img-item') || edit.parentElement;
+      const inp = holder.querySelector('input[type=hidden]') || holder.querySelector('input');
+      if (!inp?.value) return;
+      try {
+        if (!canMedia('image')) throw new Error('You do not have permission to use the image editor.');
+        const r = await editExisting(url(inp.value), { section: sectionOf(edit) });
+        if (r) { inp.value = r.url; const im = holder.querySelector('img'); if (im) { im.src = r.url; im.hidden = false; } inp.dispatchEvent(new Event('input', { bubbles: true })); }
+      } catch (err) { showError(err); }
+      return;
     }
     const addImg = t.closest('[data-add-images]');
     if (addImg) {
-      const files = await pickFile('image/*', true); if (!files?.length) return;
-      try { toast(`Uploading ${files.length} image(s)…`); const res = await uploadFiles(files, { bucket: CONFIG.MEDIA_BUCKET }); $('[data-images]', addImg.parentElement).insertAdjacentHTML('beforeend', res.map((r) => imgItem({ src: r.url }, addImg.dataset.addImages === '1')).join('')); }
-      catch (err) { showError(err); }
+      try {
+        const res = await pickAndUpload('image/*', { multiple: true, section: sectionOf(addImg) });
+        $('[data-images]', addImg.parentElement).insertAdjacentHTML('beforeend', res.map((r) => imgItem({ src: r.url, caption: r.caption }, addImg.dataset.addImages === '1')).join(''));
+      } catch (err) { showError(err); }
       return;
     }
     if (t.closest('[data-rm-img]')) return t.closest('.img-item').remove();
@@ -168,6 +178,10 @@ export function wireForm(box) {
     if (item && t.closest('[data-rep-rm]')) return item.remove();
     if (item && t.closest('[data-rep-up]') && item.previousElementSibling) return item.previousElementSibling.before(item);
     if (item && t.closest('[data-rep-down]') && item.nextElementSibling) return item.nextElementSibling.after(item);
+  });
+  box.addEventListener('change', (e) => {
+    const sel = e.target.closest('[data-cmd-select]');
+    if (sel) { rtCommand(sel.closest('[data-rt]'), sel.dataset.cmdSelect, sel.value); sel.selectedIndex = 0; }
   });
   box.addEventListener('input', (e) => {
     if (e.target.type === 'color') { const o = e.target.parentElement.querySelector('output'); if (o) o.textContent = e.target.value; }

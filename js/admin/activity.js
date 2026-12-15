@@ -67,6 +67,7 @@ export async function render() {
   setActions('<button class="btn small ghost" data-csv>Download CSV</button>');
   area().innerHTML = `${p ? `<div class="card"><h2 class="h4">${esc(p.full_name || p.email)}</h2><p class="small muted">${esc(p.email)} · ${esc([p.designation, p.is_admin ? 'Administrator' : typeLabel(p.staff_type || 'employee')].filter(Boolean).join(' · '))} · ${p.is_active ? 'Active' : 'Inactive'}</p>
       <p class="small"><a href="${url('admin/activity.html')}">← Everyone’s activity</a></p><div data-summary class="tiles mt-1"></div></div>`
+      : qs('entity') ? `<p class="muted">The history of one item. <a href="${url('admin/activity.html')}">Show all activity</a></p>`
       : '<p class="muted">Everything done in the administration panel, newest first. Written only by the server: nobody can change or delete it.</p>'}
     <form class="filters-grid mt-1" data-filters>
       ${p ? '' : `<label>Person <select name="person"><option value="">Everyone</option>${people.map((x) => `<option value="${esc(x.id)}">${esc(x.full_name || x.email)} (${x.is_admin ? 'Administrator' : typeLabel(x.staff_type || 'employee')})</option>`).join('')}</select></label>`}
@@ -91,6 +92,7 @@ function query() {
   const person = qs('person') || v.person;
   let q = ctx.db.from('audit_log').select('*');
   if (person) q = q.eq('actor', person);
+  if (qs('entity')) q = q.eq('entity_id', qs('entity'));   // one item's history (e.g. a custom booking)
   if (v.from) q = q.gte('created_at', new Date(v.from + 'T00:00:00').toISOString());
   if (v.to) { const d = new Date(v.to + 'T00:00:00'); d.setDate(d.getDate() + 1); q = q.lt('created_at', d.toISOString()); }
   if (v.section) q = q.eq('section', v.section);

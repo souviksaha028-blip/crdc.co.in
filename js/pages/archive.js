@@ -4,9 +4,11 @@
    Research laboratory, research projects, concepts, journal, posts,
    gallery, material encyclopedia and research library.
    ========================================================================== */
-import { $, $$, esc, url, thumb, qs, safeHTML, fmtDate, arrowLink, reveal, icon } from '../components.js';
+import { $, $$, esc, url, thumb, qs, safeHTML, fmtDate, arrowLink, reveal, icon, bindLightbox } from '../components.js';
 import { listEntries, getEntry, SEED } from '../database.js';
 import { leafCard, discs } from './home.js';
+import { diaryCard, entryBody, entryDay, entryMedia, entryText, dayLabel } from '../journal-view.js';
+import { enhanceVideos } from '../editor/videoplay.js';
 
 const view = () => $('[data-view]');
 const notFound = (what, back, label) => {
@@ -137,50 +139,69 @@ async function researchProject() {
 
 /* ------------------------------------------------------------ journal --- */
 async function journal() {
-  const rows = await listEntries('journal', { order: 'date' });
+  // The Daily Journal: a visual diary, grouped by day (newest first).
+  const rows = (await listEntries('journal', { order: 'date' })).sort((a, b) => entryDay(b).localeCompare(entryDay(a)));
   const cats = [...new Set(rows.map((r) => r.category).filter(Boolean))];
-  const months = [...new Set(rows.map((r) => (r.publish_at || '').slice(0, 7)).filter(Boolean))];
-  view().innerHTML = `<section class="section is-ivory"><div class="wrap journal-layout">
-    <div>
-      <div class="filters" role="toolbar" aria-label="Filter by category"><button class="chip is-active" data-cat="">All</button>${cats.map((c) => `<button class="chip" data-cat="${esc(c)}">${esc(c)}</button>`).join('')}</div>
-      <label class="visually-hidden" for="jsearch">Search the journal</label><input id="jsearch" class="search-input" type="search" placeholder="Search the journal">
-      <div class="grid grid-2 mt-2" data-list></div>
+  const months = [...new Set(rows.map((r) => entryDay(r).slice(0, 7)).filter(Boolean))];
+  const tags = [...new Set(rows.flatMap((r) => r.tags || []))];
+  view().innerHTML = `<section class="section is-ivory diary"><div class="wrap">
+    <div class="diary-tools">
+      <div class="filters" role="toolbar" aria-label="Filter by category"><button class="chip is-active" data-cat="">Everything</button>${cats.map((c) => `<button class="chip" data-cat="${esc(c)}">${esc(c)}</button>`).join('')}</div>
+      <div class="diary-tools-row">
+        <div class="filters" role="toolbar" aria-label="Filter by media"><button class="chip is-active" data-media="">All entries</button><button class="chip" data-media="image">With photographs</button><button class="chip" data-media="video">With video</button></div>
+        <label class="visually-hidden" for="jmonth">Month</label><select id="jmonth" data-month><option value="">All months</option>${months.map((m) => `<option value="${m}">${esc(fmtDate(m + '-01', { month: 'long', year: 'numeric' }))}</option>`).join('')}</select>
+        <label class="visually-hidden" for="jsearch">Search the Daily Journal</label><input id="jsearch" class="search-input" type="search" placeholder="Search the Daily Journal">
+      </div>
+      ${tags.length ? `<div class="filters diary-tags">${tags.map((t) => `<button class="chip small" data-tag="${esc(t)}">#${esc(t)}</button>`).join('')}</div>` : ''}
     </div>
-    <aside class="journal-aside"><h4>Archive</h4><ul class="plain">${months.map((m) => `<li><button class="link" data-month="${m}">${esc(fmtDate(m + '-01', { month: 'long', year: 'numeric' }))}</button></li>`).join('')}</ul>
-      <h4 class="mt-2">Tags</h4><div class="filters">${[...new Set(rows.flatMap((r) => r.tags || []))].map((t) => `<button class="chip" data-tag="${esc(t)}">${esc(t)}</button>`).join('')}</div>
-      <p class="mt-2">${arrowLink('#site-footer', 'Subscribe to the newsletter')}</p></aside>
+    <div data-list></div><p class="center mt-2"><button class="btn ghost" data-more hidden>Earlier days</button></p>
   </div></section>`;
-  const state = { cat: '', month: '', tag: '', q: '' };
+  const state = { cat: '', month: '', tag: '', q: '', media: '', days: 10 };
   const draw = () => {
-    const f = rows.filter((r) => (!state.cat || r.category === state.cat) && (!state.month || (r.publish_at || '').startsWith(state.month)) && (!state.tag || (r.tags || []).includes(state.tag))
-      && (!state.q || `${r.title} ${r.summary} ${r.body}`.toLowerCase().includes(state.q)));
-    $('[data-list]').innerHTML = f.length ? f.map((p) => leafCard(p, url('post.html?slug=' + encodeURIComponent(p.slug)))).join('') : '<p class="empty">No entries match.</p>';
+    const f = rows.filter((r) => (!state.cat || r.category === state.cat) && (!state.month || entryDay(r).startsWith(state.month)) && (!state.tag || (r.tags || []).includes(state.tag))
+      && (!state.media || entryMedia(r).some((m) => m.kind === state.media)) && (!state.q || entryText(r).includes(state.q)));
+    const days = [...new Set(f.map(entryDay))];
+    const shown = days.slice(0, state.days);
+    $('[data-list]').innerHTML = shown.length ? shown.map((d) => {
+      const dt = new Date(d + 'T12:00:00');
+      return `<section class="diary-day"><header class="diary-date"><span class="dd">${dt.getDate()}</span><span class="mm">${esc(fmtDate(d, { month: 'long', year: 'numeric' }))}</span><span class="ww">${esc(fmtDate(d, { weekday: 'long' }))}</span></header>
+        <div class="diary-entries">${f.filter((r) => entryDay(r) === d).map((p) => diaryCard(p, url('post.html?slug=' + encodeURIComponent(p.slug)))).join('')}</div></section>`;
+    }).join('') : '<p class="empty">No entries match.</p>';
+    $('[data-more]').hidden = days.length <= state.days;
+    reveal(view());
   };
   view().addEventListener('click', (e) => {
-    const b = e.target.closest('[data-cat],[data-month],[data-tag]'); if (!b) return;
+    if (e.target.closest('[data-more]')) { state.days += 10; return draw(); }
+    const b = e.target.closest('[data-cat],[data-tag],[data-media]'); if (!b) return;
     if (b.dataset.cat != null) { state.cat = b.dataset.cat; $$('[data-cat]').forEach((x) => x.classList.toggle('is-active', x === b)); }
-    if (b.dataset.month) state.month = state.month === b.dataset.month ? '' : b.dataset.month;
+    if (b.dataset.media != null) { state.media = b.dataset.media; $$('[data-media]').forEach((x) => x.classList.toggle('is-active', x === b)); }
     if (b.dataset.tag) { state.tag = state.tag === b.dataset.tag ? '' : b.dataset.tag; $$('[data-tag]').forEach((x) => x.classList.toggle('is-active', x.dataset.tag === state.tag)); }
-    draw();
+    state.days = 10; draw();
   });
-  $('#jsearch').addEventListener('input', (e) => { state.q = e.target.value.trim().toLowerCase(); draw(); });
+  $('[data-month]').addEventListener('change', (e) => { state.month = e.target.value; state.days = 10; draw(); });
+  $('#jsearch').addEventListener('input', (e) => { state.q = e.target.value.trim().toLowerCase(); state.days = 10; draw(); });
+  const t = qs('tag'); if (t) { state.tag = t; $$('[data-tag]').forEach((x) => x.classList.toggle('is-active', x.dataset.tag === t)); }
   draw();
 }
 
 async function post() {
   const p = await getEntry('journal', qs('slug'));
-  if (!p) return notFound('entry', 'journal.html', 'The journal');
+  if (!p) return notFound('entry', 'journal.html', 'The Daily Journal');
   setTitle(p.title);
-  const all = await listEntries('journal', { order: 'date' });
+  const all = (await listEntries('journal', { order: 'date' })).sort((a, b) => entryDay(b).localeCompare(entryDay(a)));
   const i = all.findIndex((x) => x.slug === p.slug);
   const [newer, older] = [all[i - 1], all[i + 1]];
-  view().innerHTML = `${detailHero({ eyebrow: `${p.category || 'Journal'} · ${fmtDate(p.publish_at)}`, title: p.title, lede: p.summary, image: p.cover, crumbs: [['journal.html', 'Journal']] })}
-    <section class="section is-ivory"><div class="wrap wrap-narrow">
-      <article class="prose reveal">${safeHTML(p.body)}</article>
-      ${p.gallery?.length ? `<div class="mt-3">${galleryGrid(p.gallery, 'post')}</div>` : ''}
-      ${p.tags?.length ? `<p class="filters mt-2">${p.tags.map((t) => `<span class="chip">${esc(t)}</span>`).join('')}</p>` : ''}
-      <nav class="post-nav mt-3">${older ? `<a href="${url('post.html?slug=' + older.slug)}"><span class="eyebrow">Earlier</span>${esc(older.title)}</a>` : '<span></span>'}${newer ? `<a class="right" href="${url('post.html?slug=' + newer.slug)}"><span class="eyebrow">Later</span>${esc(newer.title)}</a>` : ''}</nav>
+  const meta = [p.category, dayLabel(entryDay(p)), p.data?.location].filter(Boolean).join(' · ');
+  view().innerHTML = `${detailHero({ eyebrow: meta, title: p.title, lede: p.summary, image: p.cover, crumbs: [['journal.html', 'Daily Journal']] })}
+    <section class="section is-ivory"><div class="wrap journal-entry">
+      ${p.data?.contributor ? `<p class="journal-byline">By ${esc(p.data.contributor)}</p>` : ''}
+      <article>${entryBody(p)}</article>
+      ${p.tags?.length ? `<p class="filters mt-2 journal-narrow">${p.tags.map((t) => `<a class="chip" href="${url('journal.html?tag=' + encodeURIComponent(t))}">#${esc(t)}</a>`).join('')}</p>` : ''}
+      <nav class="post-nav mt-3 journal-narrow">${older ? `<a href="${url('post.html?slug=' + older.slug)}"><span class="eyebrow">Earlier</span>${esc(older.title)}</a>` : '<span></span>'}${newer ? `<a class="right" href="${url('post.html?slug=' + newer.slug)}"><span class="eyebrow">Later</span>${esc(newer.title)}</a>` : ''}</nav>
     </div></section>`;
+  bindLightbox(view());
+  enhanceVideos(view());
+  reveal(view());
 }
 
 /* ------------------------------------------------------------ gallery --- */

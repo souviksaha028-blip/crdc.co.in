@@ -31,6 +31,9 @@ final class Functions
             'drafts' => Review::drafts(),
             'review' => Review::review(),
             'activity' => Activity::route(),
+            'custom-booking' => CustomBooking::staff($cfg),
+            'booking-link' => CustomBooking::client($cfg),
+            'media' => Media::route($cfg),
             default => throw new HttpError(404, 'Function not found'),
         };
     }
@@ -210,7 +213,17 @@ final class Functions
         $amount = !empty($b['amount_paise']) ? min((int) $b['amount_paise'], (int) $p['amount_paise']) : null;
         Razorpay::refundPayment((string) $p['razorpay_payment_id'], $amount);
         Db::run("UPDATE payments SET status = 'refunded' WHERE id = ?", [$p['id']]);
-        if ($p['purpose'] === 'booking') Db::run("UPDATE bookings SET payment_status = 'refunded' WHERE id = ?", [$p['ref_id']]);
+        if ($p['purpose'] === 'booking') {
+            $bk = Db::find('bookings', 'id', $p['ref_id']);
+            if ($bk && $bk['kind'] === 'custom') {
+                // Custom bookings can be paid in parts: what is left after this refund decides the status.
+                $left = max(0, (int) $bk['paid_paise'] - ($amount ?? (int) $p['amount_paise']));
+                Db::run('UPDATE bookings SET paid_paise = ?, payment_status = ?, status = ? WHERE id = ?', [$left, $left > 0 ? 'partially_paid' : 'refunded',
+                    $left > 0 ? $bk['status'] : 'refunded', $bk['id']]);
+            } else {
+                Db::run("UPDATE bookings SET payment_status = 'refunded' WHERE id = ?", [$p['ref_id']]);
+            }
+        }
         if ($p['purpose'] === 'order') Db::run("UPDATE orders SET status = 'refunded' WHERE id = ?", [$p['ref_id']]);
         Payments::audit($user['id'], 'payment.refund', $p['purpose'], $p['ref_id'], ['amount' => $amount ?? $p['amount_paise']]);
         $email = Db::value('SELECT email FROM profiles WHERE id = ?', [$p['user_id']]);

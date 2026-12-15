@@ -102,7 +102,7 @@ final class Storage
     private static function canWrite(string $b, string $name): bool
     {
         if (Ctx::$service) return true;
-        if ($b === 'media') return self::mediaWriter();
+        if ($b === 'media') return self::mediaWriter($name);
         $folder = explode('/', $name)[0];
         if (Ctx::uid() === null) return $folder === 'anon';
         return $folder === Ctx::uid() || Ctx::can('requests.status');
@@ -113,7 +113,9 @@ final class Storage
     {
         if (Ctx::$service) return true;
         // Replacing or deleting a website file changes the live site at once: administrator only.
-        if ($b === 'media') return Ctx::isAdmin();
+        // Original uploads are never overwritten or removed here: only the Media Library deletes them,
+        // after checking where they are used (Media::delete).
+        if ($b === 'media') return Ctx::isAdmin() && !str_starts_with($name, 'originals/');
         return Ctx::uid() !== null && Ctx::can('requests.status');
     }
 
@@ -127,13 +129,31 @@ final class Storage
      * Upload a NEW website image or document: anyone who may add images to a draft. A new file is not
      * shown anywhere until the administrator approves the draft that uses it.
      */
-    private static function mediaWriter(): bool
+    private static function mediaWriter(string $name = ''): bool
     {
-        $perms = ['content.media', 'research.create', 'research.edit_own', 'research.edit_all', 'artworks.details', 'pricing.manage', 'courses.manage'];
+        if (Ctx::isAdmin()) return true;
+        // Creative Editor & Media Library: "Upload" is needed for every website file, and video files need a video permission.
+        if (!Ctx::can('media.upload')) return false;
+        if (in_array(self::ext($name), ['mp4', 'webm', 'mov', 'm4v'], true) && !Ctx::can('media.video') && !Ctx::can('journal.upload_videos')) return false;
+        $perms = ['content.media', 'research.create', 'research.edit_own', 'research.edit_all', 'artworks.details', 'pricing.manage', 'courses.manage',
+            'journal.upload_images', 'journal.upload_videos', 'media.image', 'media.video'];
         foreach (array_keys(Access::WEB_KEYS) as $c) $perms[] = "$c.media";
         foreach (['web_founder.edit', 'web_privacy.edit'] as $p) $perms[] = $p;   // documents linked from those pages
         foreach ($perms as $p) if (Ctx::can($p)) return true;
         return false;
+    }
+
+    /** The file on disk for a bucket path (server code only; the path must already be safe). */
+    public static function localPath(string $bucket, string $name): string
+    {
+        if (self::$dir === '') throw new HttpError(500, 'File storage is not set up');
+        return self::file($bucket, self::cleanName($name));
+    }
+
+    /** The public address of a website file, as the pages build it (supabase-js getPublicUrl). */
+    public static function publicUrlFor(string $name): string
+    {
+        return Mail::siteUrl('api/storage/v1/object/public/media/' . implode('/', array_map('rawurlencode', explode('/', $name))));
     }
 
     // ------------------------------------------------------------- paths --
@@ -189,6 +209,7 @@ final class Storage
         if (!$exists && $isUpdate) throw new HttpError(400, 'Object not found', 'not_found');
 
         $limit = self::BUCKETS[$b]['limit'];
+        if ($b === 'media' && in_array(self::ext($name), ['mp4', 'webm', 'mov', 'm4v'], true)) $limit = 157286400;   // videos: 150 MB
         $tmp = null;
         $upload = self::uploadedFile();
         if ($upload !== null) {

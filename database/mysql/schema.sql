@@ -263,20 +263,21 @@ CREATE TABLE IF NOT EXISTS availability_exceptions (
 CREATE TABLE IF NOT EXISTS bookings (
   id                CHAR(36)     NOT NULL PRIMARY KEY,
   code              VARCHAR(30)  NOT NULL,
-  user_id           CHAR(36)     NOT NULL,
-  service_id        CHAR(36)     NOT NULL,
+  kind              VARCHAR(10)  NOT NULL DEFAULT 'standard',   -- 'standard' (booked by the client) or 'custom' (made by CRDC, paid through a private link)
+  user_id           CHAR(36)     NULL,                          -- NULL: a custom booking for someone without an account
+  service_id        CHAR(36)     NULL,
   service_title     TEXT         NULL,
   mode              VARCHAR(10)  NOT NULL,
-  starts_at         DATETIME(6)  NOT NULL,
-  ends_at           DATETIME(6)  NOT NULL,
-  blocked_until     DATETIME(6)  NOT NULL,
+  starts_at         DATETIME(6)  NULL,                          -- NULL only for a custom booking still in draft
+  ends_at           DATETIME(6)  NULL,
+  blocked_until     DATETIME(6)  NULL,
   customer_name     TEXT         NOT NULL,
   customer_email    VARCHAR(255) NOT NULL,
   customer_phone    VARCHAR(50)  NULL,
   customer_timezone VARCHAR(64)  NULL,
   requirement       TEXT         NULL,
   attachments       JSON         NOT NULL,
-  amount_paise      INT          NOT NULL DEFAULT 0,
+  amount_paise      INT          NOT NULL DEFAULT 0,            -- the total price
   currency          VARCHAR(3)   NOT NULL DEFAULT 'INR',
   status            VARCHAR(20)  NOT NULL DEFAULT 'pending_payment',
   payment_status    VARCHAR(20)  NOT NULL DEFAULT 'unpaid',
@@ -286,16 +287,47 @@ CREATE TABLE IF NOT EXISTS bookings (
   cancel_reason     TEXT         NULL,
   cancelled_at      DATETIME(6)  NULL,
   rescheduled_from  DATETIME(6)  NULL,
+  -- custom bookings (api/lib/CustomBooking.php) --------------------------------
+  title                VARCHAR(300) NULL,
+  description          MEDIUMTEXT   NULL,
+  category             VARCHAR(255) NULL,
+  duration_min         INT          NULL,
+  client_location      TEXT         NULL,
+  client_notes         TEXT         NULL,
+  meeting_details      TEXT         NULL,
+  special_instructions TEXT         NULL,
+  pricing              JSON         NULL,      -- {price_paise, discount, tax, payment_mode, deposit, ...} and the calculated totals
+  deposit_paise        INT          NOT NULL DEFAULT 0,
+  paid_paise           INT          NOT NULL DEFAULT 0,
+  payment_terms        TEXT         NULL,
+  payment_deadline     DATETIME(6)  NULL,
+  link_token_hash      CHAR(64)     NULL,      -- SHA-256 of the private link's token (the token itself is never stored in plain text)
+  link_token_enc       TEXT         NULL,      -- the token, encrypted with the server key, so staff can copy the link again
+  link_created_at      DATETIME(6)  NULL,
+  link_expires_at      DATETIME(6)  NULL,
+  link_sent_at         DATETIME(6)  NULL,
+  link_viewed_at       DATETIME(6)  NULL,
+  version              INT          NOT NULL DEFAULT 1,
+  client_version       INT          NOT NULL DEFAULT 0,    -- the version the client last opened
+  change_log           JSON         NULL,      -- [{at, version, by, changes: [...]}]
+  client_messages      JSON         NULL,      -- change requests from the client
+  created_by           CHAR(36)     NULL,
+  assigned_to          CHAR(36)     NULL,
+  confirmed_at         DATETIME(6)  NULL,
   created_at        DATETIME(6)  NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
   updated_at        DATETIME(6)  NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
   UNIQUE KEY bookings_code_uq (code),
+  UNIQUE KEY bookings_link_uq (link_token_hash),
   KEY bookings_user_idx (user_id, starts_at),
   KEY bookings_time_idx (starts_at),
   KEY bookings_overlap_idx (status, starts_at, blocked_until),   -- used by the overlap check
+  KEY bookings_staff_idx (created_by),
+  CONSTRAINT bookings_kind_chk CHECK (kind IN ('standard', 'custom')),
   CONSTRAINT bookings_mode_chk CHECK (mode IN ('online', 'in_person')),
   CONSTRAINT bookings_time_chk CHECK (ends_at > starts_at),
-  CONSTRAINT bookings_status_chk CHECK (status IN ('pending_payment', 'pending_approval', 'confirmed', 'completed', 'cancelled', 'expired', 'rejected', 'no_show')),
-  CONSTRAINT bookings_payment_status_chk CHECK (payment_status IN ('unpaid', 'paid', 'refund_pending', 'refunded', 'not_required')),
+  CONSTRAINT bookings_status_chk CHECK (status IN ('pending_payment', 'pending_approval', 'confirmed', 'completed', 'cancelled', 'expired', 'rejected', 'no_show',
+    'draft', 'link_generated', 'link_sent', 'viewed', 'change_requested', 'awaiting_payment', 'partially_paid', 'refunded')),
+  CONSTRAINT bookings_payment_status_chk CHECK (payment_status IN ('unpaid', 'paid', 'refund_pending', 'refunded', 'not_required', 'partially_paid')),
   CONSTRAINT bookings_user_fk FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE RESTRICT,
   CONSTRAINT bookings_service_fk FOREIGN KEY (service_id) REFERENCES services(id) ON DELETE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

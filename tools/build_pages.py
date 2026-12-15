@@ -57,9 +57,10 @@ PUBLIC = [
     ("research.html", "research", "Research & Material Laboratory", "Research projects of the CRDC material laboratory: absorbed colour, marble, pigments, decay, light and shadow.",
      dict(eyebrow="Research & material laboratory", title="Colour is what a surface refuses.", lede="Projects, experiments and findings — with hypotheses, observations and verified conclusions always kept apart.", image="assets/images/research/discs-apparatus.jpg")),
     ("research-project.html", "research-project", "Research Project", "A research project from the CRDC material laboratory.", None),
-    ("journal.html", "journal", "Journal", "The CRDC journal: studio notes, experiments, research, memories and institutional news, kept permanently.",
-     dict(eyebrow="The journal", title="A daily record, kept as history.", lede="Studio notes, experiments, memories, travel and institutional news.")),
-    ("post.html", "post", "Journal", "An entry from the CRDC journal.", None),
+    ("journal.html", "journal", "Daily Journal", "The CRDC Daily Journal: a visual diary of studio days, experiments, research, travel and institutional news, kept permanently.",
+     dict(eyebrow="Daily Journal", title="A daily record, kept as history.", lede="Photographs, films and notes from the studio and the laboratory, day by day.")),
+    ("post.html", "post", "Daily Journal", "An entry from the CRDC Daily Journal.", None),
+    ("client-booking.html", "client-booking", "Your booking", "Your personal CRDC booking: review the details, confirm and pay securely.", None),
     ("gallery.html", "gallery", "Gallery", "Paintings, drawings, sculpture, marble work, experiments, sketchbooks and process photographs.",
      dict(eyebrow="Gallery", title="Surfaces, close enough to touch.", lede="Select any image to view it full screen.")),
     ("encyclopedia.html", "encyclopedia", "Material Encyclopedia", "An encyclopedia of pigments, dyes, stone and surfaces used and studied at CRDC.",
@@ -98,6 +99,9 @@ ADMIN = [
     ("login.html", "admin-login", "Staff sign in"),
     ("dashboard.html", "admin-dashboard", "Dashboard"),
     ("content.html", "admin-content", "Content"),
+    ("journal.html", "admin-journal", "Daily Journal"),
+    ("media.html", "admin-media", "Media Library"),
+    ("custom-booking.html", "admin-custom-booking", "Custom booking"),
     ("bookings.html", "admin-bookings", "Bookings"),
     ("calendar.html", "admin-calendar", "Calendar & availability"),
     ("artworks.html", "admin-artworks", "Artworks"),
@@ -173,7 +177,8 @@ def main():
 </body>
 </html>
 """
-        write(ROOT / page_path(file), head(title, desc, "../../", ("pages.css",)) + body)
+        private = file in ("client-booking.html",)   # personal pages opened from a private link: never indexed
+        write(ROOT / page_path(file), head(title, desc, "../../", ("pages.css",), "noindex, nofollow" if private else None) + body)
 
     # Alias kept for the suggested file name in the brief
     write(ROOT / page_path("artwork-details.html"), head("Artwork", "An original artwork from CRDC.", "../../") .replace(
@@ -230,7 +235,7 @@ def main():
     urls = ["/"] + [f"/{page_path(p[0])}" for p in PUBLIC if p[0] not in detail and p[0] not in ("cart.html", "checkout.html", "booking.html")]
     write(ROOT / "sitemap" / "sitemap.xml", '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
           + "".join(f"  <url><loc>{SITE}{u}</loc></url>\n" for u in urls) + "</urlset>\n")
-    write(ROOT / "robots" / "robots.txt", f"User-agent: *\nDisallow: /admin/\nDisallow: /customer/\nDisallow: /pages/checkout/\nDisallow: /pages/cart/\n\nSitemap: {SITE}/sitemap/sitemap.xml\n")
+    write(ROOT / "robots" / "robots.txt", f"User-agent: *\nDisallow: /admin/\nDisallow: /customer/\nDisallow: /pages/checkout/\nDisallow: /pages/cart/\nDisallow: /pages/client-booking/\n\nSitemap: {SITE}/sitemap/sitemap.xml\n")
     print("pages written")
 
 

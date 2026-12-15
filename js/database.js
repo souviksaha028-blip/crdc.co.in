@@ -233,8 +233,9 @@ export async function invoke(fn, body) {
   const { data, error } = await db.functions.invoke(fn, { body });
   if (error) {
     let message = error.message;
-    try { const j = await error.context?.json?.(); if (j?.error) message = j.error; } catch { /* keep message */ }
-    const err = new Error(message); err.code = error.context?.status; throw err;
+    let j = null;
+    try { j = await error.context?.json?.(); if (j?.error) message = j.error; } catch { /* keep message */ }
+    const err = new Error(message); err.code = error.context?.status; err.errorCode = j?.code; err.details = j?.details; throw err;
   }
   return data;
 }

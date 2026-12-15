@@ -24,6 +24,15 @@ const codeFor = async (to, after = 0) => {
   }
   throw new Error('no code email arrived');
 };
+/** Did an email whose subject matches arrive for this address? */
+const codeless = async (to, re) => {
+  for (let i = 0; i < 20; i++) {
+    const list = await (await fetch(`${MAIL}/api/v1/search?query=${encodeURIComponent('to:' + to)}`)).json();
+    if ((list.messages || []).some((m) => re.test(m.Subject))) return true;
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  return false;
+};
 let passed = 0;
 const step = async (name, fn) => {
   try { await fn(); passed++; console.log('  ok  ', name); }
@@ -352,7 +361,7 @@ await step('administrator: creates an employee and a collaborator with an initia
 
   await denied(manage(alice, { action: 'list' }), 'a customer cannot open roles & permissions');
   const cat = ok(await manage(boss, { action: 'catalog' }));
-  assert.deepEqual(cat.slice(0, 7).map((c) => c.label), ['Content & Posts', 'Research', 'Bookings', 'Calendar', 'Requests & Quotes', 'Artworks', 'Orders']);
+  assert.deepEqual(cat.slice(0, 7).map((c) => c.label), ['Content & Posts', 'Daily Journal', 'Research', 'Bookings', 'Calendar', 'Requests & Quotes', 'Artworks']);
 
   await denied(manage(boss, { action: 'create', email: 'emma@example.com', full_name: 'Emma', staff_type: 'employee', password: EMMA_PW, password_confirm: 'different 123' }), 'passwords must match');
   await denied(manage(boss, { action: 'create', email: 'emma@example.com', full_name: 'Emma', staff_type: 'employee', password: 'short' }), 'weak passwords are refused');
@@ -429,17 +438,17 @@ await step('employee: signs in with email, password and code; sees only what was
 
 await step('employee: every action is checked on the server, one by one', async () => {
   // Content: view + create + edit own, always as drafts. Nothing reaches the website without the administrator.
-  const bossDraft = ok(await boss.from('entries').insert({ collection: 'journal', slug: 'boss-draft', title: 'Boss draft', status: 'draft', author_id: bossId }).select().single());
+  const bossDraft = ok(await boss.from('entries').insert({ collection: 'concepts', slug: 'boss-draft', title: 'Boss draft', status: 'draft', author_id: bossId }).select().single());
   assert.equal(ok(await emma.from('entries').select('id').eq('id', bossDraft.id)).length, 1, 'View content shows drafts');
-  await denied(emma.from('entries').insert({ collection: 'journal', slug: 'emma-live', title: 'Live', status: 'draft', author_id: emmaId }), 'no direct writes to the website');
+  await denied(emma.from('entries').insert({ collection: 'concepts', slug: 'emma-live', title: 'Live', status: 'draft', author_id: emmaId }), 'no direct writes to the website');
   assert.equal(await changedRows(emma.from('entries').update({ title: 'Hacked' }).eq('id', bossDraft.id).select().then((r) => (r.error ? { data: [] } : r))), 0);
-  const d1 = ok(await drafts(emma, { action: 'save', kind: 'entries', op: 'create', data: { collection: 'journal', slug: 'emma-post', title: 'Emma post', status: 'published', summary: 'First' } })).revision;
+  const d1 = ok(await drafts(emma, { action: 'save', kind: 'entries', op: 'create', data: { collection: 'concepts', slug: 'emma-post', title: 'Emma post', status: 'published', summary: 'First' } })).revision;
   assert.equal(d1.status, 'draft');
   assert.equal(d1.data.status, undefined, 'staff cannot choose to publish');
   assert.equal(await mysql("SELECT COUNT(*) FROM entries WHERE slug = 'emma-post'"), '0', 'a draft does not change the website');
   await denied(drafts(emma, { action: 'save', kind: 'entries', target_id: bossDraft.id, data: { title: 'Hacked' } }), 'cannot edit others\' posts');
   await denied(drafts(emma, { action: 'save', kind: 'entries', op: 'create', data: { collection: 'research', slug: 'r1', title: 'R' } }), 'Research is a separate category');
-  await denied(drafts(emma, { action: 'save', kind: 'entries', op: 'create', data: { collection: 'journal', slug: 'pic', title: 'P', cover: 'media/x.jpg' } }), 'no Manage images permission');
+  await denied(drafts(emma, { action: 'save', kind: 'entries', op: 'create', data: { collection: 'concepts', slug: 'pic', title: 'P', cover: 'media/x.jpg' } }), 'no Manage images permission');
   await denied(drafts(emma, { action: 'save', kind: 'artworks', op: 'create', data: { slug: 'a1', title: 'A' } }), 'Artworks is separate');
   await denied(drafts(emma, { action: 'save', kind: 'site_settings', target_id: 'payment_details', data: { bank_details: 'Mine' } }), 'bank details: administrator only');
   const sub = ok(await drafts(emma, { action: 'submit', id: d1.id, comment: 'Please check the summary' })).revision;
@@ -520,7 +529,7 @@ await step('collaborator: own posts only; changes and revocations apply at once;
   assert.equal(ok(await colin.from('bookings').select('id')).length, 0, 'no bookings');
   assert.equal(ok(await colin.from('orders').select('id')).length, 0, 'no orders');
   // Colin writes a post; the administrator corrects it and publishes it.
-  const cd = ok(await drafts(colin, { action: 'save', kind: 'entries', op: 'create', data: { collection: 'journal', slug: 'colin-post', title: 'Colin post', body: '<p>Hello wrold</p>' } })).revision;
+  const cd = ok(await drafts(colin, { action: 'save', kind: 'entries', op: 'create', data: { collection: 'concepts', slug: 'colin-post', title: 'Colin post', body: '<p>Hello wrold</p>' } })).revision;
   ok(await drafts(colin, { action: 'submit', id: cd.id }));
   ok(await review(boss, { action: 'admin_draft', id: cd.id, data: { ...cd.data, body: '<p>Hello world</p>' } }));
   assert.equal(await mysql("SELECT COUNT(*) FROM entries WHERE slug = 'colin-post'"), '0', 'an admin draft is not published either');
@@ -541,7 +550,7 @@ await step('collaborator: own posts only; changes and revocations apply at once;
   // Deactivate: signed out everywhere, cannot sign in; reactivate: can again
   ok(await manage(boss, { action: 'set_active', user_id: colinId, active: false }));
   assert.equal(ok(await colin.from('entries').select('id').eq('id', post.id)).length, 1, 'published post is still public');
-  assert.ok((await drafts(colin, { action: 'save', kind: 'entries', op: 'create', data: { collection: 'journal', slug: 'x2', title: 'x' } })).error, 'deactivated: nothing works');
+  assert.ok((await drafts(colin, { action: 'save', kind: 'entries', op: 'create', data: { collection: 'concepts', slug: 'x2', title: 'x' } })).error, 'deactivated: nothing works');
   assert.ok((await colin.functions.invoke('my-access', { body: {} })).error, 'treated as signed out');
   assert.equal((await client().auth.signInWithPassword({ email: 'colin@example.com', password: COLIN_PW })).error?.code, 'user_banned');
   await denied(manage(boss, { action: 'set_active', user_id: bossId, active: false }), 'the administrator cannot be deactivated');
@@ -639,6 +648,198 @@ await step('activity log: every action recorded with who, where, before and afte
   await boss.from('audit_log').update({ action: 'x' }).gt('id', 0);
   assert.ok(Number(await mysql('SELECT COUNT(*) FROM audit_log')) >= Number(n), 'nothing deleted');
   assert.equal(await mysql("SELECT COUNT(*) FROM audit_log WHERE action = 'x'"), '0', 'nothing changed');
+});
+
+// ------------------------------------------------------------------ custom bookings & private client links --
+const custom = (c, body) => c.functions.invoke('custom-booking', { body });
+const link = (body) => anon.functions.invoke('booking-link', { body });
+const tokenOf = (u) => decodeURIComponent(u.split('#t=')[1]);
+let customId, customToken, ninaId;
+const nina = client();
+
+await step('a new collaborator for the studio modules (no permissions yet)', async () => {
+  ninaId = ok(await manage(boss, { action: 'create', email: 'nina@example.com', full_name: 'Nina', designation: 'Photographer', staff_type: 'collaborator', password: 'nina initial 12', permissions: [] })).person.id;
+  await staffSignIn(nina, 'nina@example.com', 'nina initial 12');
+});
+
+await step('custom booking: the administrator prepares a booking with price, discount, tax and an advance', async () => {
+  const day = new Date(Date.now() + 6 * 86400e3).toISOString().slice(0, 10);
+  const r = ok(await custom(boss, { action: 'save', booking: {
+    customer_name: 'Dana Client', customer_email: 'Dana@Example.com', customer_phone: '+91 90000 00000', client_location: 'Kolkata', client_notes: 'Prefers mornings',
+    service_id: serviceId, title: 'Private studio consultation', description: '<p>A <strong>personal</strong> session.</p><script>alert(1)</script>', starts_at: `${day}T15:00:00+05:30`,
+    duration_min: 90, mode: 'in_person', meeting_details: 'CRDC studio, ground floor', special_instructions: 'Bring samples',
+    payment_terms: 'Advance is non-refundable.', pricing: { currency: 'INR', price_paise: 1000000, discount_type: 'percent', discount_value: 10, tax_label: 'GST', tax_percent: 18, payment_mode: 'deposit', deposit_type: 'percent', deposit_value: 50 },
+  } })).booking;
+  customId = r.id;
+  assert.equal(r.status, 'draft');
+  assert.equal(r.kind, 'custom');
+  assert.equal(r.customer_email, 'dana@example.com');
+  assert.deepEqual([r.pricing.discount_paise, r.pricing.tax_paise, r.amount_paise, r.deposit_paise], [100000, 162000, 1062000, 531000]);
+  assert.ok(!r.description.includes('<script'), 'scripts are removed from the description');
+  assert.equal(r.link_token_hash, undefined);
+  await denied(custom(alice, { action: 'list' }), 'customers cannot make bookings for others');
+  await denied(custom(emma, { action: 'save', booking: { customer_name: 'X', customer_email: 'x@example.com', title: 'X' } }), 'needs the custom bookings permission');
+  ok(await custom(boss, { action: 'save', booking: { customer_name: 'X', customer_email: 'x@example.com', title: 'Draft at the same time', starts_at: `${day}T15:30:00+05:30`, duration_min: 30, pricing: { price_paise: 100 } } }));
+});
+
+await step('custom booking: private link opens without an account, shows no ids, and records "viewed"', async () => {
+  const g = ok(await custom(boss, { action: 'generate_link', id: customId }));
+  assert.match(g.link, /\/pages\/client-booking\/client-booking\.html#t=[A-Za-z0-9_-]{43}$/);
+  customToken = tokenOf(g.link);
+  assert.equal(g.booking.status, 'link_generated');
+  const clash = (await custom(boss, { action: 'list' })).data.find((b) => b.title === 'Draft at the same time');
+  const cl = await custom(boss, { action: 'generate_link', id: clash.id });
+  assert.equal((await cl.error.context.json()).code, 'SLOT_UNAVAILABLE', 'once a link is out, the time is held: no double booking');
+  const day = g.booking.starts_at.slice(0, 10);
+  const free = ok(await anon.rpc('get_available_slots', { p_service: serviceId, p_date: day })).map((x) => x.starts_at);
+  assert.ok(!free.some((t) => Date.parse(t) === Date.parse(g.booking.starts_at)), 'and clients cannot book it on the website');
+  const viaApi = ok(await boss.from('bookings').select('*').eq('id', customId).single());
+  assert.equal(viaApi.link_token_hash, null, 'the token is never returned by the data API');
+  assert.equal(viaApi.link_token_enc, null);
+  assert.ok(!(await mysql(`SELECT CONCAT(link_token_hash, link_token_enc) FROM bookings WHERE id = '${customId}'`)).includes(customToken), 'the token is not stored in plain text');
+  const pv = ok(await custom(boss, { action: 'preview', id: customId }));
+  assert.equal(pv.status, 'link_generated', 'the staff preview shows the client page without marking it viewed');
+  assert.equal(pv.id, undefined);
+  const v = ok(await link({ action: 'view', token: customToken }));
+  assert.equal(v.status, 'viewed');
+  assert.equal(v.title, 'Private studio consultation');
+  assert.deepEqual([v.total_paise, v.deposit_paise, v.due_now_paise, v.balance_paise], [1062000, 531000, 531000, 1062000]);
+  assert.equal(v.reference, null, 'the reference comes with confirmation');
+  const raw = JSON.stringify(v);
+  assert.ok(!raw.includes(customId) && !raw.includes('Prefers mornings') && !/"id"|created_by|admin_notes/.test(raw), 'no internal ids or staff notes');
+  await denied(link({ action: 'view', token: 'x'.repeat(43) }), 'a wrong token finds nothing');
+  const sent = ok(await custom(boss, { action: 'send_link', id: customId, message: 'Looking forward to it.' }));
+  assert.equal(sent.booking.status, 'viewed', 'already viewed stays viewed');
+  assert.ok(await codeless('dana@example.com', /Your booking with CRDC/), 'the client receives the link by email');
+});
+
+await step('custom booking: changes after sending are shown to the client; client can request changes', async () => {
+  const r = ok(await custom(boss, { action: 'save', id: customId, booking: { pricing: { currency: 'INR', price_paise: 1200000, discount_type: 'percent', discount_value: 10, tax_label: 'GST', tax_percent: 18, payment_mode: 'deposit', deposit_type: 'percent', deposit_value: 50 } } }));
+  assert.deepEqual(r.changes, ['Total price', 'Advance payment']);
+  assert.equal(r.booking.version, 2);
+  const v = ok(await link({ action: 'view', token: customToken }));
+  assert.equal(v.updates.length, 1, 'the client sees what changed since their last visit');
+  assert.deepEqual(v.updates[0].changes, ['Total price', 'Advance payment']);
+  assert.equal(ok(await link({ action: 'view', token: customToken })).updates.length, 0, 'once');
+  const c = ok(await link({ action: 'request_changes', token: customToken, message: 'Could we start at 4 pm?' }));
+  assert.equal(c.status, 'change_requested');
+  const d = ok(await custom(boss, { action: 'get', id: customId }));
+  assert.equal(d.booking.client_messages.at(-1).message, 'Could we start at 4 pm?');
+});
+
+await step('custom booking: advance then balance, confirmed only after server-side verification', async () => {
+  const p1 = ok(await link({ action: 'pay', token: customToken }));
+  assert.equal(p1.part, 'deposit');
+  assert.equal(p1.checkout.amount, 637200);   // 50% of 12,744.00
+  const order = p1.checkout.order_id, pay = 'pay_' + order.slice(6);
+  await denied(link({ action: 'verify', token: customToken, razorpay_order_id: order, razorpay_payment_id: pay, razorpay_signature: 'f'.repeat(64) }), 'a forged signature fails');
+  assert.equal(await mysql(`SELECT status FROM bookings WHERE id = '${customId}'`), 'awaiting_payment', 'returning from the payment page alone confirms nothing');
+  const sig = (o, p) => crypto.createHmac('sha256', KEY_SECRET).update(`${o}|${p}`).digest('hex');
+  const v1 = ok(await link({ action: 'verify', token: customToken, razorpay_order_id: order, razorpay_payment_id: pay, razorpay_signature: sig(order, pay) }));
+  assert.equal(v1.booking.status, 'partially_paid');
+  assert.equal(v1.booking.paid_paise, 637200);
+  assert.match(v1.booking.reference, /^CRDC-B-/);
+  const p2 = ok(await link({ action: 'pay', token: customToken }));
+  assert.equal(p2.part, 'balance');
+  assert.equal(p2.checkout.amount, 1274400 - 637200);
+  const o2 = p2.checkout.order_id, pay2 = 'pay_' + o2.slice(6);
+  const v2 = ok(await link({ action: 'verify', token: customToken, razorpay_order_id: o2, razorpay_payment_id: pay2, razorpay_signature: sig(o2, pay2) }));
+  assert.equal(v2.booking.status, 'confirmed');
+  assert.equal(v2.booking.balance_paise, 0);
+  assert.equal(await mysql(`SELECT COUNT(*) FROM invoices WHERE ref_id = '${customId}'`), '2', 'an invoice for each payment');
+  const cal = ok(await boss.from('bookings').select('id').in('status', ['confirmed']).eq('id', customId));
+  assert.equal(cal.length, 1, 'on the administration calendar');
+  assert.ok(await codeless('dana@example.com', /confirmed/i), 'confirmation email');
+  assert.ok(Number(await mysql(`SELECT COUNT(*) FROM notifications WHERE user_id = '${bossId}' AND link LIKE '%custom=${customId}%'`)) >= 2, 'the administrator is notified');
+  await denied(link({ action: 'pay', token: customToken }), 'nothing more to pay');
+});
+
+await step('custom booking: employees see only the bookings they made; links can be replaced and cancelled', async () => {
+  ok(await manage(boss, { action: 'update', user_id: ninaId, category: 'bookings', actions: ['bookings.custom'] }));
+  const day = new Date(Date.now() + 8 * 86400e3).toISOString().slice(0, 10);
+  const mine = ok(await custom(nina, { action: 'save', booking: { customer_name: 'Ravi', customer_email: 'ravi@example.com', title: 'Material review', starts_at: `${day}T11:00:00+05:30`, duration_min: 60, pricing: { price_paise: 300000 } } })).booking;
+  assert.equal(mine.created_by, ninaId);
+  const list = ok(await custom(nina, { action: 'list' }));
+  assert.deepEqual(list.map((b) => b.id), [mine.id], 'only their own');
+  await denied(custom(nina, { action: 'get', id: customId }), 'not the administrator\'s bookings');
+  assert.equal(ok(await nina.from('bookings').select('id')).length, 1, 'the data API agrees');
+  const g = ok(await custom(nina, { action: 'generate_link', id: mine.id }));
+  await denied(custom(nina, { action: 'send_link', id: mine.id }), 'sending needs the links permission');
+  const oldTok = tokenOf(g.link);
+  const rep = ok(await custom(boss, { action: 'replace_link', id: mine.id }));
+  await denied(link({ action: 'view', token: oldTok }), 'the replaced link stops working');
+  assert.equal(ok(await link({ action: 'view', token: tokenOf(rep.link) })).title, 'Material review');
+  ok(await custom(boss, { action: 'revoke_link', id: mine.id }));
+  await denied(link({ action: 'view', token: tokenOf(rep.link) }), 'a cancelled link stops working');
+});
+
+// ------------------------------------------------------------------------------------------ Daily Journal --
+await step('daily journal: its own permissions; staff never publish; the administrator approves or schedules', async () => {
+  ok(await manage(boss, { action: 'update', user_id: ninaId, category: 'journal', actions: ['journal.create', 'journal.edit_own', 'journal.upload_images'] }));
+  await denied(drafts(emma, { action: 'save', kind: 'entries', op: 'create', data: { collection: 'journal', slug: 'e-j', title: 'E' } }), 'Content & Posts does not include the Daily Journal');
+  const blocks = [{ type: 'text', html: '<p>Natural pigments today.</p>' }, { type: 'image', src: 'media/edited/2026-12/a.jpg', caption: 'Test strips', width: 'full' }];
+  const j = ok(await drafts(nina, { action: 'save', kind: 'entries', op: 'create', data: { collection: 'journal', slug: 'material-research', title: '15 December — Material Research at CRDC', summary: 'Pigments', data: { blocks, location: 'Studio', date: '2026-12-15' } } })).revision;
+  await denied(drafts(nina, { action: 'save', id: j.id, data: { ...j.data, data: { blocks: [...blocks, { type: 'video', src: 'media/originals/2026-12/clip.mp4' }] } } }), 'videos need their own permission');
+  await denied(drafts(nina, { action: 'submit', id: j.id }), 'submitting needs its own permission');
+  ok(await manage(boss, { action: 'update', user_id: ninaId, category: 'journal', actions: ['journal.create', 'journal.edit_own', 'journal.upload_images', 'journal.upload_videos', 'journal.submit'] }));
+  ok(await drafts(nina, { action: 'save', id: j.id, data: { ...j.data, data: { ...j.data.data, blocks: [...blocks, { type: 'video', src: 'media/originals/2026-12/clip.mp4', poster: 'media/edited/2026-12/p.jpg' }], schedule_at: new Date(Date.now() + 2 * 86400e3).toISOString() } } }));
+  ok(await drafts(nina, { action: 'submit', id: j.id }));
+  assert.equal(await mysql("SELECT COUNT(*) FROM entries WHERE slug = 'material-research'"), '0');
+  await denied(drafts(nina, { action: 'save', kind: 'site_settings', target_id: 'journal', data: { categories: ['Studio'] } }), 'categories need their own permission');
+  ok(await review(boss, { action: 'approve', id: j.id }));
+  assert.equal(await mysql("SELECT status FROM entries WHERE slug = 'material-research'"), 'scheduled', 'the requested date is kept');
+  assert.equal(ok(await anon.from('entries').select('id').eq('slug', 'material-research')).length, 0, 'not public before its date');
+  const j2 = ok(await drafts(nina, { action: 'save', kind: 'entries', op: 'create', data: { collection: 'journal', slug: 'studio-day', title: 'Studio day', data: { blocks } } })).revision;
+  ok(await drafts(nina, { action: 'submit', id: j2.id }));
+  ok(await review(boss, { action: 'approve', id: j2.id }));
+  const pub = ok(await anon.from('entries').select('title, data, author_id').eq('slug', 'studio-day').single());
+  assert.equal(pub.data.blocks[1].type, 'image');
+  assert.equal(pub.author_id, ninaId);
+  await denied(drafts(nina, { action: 'discard', id: ok(await drafts(nina, { action: 'save', kind: 'entries', op: 'create', data: { collection: 'journal', slug: 'tmp', title: 'Tmp' } })).revision.id }), 'deleting drafts needs its own permission');
+});
+
+// --------------------------------------------------------------------------- Creative Editor & Media --
+await step('media: originals are kept, edits are new versions, usage is checked before deleting', async () => {
+  const media = (c, body) => c.functions.invoke('media', { body });
+  const png = Uint8Array.from(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64'));
+  const up = (c, path, opts = {}) => c.storage.from('media').upload(path, png, { contentType: 'image/png', ...opts });
+  ok(await manage(boss, { action: 'update', user_id: ninaId, category: 'media', actions: [] }));
+  assert.ok((await up(nina, 'originals/2026-12/c1.png')).error, 'uploading needs the Upload permission');
+  ok(await manage(boss, { action: 'update', user_id: ninaId, category: 'media', actions: ['media.upload', 'media.image', 'media.edit_own'] }));
+  ok(await up(nina, 'originals/2026-12/c1.png'));
+  const orig = ok(await media(nina, { action: 'register', path: 'originals/2026-12/c1.png', name: 'c1.png', section: 'journal', width: 1, height: 1 })).asset;
+  assert.equal(orig.role, 'original');
+  ok(await up(nina, 'edited/2026-12/c1-edit.png'));
+  const ed = ok(await media(nina, { action: 'register', path: 'edited/2026-12/c1-edit.png', role: 'edited', original_id: orig.id, recipe: { brightness: 10, crop: { x: 0, y: 0, w: 1, h: 1 } } })).asset;
+  assert.equal(ed.original_id, orig.id);
+  assert.ok((await up(boss, 'originals/2026-12/c1.png', { upsert: true })).error, 'an original is never overwritten, not even by the administrator');
+  assert.equal(ok(await boss.storage.from('media').remove(['originals/2026-12/c1.png'])).length, 0, 'or deleted through storage');
+  ok(await manage(boss, { action: 'update', user_id: ninaId, category: 'journal', actions: ['journal.create'] }));
+  assert.ok((await nina.storage.from('media').upload('originals/2026-12/v.mp4', png, { contentType: 'video/mp4' })).error, 'videos need a video permission');
+  await denied(media(nina, { action: 'list' }), 'the library needs its own permission');
+  const lib = ok(await media(boss, { action: 'list' })).assets;
+  const row = lib.find((a) => a.id === orig.id);
+  assert.equal(row.versions, 1);
+  ok(await boss.from('entries').insert({ collection: 'gallery', slug: 'uses-edit', title: 'Uses edit', status: 'published', cover: ed.url, author_id: bossId }));
+  const d = ok(await media(boss, { action: 'get', id: ed.id }));
+  assert.equal(d.usage.length, 1);
+  assert.equal(d.usage[0].public, true);
+  assert.equal(d.versions.length, 2, 'original and edited version together');
+  const lk = ok(await media(boss, { action: 'lookup', urls: [ed.url, 'https://example.com/x.png'] })).items;
+  assert.equal(lk[ed.url].original.id, orig.id, 'approvals find the original behind an edited file');
+  assert.equal(Object.keys(lk).length, 1);
+  const del = await media(boss, { action: 'delete', id: ed.id });
+  assert.equal(del.error && (await del.error.context.json()).code, 'MEDIA_IN_USE', 'deleting used media warns first');
+  ok(await manage(boss, { action: 'update', user_id: ninaId, category: 'media', actions: ['media.upload', 'media.image', 'media.edit_own', 'media.delete'] }));
+  assert.equal((await (await media(nina, { action: 'archive', id: ed.id })).error.context.json()).code, 'MEDIA_IN_USE', 'staff cannot archive what the website uses');
+  ok(await up(boss, 'originals/2026-12/c2.png'));
+  const other = ok(await media(boss, { action: 'register', path: 'originals/2026-12/c2.png' })).asset;
+  const rep = ok(await media(boss, { action: 'replace', id: ed.id, with_id: other.id }));
+  assert.equal(rep.replaced.length, 1);
+  assert.match(await mysql("SELECT cover FROM entries WHERE slug = 'uses-edit'"), /c2\.png$/, 'replaced on the website, with a version kept');
+  assert.equal(ok(await media(boss, { action: 'get', id: ed.id })).usage.length, 0);
+  ok(await media(boss, { action: 'delete', id: ed.id }));
+  assert.equal(ok(await media(boss, { action: 'get', id: orig.id })).versions.length, 1, 'the original stays');
 });
 
 await step('administrator: full access, sees bank details, old section permissions still understood', async () => {

@@ -24,7 +24,7 @@ final class Access
      * save drafts and submit them; only the administrator approves and publishes (Review.php).
      */
     public const CATALOG = [
-        'content' => ['Content & Posts', 'Journal, concepts, gallery, publications, exhibitions, timeline, encyclopedia, library, FAQs and interviews.', [
+        'content' => ['Content & Posts', 'Concepts, gallery, publications, exhibitions, timeline, encyclopedia, library, FAQs and interviews.', [
             'view' => 'View content, including drafts',
             'create' => 'Create new content (as a draft for approval)',
             'edit_own' => 'Edit content they created (as a draft for approval)',
@@ -32,6 +32,17 @@ final class Access
             'delete' => 'Ask to delete content they may edit (the administrator approves)',
             'categories' => 'Manage categories and tags',
             'media' => 'Manage images and media',
+        ], 'Work'],
+        'journal' => ['Daily Journal', 'The public Daily Journal: what happens at CRDC each day, with writing, photographs and video.', [
+            'view' => 'View journal entries, including drafts',
+            'create' => 'Create new entries (as a draft)',
+            'edit_own' => 'Edit entries they created (as a draft for approval)',
+            'edit_all' => 'Edit all entries, including other people’s (as a draft for approval)',
+            'upload_images' => 'Upload images to entries',
+            'upload_videos' => 'Upload videos to entries',
+            'delete_own' => 'Delete their own drafts and ask to remove their own entries',
+            'categories' => 'Manage journal categories (as a draft for approval)',
+            'submit' => 'Submit entries for administrator approval',
         ], 'Work'],
         'research' => ['Research', 'Research projects, experiments and findings.', [
             'view' => 'View research, including drafts',
@@ -48,6 +59,8 @@ final class Access
             'approve' => 'Approve or reject bookings',
             'cancel' => 'Cancel bookings',
             'settings' => 'Manage booking-related settings (notice, buffers, limits)',
+            'custom' => 'Create custom bookings with a private client payment link (sees the ones they made or are assigned)',
+            'links' => 'Send, resend, extend, replace and cancel client booking links',
         ], 'Work'],
         'calendar' => ['Calendar', 'Monthly calendar, blocked dates, holidays and working hours.', [
             'view' => 'View calendar',
@@ -93,6 +106,18 @@ final class Access
         'analytics' => ['Analytics', 'Visits and totals on the dashboard.', [
             'view' => 'View analytics',
         ], 'Work'],
+        'media' => ['Creative Editor & Media Library', 'The CRDC Creative Editor (images, video, writing) and the central Media Library. Original uploads are always kept unchanged.', [
+            'image' => 'Use the image editor',
+            'video' => 'Use the video editor',
+            'writing' => 'Use the full writing editor (formatting, tables, colours, fonts, blocks)',
+            'library' => 'Open the Media Library',
+            'upload' => 'Upload images, videos and documents',
+            'edit_original' => 'Start new edits from another person’s original file',
+            'edit_own' => 'Edit media they uploaded (saved as a new version)',
+            'edit_all' => 'Edit all media (saved as a new version)',
+            'delete' => 'Archive media that is not used on the website',
+            'export' => 'Download edited media',
+        ], 'Work'],
         // ------------------------------------------- website management, one card per Settings section --
         'web_site' => ['Site & Contact', 'Site name, description, public email, phone and address.', [
             'view' => 'View', 'edit' => 'Edit (as a draft for approval)'], 'Website management'],
@@ -132,6 +157,7 @@ final class Access
     /** The category that guards a settings key (null: administrator only). */
     public static function settingCat(string $key): ?string
     {
+        if (isset(self::EXTRA_KEYS[$key])) return self::EXTRA_KEYS[$key][0];
         $c = array_search($key, self::WEB_KEYS, true);
         return $c === false ? null : $c;
     }
@@ -142,22 +168,25 @@ final class Access
      * because they are not in the catalog at all.
      */
     private const FULL_ONLY = ['content.edit_all', 'content.delete', 'content.categories', 'research.edit_all', 'research.delete', 'research.settings',
-        'bookings.cancel', 'bookings.settings', 'calendar.delete', 'calendar.settings', 'requests.quote_approve', 'requests.receipts', 'requests.delete',
+        'bookings.cancel', 'bookings.settings', 'bookings.links', 'journal.edit_all', 'journal.categories',
+        'media.edit_original', 'media.edit_all', 'media.delete', 'calendar.delete', 'calendar.settings', 'requests.quote_approve', 'requests.receipts', 'requests.delete',
         'artworks.delete', 'orders.cancel'];
 
     public static function level(string $token): string
     {
         [$cat, $a] = explode('.', $token, 2) + [1 => ''];
         if ($a === 'view') return 'view';
-        if (in_array($token, self::FULL_ONLY, true) || $a === 'media') return 'full';
+        if (in_array($token, self::FULL_ONLY, true) || $a === 'media' || $a === 'upload_videos') return 'full';
         return 'limited';
     }
 
     /** Old permission names, and what each now means. Publishing is never given to staff any more. */
     private const PAGES_ALL = ['web_nav.*', 'web_footer.*', 'web_home.*', 'web_about.*', 'web_story.*', 'web_founder.*', 'web_fellowship.*', 'web_privacy.*'];
     private const LEGACY = [
-        'content' => ['content.*', 'research.*'],
-        'content:own' => ['content.create', 'content.edit_own', 'content.delete', 'content.media', 'research.create', 'research.edit_own', 'research.delete'],
+        'content' => ['content.*', 'research.*', 'journal.*', 'media.image', 'media.video', 'media.writing', 'media.library', 'media.upload', 'media.edit_own'],
+        'content:own' => ['content.create', 'content.edit_own', 'content.delete', 'content.media', 'research.create', 'research.edit_own', 'research.delete',
+            'journal.create', 'journal.edit_own', 'journal.upload_images', 'journal.upload_videos', 'journal.delete_own', 'journal.submit',
+            'media.image', 'media.video', 'media.writing', 'media.upload', 'media.edit_own'],
         'bookings' => ['bookings.*', 'calendar.*'],
         'requests' => ['requests.*'],
         'shop' => ['artworks.*', 'orders.*'],
@@ -214,10 +243,41 @@ final class Access
     }
 
     // ================================================================ rows ==
-    /** Which kind of entry this is: Research projects are their own category. */
+    /** Which kind of entry this is: Research projects and the Daily Journal are their own categories. */
     public static function entryCat(array $row): string
     {
-        return ($row['collection'] ?? '') === 'research' ? 'research' : 'content';
+        return match ($row['collection'] ?? '') { 'research' => 'research', 'journal' => 'journal', default => 'content' };
+    }
+
+    /** The action that manages categories and tags in an entry category. */
+    public static function categoriesPerm(string $cat): string
+    {
+        return match ($cat) { 'research' => 'research.settings', 'journal' => 'journal.categories', default => 'content.categories' };
+    }
+
+    /** The action that asks to delete an entry. */
+    public static function deletePerm(string $cat): string
+    {
+        return $cat === 'journal' ? 'journal.delete_own' : "$cat.delete";
+    }
+
+    /** May the caller set images (and videos) on an entry of this category? */
+    public static function canEntryMedia(string $cat, bool $video = false): bool
+    {
+        if ($cat === 'journal') return Ctx::can($video ? 'journal.upload_videos' : 'journal.upload_images');
+        if ($cat === 'research') return true;   // research documentation: guarded by create / edit
+        return Ctx::can('content.media');
+    }
+
+    /** Settings keys outside Website management that a category edits, with the action needed. */
+    public const EXTRA_KEYS = ['journal' => ['journal', 'categories']];
+
+    /** [category, action] that guards a settings key, or null (administrator only). */
+    public static function settingGuard(string $key): ?array
+    {
+        if (isset(self::EXTRA_KEYS[$key])) return self::EXTRA_KEYS[$key];
+        $c = self::settingCat($key);
+        return $c === null ? null : [$c, 'edit'];
     }
 
     /** May the caller edit this entry (own or all)? */
@@ -263,6 +323,35 @@ final class Access
     }
 
     private const PUBLIC_STATUS = ['published', 'scheduled'];
+
+    /** Media inside an entry's blocks (Daily Journal): [images, videos], each a sorted list of addresses. */
+    public static function blockMedia(mixed $data): array
+    {
+        $img = [];
+        $vid = [];
+        foreach ((is_array($data) ? ($data['blocks'] ?? []) : []) as $b) {
+            if (!is_array($b)) continue;
+            $t = $b['type'] ?? '';
+            if ($t === 'image' && !empty($b['src'])) $img[] = (string) $b['src'];
+            if ($t === 'images') foreach ((array) ($b['items'] ?? []) as $it) if (!empty($it['src'])) $img[] = (string) $it['src'];
+            if ($t === 'video') {
+                if (!empty($b['src']) && empty($b['embed'])) $vid[] = (string) $b['src'];
+                if (!empty($b['poster'])) $img[] = (string) $b['poster'];
+            }
+        }
+        sort($img);
+        sort($vid);
+        return [$img, $vid];
+    }
+
+    /** New images or videos in an entry's blocks need the upload permissions. */
+    private static function checkEntryMedia(string $c, array $old, array $new): void
+    {
+        [$oi, $ov] = self::blockMedia($old['data'] ?? null);
+        [$ni, $nv] = self::blockMedia($new['data'] ?? null);
+        if (array_diff($ni, $oi) && !self::canEntryMedia($c)) self::deny('You do not have permission to add images here');
+        if (array_diff($nv, $ov) && !self::canEntryMedia($c, true)) self::deny('You do not have permission to add videos here');
+    }
     private const ARTWORK_DETAILS = ['images', 'price_paise', 'price_mode', 'currency', 'shipping_paise', 'shipping_info', 'availability', 'reserved_until',
         'hsn', 'gst_rate', 'medium', 'dimensions', 'material', 'edition', 'coa', 'year'];
 
@@ -273,10 +362,11 @@ final class Access
         switch ($table) {
             case 'entries':
                 $c = self::entryCat($row);
-                if (!Ctx::can("$c.create")) self::deny('You do not have permission to create ' . ($c === 'research' ? 'research' : 'content'));
+                if (!Ctx::can("$c.create")) self::deny('You do not have permission to create ' . ($c === 'research' ? 'research' : ($c === 'journal' ? 'journal entries' : 'content')));
                 if (($row['author_id'] ?? null) !== Ctx::uid() && !Ctx::can("$c.edit_all")) self::deny('New posts must be in your own name');
                 if (in_array($row['status'] ?? 'draft', self::PUBLIC_STATUS, true)) self::deny('Only the administrator publishes. Submit it for approval.');
-                if ($c === 'content' && array_intersect(['cover', 'gallery'], self::filled($table, $row)) && !Ctx::can('content.media')) self::deny('You do not have permission to manage images and media');
+                if ($c !== 'research' && array_intersect(['cover', 'gallery'], self::filled($table, $row)) && !self::canEntryMedia($c)) self::deny('You do not have permission to add images here');
+                self::checkEntryMedia($c, [], $row);
                 break;
             case 'artworks':
                 if (($row['status'] ?? 'draft') === 'published') self::deny('Only the administrator publishes. Submit it for approval.');
@@ -302,8 +392,9 @@ final class Access
                 if (self::entryCat($new) !== $c) self::deny('Content cannot be moved between Content and Research');
                 if (array_intersect(['status', 'publish_at'], $ch)) self::deny('Only the administrator publishes or unpublishes. Submit it for approval.');
                 if (!self::canEditEntry($old)) self::deny('You do not have permission to edit this');
-                if (array_intersect(['category', 'tags'], $ch) && !Ctx::can($c === 'research' ? 'research.settings' : 'content.categories')) self::deny('You do not have permission to manage categories and tags');
-                if ($c === 'content' && array_intersect(['cover', 'gallery'], $ch) && !Ctx::can('content.media')) self::deny('You do not have permission to manage images and media');
+                if (array_intersect(['category', 'tags'], $ch) && !Ctx::can(self::categoriesPerm($c))) self::deny('You do not have permission to manage categories and tags');
+                if ($c !== 'research' && array_intersect(['cover', 'gallery'], $ch) && !self::canEntryMedia($c)) self::deny('You do not have permission to manage images and media');
+                self::checkEntryMedia($c, $old, $new);
                 if (in_array('author_id', $ch, true) && !Ctx::can("$c.edit_all")) self::deny('You can only edit your own posts');
                 break;
 
@@ -374,6 +465,8 @@ final class Access
     /** Columns nobody but the administrator (and the row's owner, for their own bills) may filter on or read. */
     public static function hidden(string $table, string $col): bool
     {
+        // The private booking link's token is never read through the data API, not even by the administrator.
+        if ($table === 'bookings' && in_array($col, ['link_token_hash', 'link_token_enc'], true)) return !Ctx::$service;
         if (Ctx::$service || Ctx::isAdmin()) return false;
         return match ($table) {
             'quotes' => in_array($col, ['bank_details', 'payment_link', 'tax'], true),
@@ -388,6 +481,10 @@ final class Access
     /** Remove bank and payment details from a row the caller may otherwise see. */
     public static function redact(string $table, array $row): array
     {
+        if ($table === 'bookings' && !Ctx::$service) {
+            if (array_key_exists('link_token_hash', $row)) $row['link_token_hash'] = null;
+            if (array_key_exists('link_token_enc', $row)) $row['link_token_enc'] = null;
+        }
         if (Ctx::$service || Ctx::isAdmin()) return $row;
         $owner = Ctx::uid() !== null && ($row['user_id'] ?? null) === Ctx::uid();
         switch ($table) {

@@ -68,7 +68,7 @@ final class Policy
     /** Entries of one category (content or research) the caller may see or change. */
     private static function entries(string $cat, string $all, string ...$own): ?array
     {
-        $in = $cat === 'research' ? "`collection` = 'research'" : "`collection` <> 'research'";
+        $in = match ($cat) { 'research' => "`collection` = 'research'", 'journal' => "`collection` = 'journal'", default => "`collection` NOT IN ('research','journal')" };
         if (self::p("$cat.$all") || self::p("$cat.edit_all")) return ["$in", []];
         foreach ($own as $o) if (self::p("$cat.$o") && Ctx::uid()) return ["$in AND `author_id` = ?", [Ctx::uid()]];
         return null;
@@ -93,10 +93,12 @@ final class Policy
             'role_permissions', 'audit_log' => self::when(Ctx::isAdmin()),
             'profiles' => self::or(self::own('id'), self::when(Ctx::isAdmin() || self::any('customers.view', 'bookings.view'))),
             'site_settings' => self::settingsRead(),
-            'entries' => self::or([self::PUBLIC_ENTRY, []], self::entries('content', 'view', 'edit_own', 'create', 'delete'), self::entries('research', 'view', 'edit_own', 'create', 'delete')),
+            'entries' => self::or([self::PUBLIC_ENTRY, []], self::entries('content', 'view', 'edit_own', 'create', 'delete'), self::entries('research', 'view', 'edit_own', 'create', 'delete'), self::entries('journal', 'view', 'edit_own', 'create', 'delete_own')),
             'service_categories', 'services' => self::any('pricing.manage', 'pricing.view') ? self::ALL : ['`is_active` = 1', []],
             'booking_settings', 'availability_rules', 'availability_exceptions' => self::ALL,
-            'bookings' => self::or(self::own(), self::when(self::any('bookings.view', 'calendar.view'))),
+            // Clients see their own bookings (not CRDC's unfinished drafts); staff who only make custom bookings see theirs.
+            'bookings' => self::or(Ctx::uid() ? ["`user_id` = ? AND `status` <> 'draft'", [Ctx::uid()]] : null, self::when(self::any('bookings.view', 'calendar.view')),
+                self::p('bookings.custom') && Ctx::uid() ? ["`kind` = 'custom' AND (`created_by` = ? OR `assigned_to` = ?)", [Ctx::uid(), Ctx::uid()]] : null),
             'artworks' => self::p('artworks.view') ? self::ALL : ["`status` = 'published'", []],
             'orders' => self::or(self::own(), self::when(self::p('orders.view'))),
             'requests' => self::or(self::own(), self::when(self::p('requests.view'))),

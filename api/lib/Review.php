@@ -62,7 +62,7 @@ final class Review
             'save' => Http::send(['revision' => self::save($b)]),
             'submit' => Http::send(['revision' => self::submit((string) ($b['id'] ?? ''), $b['comment'] ?? null)]),
             'withdraw' => Http::send(['revision' => self::ownStep((string) ($b['id'] ?? ''), ['pending'], 'draft', 'draft.withdraw', 'Withdrawn from review')]),
-            'discard' => Http::send(['revision' => self::ownStep((string) ($b['id'] ?? ''), self::OPEN, 'discarded', 'draft.discard', 'Draft discarded')]),
+            'discard' => Http::send(['revision' => self::discard((string) ($b['id'] ?? ''))]),
             default => throw new HttpError(400, 'Unknown action'),
         };
     }
@@ -144,6 +144,9 @@ final class Review
             // Permissions may have changed since the draft was saved: check again.
             $live = $rev['target_id'] !== null ? self::live($rev['kind'], $rev['target_id']) : null;
             self::check($rev['kind'], $rev['op'], $rev['target_id'], $live, $rev['data']);
+            if ($rev['section'] === 'journal' && $rev['kind'] === 'entries' && $rev['op'] !== 'delete' && !Ctx::isAdmin() && !Ctx::can('journal.submit')) {
+                self::deny('You can save Daily Journal drafts, but you do not have permission to submit them. Ask the administrator.');
+            }
             $c = $comment !== null ? self::text($comment, 2000) : $rev['author_comment'];
             Db::run("UPDATE content_revisions SET status = 'pending', submitted_at = UTC_TIMESTAMP(6), author_comment = ?, history = ? WHERE id = ?",
                 [$c, self::enc(self::step($rev, 'pending', 'Submitted for administrator approval' . ($c ? ': ' . $c : ''))), $id]);
@@ -156,6 +159,14 @@ final class Review
             Ctx::asService(fn() => Hooks::notify($a['id'], 'Waiting for your approval: ' . ($out['title'] ?? 'a change'), "$who submitted a change for approval.", 'admin/approvals.html#' . $out['id']));
         }
         return $out;
+    }
+
+    /** Throw away one's own draft. Daily Journal drafts need "Delete their own drafts". */
+    private static function discard(string $id): array
+    {
+        $r = self::find($id);
+        if ($r['section'] === 'journal' && !Ctx::isAdmin() && !Ctx::can('journal.delete_own')) self::deny('You do not have permission to delete Daily Journal drafts');
+        return self::ownStep($id, self::OPEN, 'discarded', 'draft.discard', 'Draft discarded');
     }
 
     /** Withdraw or discard one of the caller's own drafts. */
@@ -318,10 +329,21 @@ final class Review
             }
             $row = is_array($data) ? $data : [];
             if (in_array($kind, ['entries', 'artworks', 'courses'], true) && !in_array($row['status'] ?? '', ['published', 'scheduled', 'closed'], true)) $row['status'] = 'published';
+            // A requested publication date (Daily Journal "Schedule publication"): published automatically then.
+            $when = $kind === 'entries' && is_array($row['data'] ?? null) ? ($row['data']['schedule_at'] ?? null) : null;
+            if ($when && ($row['status'] ?? '') === 'published' && strtotime((string) $when) > time()) { $row['status'] = 'scheduled'; $row['publish_at'] = Db::isoOut(Db::utc((string) $when)); }
             if ($kind === 'entries' && ($row['status'] ?? '') === 'published' && empty($row['publish_at'])) $row['publish_at'] = Db::now();
             if ($op === 'create' || $live === null) {
                 if ($kind === 'entries') $row['author_id'] = $rev['author_id'];
                 $row['id'] = $target ?? Db::uuid();
+                // Two people may have chosen the same web address while drafting: keep both, the later one gets -2, -3…
+                if (in_array($kind, ['entries', 'artworks', 'courses', 'services', 'service_categories'], true) && !empty($row['slug']) && is_string($row['slug'])) {
+                    $base = $row['slug'];
+                    $taken = fn($s) => $kind === 'entries'
+                        ? Db::value('SELECT 1 FROM entries WHERE collection = ? AND slug = ?', [(string) ($row['collection'] ?? ''), $s])
+                        : Db::value("SELECT 1 FROM `$kind` WHERE slug = ?", [$s]);
+                    for ($i = 2; $taken($row['slug']) && $i < 100; $i++) $row['slug'] = mb_substr($base, 0, 90) . '-' . $i;
+                }
                 $stored = Store::insert($kind, $row);
                 $target = (string) $stored['id'];
                 return [$target, self::version($kind, $target, self::live($kind, $target), 'published', $rev['id'])];
@@ -408,7 +430,8 @@ final class Review
                 if ($op === 'create') {
                     Access::checkInsert('entries', ['status' => 'draft'] + $row + ['author_id' => Ctx::uid()]);
                 } elseif ($op === 'delete') {
-                    if (!Ctx::can("$c.delete") || !Access::canEditEntry($live)) self::deny('You do not have permission to delete this');
+                    if (!Ctx::can(Access::deletePerm($c)) || !Access::canEditEntry($live)) self::deny('You do not have permission to delete this');
+                    if ($c === 'journal' && ($live['author_id'] ?? null) !== Ctx::uid()) self::deny('You can only ask to remove your own journal entries');
                 } else {
                     if (!Access::canEditEntry($live)) self::deny('You do not have permission to edit this');
                     Access::checkUpdate('entries', $live, array_merge($live, $row, ['status' => $live['status'], 'publish_at' => $live['publish_at'] ?? null, 'author_id' => $live['author_id'] ?? null]));
@@ -435,10 +458,11 @@ final class Review
                 if (!Ctx::can('web_import.run')) self::deny('You do not have permission to import starter content');
                 return;
             case 'site_settings':
-                $cat = Access::settingCat((string) $target);
-                if ($cat === null) self::deny('Only the administrator can change this setting');
+                $guard = Access::settingGuard((string) $target);
+                if ($guard === null) self::deny('Only the administrator can change this setting');
+                [$cat, $act] = $guard;
                 if ($op !== 'update') self::deny('Website sections can only be edited');
-                if (!Ctx::can("$cat.edit")) self::deny('You do not have permission to edit ' . Access::CATALOG[$cat][0]);
+                if (!Ctx::can("$cat.$act")) self::deny('You do not have permission to edit ' . Access::CATALOG[$cat][0] . ($act === 'categories' ? ' categories' : ''));
                 if (isset(Access::CATALOG[$cat][2]['media']) && !Ctx::can("$cat.media") && self::files($live) !== self::files($data)) {
                     self::deny('You do not have permission to change images in ' . Access::CATALOG[$cat][0]);
                 }

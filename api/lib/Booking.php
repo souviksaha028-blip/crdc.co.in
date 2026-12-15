@@ -35,12 +35,15 @@ final class Booking
         Db::run("UPDATE orders SET status = 'expired' WHERE status = 'pending_payment' AND created_at < UTC_TIMESTAMP(6) - INTERVAL 30 MINUTE");
         Db::run("UPDATE artworks SET availability = 'available', reserved_until = NULL WHERE availability = 'reserved' AND reserved_until IS NOT NULL AND reserved_until <= UTC_TIMESTAMP(6)");
         Db::run("UPDATE course_registrations SET status = 'expired' WHERE status = 'pending_payment' AND hold_expires_at <= UTC_TIMESTAMP(6)");
+        CustomBooking::expireLinks();
     }
 
+    /** A custom booking whose private link is out (or partly paid) keeps its time until the link expires. */
+    public const CUSTOM_HOLD = "(status IN ('link_generated','link_sent','viewed','change_requested','awaiting_payment') AND (link_expires_at IS NULL OR link_expires_at > UTC_TIMESTAMP(6)) OR status = 'partially_paid')";
     /** SQL for booking_is_active(b) */
-    private const ACTIVE = "(status IN ('pending_approval','confirmed') OR (status = 'pending_payment' AND hold_expires_at > UTC_TIMESTAMP(6)))";
-    /** The statuses PostgreSQL's no-overlap constraint covered */
-    private const HOLDING = "status IN ('pending_payment','pending_approval','confirmed')";
+    private const ACTIVE = "(status IN ('pending_approval','confirmed') OR (status = 'pending_payment' AND hold_expires_at > UTC_TIMESTAMP(6)) OR " . self::CUSTOM_HOLD . ")";
+    /** The statuses PostgreSQL's no-overlap constraint covered, and custom bookings holding their time */
+    private const HOLDING = "(status IN ('pending_payment','pending_approval','confirmed') OR " . self::CUSTOM_HOLD . ")";
 
     // -------------------------------------------------------------- price --
     public static function servicePrice(array $s): ?int
@@ -152,7 +155,7 @@ final class Booking
     }
 
     /** Would [start, blockedUntil) overlap another booking that holds its time? */
-    private static function overlaps(string $start, string $blockedUntil, ?string $exceptId = null): bool
+    public static function overlaps(string $start, string $blockedUntil, ?string $exceptId = null): bool
     {
         return (bool) Db::value('SELECT 1 FROM bookings WHERE ' . self::HOLDING . ' AND starts_at < ? AND blocked_until > ?' . ($exceptId ? ' AND id <> ?' : '') . ' LIMIT 1',
             array_merge([$blockedUntil, $start], $exceptId ? [$exceptId] : []));
