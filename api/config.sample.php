@@ -51,6 +51,15 @@ return [
     // What may be paid online: booking, course, order, quote
     'online_payment_purposes' => ['booking', 'course'],
 
+    // AI Image Assistant of the Creative Editor (optional). Without an api_key the panel says "AI not configured".
+    // The key is only ever read here on the server; it is never sent to browsers.
+    'ai' => [
+        'api_key' => '',                 // an OpenAI API key (platform.openai.com > API keys)
+        'image_model' => 'gpt-image-2',  // image editing model
+        'quality' => 'medium',           // low, medium, high (higher costs more and takes longer)
+        'monthly_limit' => 50,           // requests per month for all staff together (the administrator can change it in the editor)
+    ],
+
     // Uploaded files. A folder OUTSIDE public_html, so files are only reachable through the API.
     'storage_dir' => '/home/u000000000/domains/crdc.co.in/crdc-storage',
 ];

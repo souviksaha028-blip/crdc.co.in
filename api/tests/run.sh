@@ -20,7 +20,7 @@ PORT=8099
 for spec in "crdc-api-test-mariadb mariadb 33091" "crdc-api-test-mysql mysql 33092"; do
   set -- $spec
   for i in $(seq 1 90); do docker exec "$1" "$2" -uroot -ppw -e "select 1" crdc >/dev/null 2>&1 && break; sleep 2; done
-  cat "$ROOT/database/mysql/schema.sql" "$ROOT/database/mysql/passkeys.sql" "$ROOT/database/mysql/workflow.sql" "$ROOT/database/mysql/studio.sql" "$ROOT/database/mysql/artworks.sql" "$ROOT/database/mysql/collaborators.sql" "$ROOT/database/mysql/students.sql" "$ROOT/database/mysql/billing.sql" "$ROOT/database/mysql/tax_codes_seed.sql" | docker exec -i "$1" "$2" -uroot -ppw crdc 2> >(grep -v Warning >&2)
+  cat "$ROOT/database/mysql/schema.sql" "$ROOT/database/mysql/passkeys.sql" "$ROOT/database/mysql/workflow.sql" "$ROOT/database/mysql/studio.sql" "$ROOT/database/mysql/artworks.sql" "$ROOT/database/mysql/collaborators.sql" "$ROOT/database/mysql/students.sql" "$ROOT/database/mysql/billing.sql" "$ROOT/database/mysql/tax_codes_seed.sql" "$ROOT/database/mysql/ai.sql" | docker exec -i "$1" "$2" -uroot -ppw crdc 2> >(grep -v Warning >&2)
   W="$TMP/$2"; mkdir -p "$W/storage"
   cat > "$W/config.php" <<PHP
 <?php return [
@@ -35,6 +35,7 @@ for spec in "crdc-api-test-mariadb mariadb 33091" "crdc-api-test-mysql mysql 330
   'online_payment_purposes' => ['booking', 'course'],
   'storage_dir' => '$W/storage',
   'test_state_file' => '$W/razorpay.json',
+  'ai' => ['api_key' => 'sk-test', 'image_model' => 'gpt-image-2', 'monthly_limit' => 3],
 ];
 PHP
   CRDC_CONFIG="$W/config.php" php -S 127.0.0.1:$PORT -t "$ROOT" "$ROOT/api/tests/server.php" >"$W/server.log" 2>&1 &

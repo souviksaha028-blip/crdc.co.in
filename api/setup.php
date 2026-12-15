@@ -249,6 +249,10 @@ try {
         $say('HSN/SAC codes: starter list loaded (' . (int) $pdo->query('SELECT COUNT(*) FROM tax_codes')->fetchColumn() . ' codes)');
     }
     if (!$hadBills) $say('database upgraded: GST & non-GST bills added');
+    // Creative Editor: the AI Image Assistant's usage log (the key itself stays in this settings file).
+    $hadAi = (int) $pdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'ai_jobs'")->fetchColumn();
+    $pdo->exec((string) file_get_contents(dirname(__DIR__) . '/database/mysql/ai.sql'));
+    if (!$hadAi) $say('database upgraded: AI Image Assistant usage log added');
     // Once: the Daily Journal and the Creative Editor became their own permission categories. Staff keep
     // what they could do before (journal posts were part of Content & Posts; images part of each section).
     $done = (int) $pdo->query("SELECT COUNT(*) FROM counters WHERE name = 'upgrade:studio-perms'")->fetchColumn();

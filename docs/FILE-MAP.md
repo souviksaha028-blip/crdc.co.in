@@ -223,9 +223,9 @@ One file per group of public pages.
 | **719** | [`js/admin/activity.js`](../js/admin/activity.js) | Activity log filters, table, per-person history, CSV download | Used by #316 | 11.0 KB |
 | **720** | [`js/admin/journal.js`](../js/admin/journal.js) | Daily Journal list and block editor (text, images, galleries, videos, quotes, links) | #318 | 32.7 KB |
 | **721** | [`js/admin/media.js`](../js/admin/media.js) | Media Library: search, filters, versions, usage, replace, archive, delete warnings | #317 | 18.6 KB |
-| **722** | [`js/editor/imagepipe.js`](../js/editor/imagepipe.js) | Creative Editor: renders an image from its untouched original and an edit recipe | Used by #724, #727 | 20.4 KB |
+| **722** | [`js/editor/imagepipe.js`](../js/editor/imagepipe.js) | Creative Editor: renders an image from its untouched original and an edit recipe (canvas, layers, clone, carve, cut/mask/replace) | Used by #724, #727 | 32.9 KB |
 | **723** | [`js/editor/editor.js`](../js/editor/editor.js) | Creative Editor window: Edit Image / Edit Video / Edit Writing tabs, queue, autosave | Opened by #727 | 8.0 KB |
-| **724** | [`js/editor/image.js`](../js/editor/image.js) | Image editor: crop, rotate, adjust, filters, background, text & shapes, retouch, compare | #723 | 27.5 KB |
+| **724** | [`js/editor/image.js`](../js/editor/image.js) | Image editor: crop, rotate, adjust, filters, background, text & shapes, retouch, canvas size, layers, select & cut, clone, carve, AI Image Assistant, compare | #723 | 67.1 KB |
 | **725** | [`js/editor/video.js`](../js/editor/video.js) | Video editor: trim, crop, colour, speed, sound, title, cover, display mode, render | #723 | 22.4 KB |
 | **726** | [`js/editor/writing.js`](../js/editor/writing.js) | Writing editor: toolbar, styles, tables, media, full-screen writing workspace | Admin rich text fields | 14.1 KB |
 | **727** | [`js/editor/media.js`](../js/editor/media.js) | Uploads through the Creative Editor with progress; saves originals and edited versions | Every admin upload | 14.0 KB |
@@ -369,6 +369,7 @@ Runs on Supabase, not on the website host. Change only if you know SQL/Deno.
 | **930** | [`database/mysql/students.sql`](../database/mysql/students.sql) | Tables for student profiles, codes, posts and post history | Applied by api/setup.php | 5.7 KB |
 | **935** | [`database/mysql/billing.sql`](../database/mysql/billing.sql) | Tables for HSN/SAC codes, code imports and manual bills | Applied by api/setup.php | 5.0 KB |
 | **936** | [`database/mysql/tax_codes_seed.sql`](../database/mysql/tax_codes_seed.sql) | Starter HSN/SAC codes (from js/hsn.js), loaded once when the table is empty | Applied by api/setup.php | 11.0 KB |
+| **937** | [`database/mysql/ai.sql`](../database/mysql/ai.sql) | AI Image Assistant usage log (ai_jobs: who asked what, result, monthly count) | Applied by api/setup.php | 1.6 KB |
 
 ## 10 · TOOLS, GUIDES, SITE FILES (930–999)
 
@@ -436,6 +437,7 @@ Runs on Hostinger beside the pages and replaces Supabase. Secrets are never in t
 | **1035** | [`api/lib/Collaborators.php`](../api/lib/Collaborators.php) | API: collaborators, automatic profession categories, rename & merge | functions/v1/professions | 11.7 KB |
 | **1036** | [`api/lib/Students.php`](../api/lib/Students.php) | API: student enrolment, guardian consent, posts, moderation | functions/v1/students | 53.4 KB |
 | **1037** | [`api/lib/Bills.php`](../api/lib/Bills.php) | API: GST & Invoice (bills, totals, numbering, cancel, HSN/SAC codes, imports) | functions/v1/bills | 31.6 KB |
+| **1038** | [`api/lib/Ai.php`](../api/lib/Ai.php) | API: AI Image Assistant (image edit through the server-side key, preview file, discard, monthly limit, history) | functions/v1/ai | 15.4 KB |
 
 ## Uploading changes to GitHub
 

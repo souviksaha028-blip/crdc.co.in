@@ -28,18 +28,26 @@ export function blankRecipe() {
     background: { mode: 'original', color: '#f1ebdf', image: null, blur: 12, tolerance: 18, feather: 2 },
     overlays: [], border: { width: 0, color: '#0d1530' }, watermark: { text: '', position: 'br', opacity: 55, size: 4 },
     opacity: 100, retouch: [],
+    // Phase 5: a canvas larger (or smaller) than the picture, extra layers, and pixel tools on the picture.
+    canvas: null,          // { w, h, x, y, bg } in pixels of the final picture; x/y = where the picture sits; bg = colour or 'transparent'
+    baseOpacity: 100,      // opacity of the picture itself (layers and text keep their own)
+    layers: [],            // image layers {type:'image', src} and pieces cut/copied from the picture {type:'clip', shape, at}; x,y,w,h in 0..1 of the canvas
+    ops: [],               // clone strokes, removed / masked / replaced areas and carved areas, in 0..1 of the picture
   };
 }
 
 /** Did the recipe change anything? */
 export function isEdited(r) {
   const b = blankRecipe();
-  const strip = (x) => JSON.stringify({ ...x, aspect: undefined });
+  const strip = (x) => JSON.stringify({ ...b, ...x, aspect: undefined, v: undefined });
   return strip(r) !== strip(b);
 }
 
 /** Needs an alpha channel (PNG) when saved? */
-export const needsAlpha = (r) => r.opacity < 100 || r.background.mode === 'transparent';
+export const needsAlpha = (r) => r.opacity < 100 || r.background.mode === 'transparent' || (r.baseOpacity ?? 100) < 100
+  || r.canvas?.bg === 'transparent'
+  || (!(r.canvas && r.canvas.bg !== 'transparent')   // removed areas show the canvas colour when there is one
+    && (r.ops || []).some((o) => (o.type === 'erase' && !o.fill) || o.type === 'mask' || (o.type === 'carve' && o.mode === 'cutout')));
 
 const clamp = (v) => (v < 0 ? 0 : v > 255 ? 255 : v);
 
@@ -331,24 +339,203 @@ function watermark(g, w, h, wm) {
   g.restore();
 }
 
+/* ------------------------------------------- shapes (selections) -- */
+/** Shapes are {type:'rect', x, y, w, h} or {type:'poly', pts:[[x,y],…]} (freehand and polygon), in 0..1. */
+export function shapeBox(s) {
+  if (s.type === 'rect') return { x: Math.min(s.x, s.x + s.w), y: Math.min(s.y, s.y + s.h), w: Math.abs(s.w), h: Math.abs(s.h) };
+  const xs = s.pts.map((p) => p[0]), ys = s.pts.map((p) => p[1]);
+  const x = Math.min(...xs), y = Math.min(...ys);
+  return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
+}
+export function shapePath(g, s, W, H, ox = 0, oy = 0) {
+  g.beginPath();
+  if (s.type === 'rect') { const b = shapeBox(s); g.rect(b.x * W - ox, b.y * H - oy, b.w * W, b.h * H); return; }
+  s.pts.forEach(([x, y], i) => (i ? g.lineTo(x * W - ox, y * H - oy) : g.moveTo(x * W - ox, y * H - oy)));
+  g.closePath();
+}
+/** A white-on-transparent mask of a shape, softened by `feather` pixels. */
+function shapeMask(s, W, H, feather = 0) {
+  const m = canvas(W, H); const g = m.getContext('2d');
+  g.fillStyle = '#fff'; shapePath(g, s, W, H); g.fill();
+  if (feather >= 1) { const id = g.getImageData(0, 0, W, H); blurPixels(id.data, W, H, feather / 2); g.putImageData(id, 0, 0); }
+  return m;
+}
+/** Move a shape given in 0..1 of one rectangle into 0..1 of another (canvas ↔ picture). */
+export function mapShape(s, from, to) {
+  const fx = (x) => (from.x + x * from.w - to.x) / to.w, fy = (y) => (from.y + y * from.h - to.y) / to.h;
+  if (s.type === 'rect') { const b = shapeBox(s); return { type: 'rect', x: fx(b.x), y: fy(b.y), w: b.w * from.w / to.w, h: b.h * from.h / to.h }; }
+  return { type: 'poly', pts: s.pts.map(([x, y]) => [+fx(x).toFixed(5), +fy(y).toFixed(5)]) };
+}
+
+/* ------------------------------------------------- picture tools -- */
+const featherPx = (o, W, H) => (o.feather || 0) / 100 * Math.max(W, H) * 0.02;
+
+function cloneStroke(c, o) {
+  const W = c.width, H = c.height; const S = Math.max(W, H);
+  const rad = Math.max(1, (o.size || 3) / 100 * S);
+  const hard = 1 - Math.min(0.95, (o.soft ?? 50) / 100);
+  const m = canvas(W, H); const g = m.getContext('2d');
+  const dot = (x, y) => {
+    const grd = g.createRadialGradient(x, y, rad * hard, x, y, rad);
+    grd.addColorStop(0, 'rgba(255,255,255,1)'); grd.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = grd; g.beginPath(); g.arc(x, y, rad, 0, Math.PI * 2); g.fill();
+  };
+  const pts = o.pts || [];
+  pts.forEach(([x, y], i) => {
+    const px = x * W, py = y * H;
+    if (i) {   // fill the gaps of a fast stroke
+      const [qx, qy] = [pts[i - 1][0] * W, pts[i - 1][1] * H];
+      const n = Math.floor(Math.hypot(px - qx, py - qy) / Math.max(1, rad / 4));
+      for (let k = 1; k < n; k++) dot(qx + (px - qx) * k / n, qy + (py - qy) * k / n);
+    }
+    dot(px, py);
+  });
+  const t = canvas(W, H); const tg = t.getContext('2d');
+  tg.drawImage(c, -(o.dx || 0) * W, -(o.dy || 0) * H);           // the source, shifted onto the target
+  tg.globalCompositeOperation = 'destination-in'; tg.drawImage(m, 0, 0);
+  const cg = c.getContext('2d'); cg.save(); cg.globalAlpha = (o.opacity ?? 100) / 100; cg.drawImage(t, 0, 0); cg.restore();
+}
+
+function fillShape(c, o, assets) {
+  const W = c.width, H = c.height; const g = c.getContext('2d');
+  const m = shapeMask(o.shape, W, H, featherPx(o, W, H));
+  if (o.type === 'mask') { g.save(); g.globalCompositeOperation = 'destination-in'; g.drawImage(m, 0, 0); g.restore(); return; }
+  if (o.type === 'erase' && !o.fill) { g.save(); g.globalCompositeOperation = 'destination-out'; g.drawImage(m, 0, 0); g.restore(); return; }
+  const t = canvas(W, H); const tg = t.getContext('2d');
+  const img = o.src ? assets?.get(o.src) : null;
+  if (img) {   // cover the area, keeping the picture's proportions
+    const b = shapeBox(o.shape); const bw = b.w * W, bh = b.h * H;
+    const k = Math.max(bw / img.width, bh / img.height);
+    tg.drawImage(img, b.x * W + (bw - img.width * k) / 2, b.y * H + (bh - img.height * k) / 2, img.width * k, img.height * k);
+  } else { tg.fillStyle = o.fill || o.color || '#ffffff'; tg.fillRect(0, 0, W, H); }
+  tg.globalCompositeOperation = 'destination-in'; tg.drawImage(m, 0, 0);
+  g.drawImage(t, 0, 0);
+}
+
+/**
+ * Carve: an engraved (cut into), embossed (raised) or cut-out look inside a shape.
+ * The shape becomes a height map; light from `angle` (degrees, 0 = from the right, 90 = from above, 180 = from the left)
+ * shades its edges. depth 0..100, soft 0..100 (how gradual the edge is).
+ */
+function carve(c, o) {
+  const W = c.width, H = c.height; const S = Math.max(W, H);
+  const depth = (o.depth ?? 50) / 100;
+  const rad = Math.max(1, (0.002 + (o.soft ?? 40) / 100 * 0.025) * S);
+  const hard = shapeMask(o.shape, W, H, Math.min(rad, 2));
+  const soft = shapeMask(o.shape, W, H, rad * 2);   // the height map: 0 outside, rising to 1 inside
+  const b = shapeBox(o.shape);
+  const pad = Math.ceil(rad * 3);
+  const x0 = Math.max(0, Math.floor(b.x * W) - pad), y0 = Math.max(0, Math.floor(b.y * H) - pad);
+  const x1 = Math.min(W, Math.ceil((b.x + b.w) * W) + pad), y1 = Math.min(H, Math.ceil((b.y + b.h) * H) + pad);
+  const w = x1 - x0, h = y1 - y0; if (w < 2 || h < 2) return;
+  const g = c.getContext('2d');
+  const id = g.getImageData(x0, y0, w, h); const d = id.data;
+  const A = hard.getContext('2d').getImageData(x0, y0, w, h).data;
+  const M = soft.getContext('2d').getImageData(x0, y0, w, h).data;
+  const a = (o.angle ?? 135) * Math.PI / 180;
+  const lx = -Math.cos(a), ly = Math.sin(a);        // pointing away from the light (screen y goes down)
+  const hm = (x, y) => M[((Math.min(h - 1, Math.max(0, y)) * w) + Math.min(w - 1, Math.max(0, x))) * 4 + 3] / 255;
+  const sign = o.mode === 'emboss' ? 1 : -1;
+  const k = rad * 2.2 * depth * 150;                // a full edge gives about ±150 of light or shadow at full depth
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const i = (y * w + x) * 4;
+      const inside = A[i + 3] / 255, height = M[i + 3] / 255;
+      if (height <= 0.001 && inside <= 0.001) continue;
+      // Slope away from the light: positive on an edge that faces it.
+      const slope = ((hm(x + 1, y) - hm(x - 1, y)) * lx + (hm(x, y + 1) - hm(x, y - 1)) * ly) / 2;
+      let shade = Math.max(-1, Math.min(1, slope * k / 150)) * 150 * sign;
+      let dim = 1;
+      if (o.mode === 'engrave') { shade *= inside; dim = 1 - 0.28 * depth * height * inside; }
+      if (o.mode === 'emboss') shade *= inside;
+      if (o.mode === 'cutout') { shade = inside > 0.5 ? 0 : -Math.abs(shade) * (slope < 0 ? 1 : 0.4); d[i + 3] = d[i + 3] * (1 - inside); }
+      for (let ch = 0; ch < 3; ch++) d[i + ch] = clamp(d[i + ch] * dim + shade);
+    }
+  }
+  g.putImageData(id, x0, y0);
+}
+
+/** Every picture a recipe needs besides the original (image layers, replaced areas), by address. */
+export function assetsOf(r) {
+  const out = new Set();
+  (r.layers || []).forEach((l) => l.type === 'image' && l.src && out.add(l.src));
+  (r.ops || []).forEach((o) => o.src && out.add(o.src));
+  return [...out];
+}
+/** Load those pictures into `cache` (a Map: address → image). Missing files are skipped (drawn as an empty frame). */
+export async function preload(r, cache) {
+  await Promise.all(assetsOf(r).filter((u) => !cache.has(u)).map((u) => loadImage(u).then((i) => cache.set(u, i), () => cache.set(u, null))));
+  return cache;
+}
+
+/** Size of the picture itself in the final result (after crop and the chosen pixel size). */
+export function baseSize(src, r) {
+  const c = croppedSize(src, r);
+  return r.resize?.w && r.resize?.h ? { w: r.resize.w, h: r.resize.h } : c;
+}
+/** Size of the whole result: the canvas when one is set, else the picture. */
+export function canvasSize(src, r) {
+  return r.canvas ? { w: r.canvas.w, h: r.canvas.h } : baseSize(src, r);
+}
+/** Where the picture sits on the canvas, in 0..1 of the canvas. */
+export function baseRect(src, r) {
+  if (!r.canvas) return { x: 0, y: 0, w: 1, h: 1 };
+  const b = baseSize(src, r);
+  return { x: r.canvas.x / r.canvas.w, y: r.canvas.y / r.canvas.h, w: b.w / r.canvas.w, h: b.h / r.canvas.h };
+}
+
+/** Draw the layers (image layers and pieces of the picture) onto the canvas. */
+function drawLayers(g, W, H, r, assets, clips) {
+  (r.layers || []).forEach((l, i) => {
+    if (l.hidden) return;
+    const src = l.type === 'clip' ? clips[i] : assets?.get(l.src);
+    g.save();
+    g.translate((l.x + l.w / 2) * W, (l.y + l.h / 2) * H);
+    g.rotate((l.rotate || 0) * Math.PI / 180);
+    g.scale(l.flipH ? -1 : 1, l.flipV ? -1 : 1);
+    const w = l.w * W, h = l.h * H;
+    if (src) { g.globalAlpha = (l.opacity ?? 100) / 100; g.imageSmoothingQuality = 'high'; g.drawImage(src, -w / 2, -h / 2, w, h); }
+    else { g.strokeStyle = 'rgba(176,147,90,.8)'; g.setLineDash([6, 4]); g.lineWidth = 2; g.strokeRect(-w / 2, -h / 2, w, h); }
+    g.restore();
+  });
+}
+
+/** The corners of a layer on the canvas, in pixels (it may be rotated). */
+export function layerCorners(l, W, H) {
+  const cx = (l.x + l.w / 2) * W, cy = (l.y + l.h / 2) * H, a = (l.rotate || 0) * Math.PI / 180;
+  const hw = l.w * W / 2, hh = l.h * H / 2;
+  return [[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh]].map(([x, y]) => [cx + x * Math.cos(a) - y * Math.sin(a), cy + x * Math.sin(a) + y * Math.cos(a)]);
+}
+/** Is the point (0..1 of the canvas) on the layer? */
+export function hitLayer(l, px, py, W, H) {
+  const cx = (l.x + l.w / 2) * W, cy = (l.y + l.h / 2) * H, a = -(l.rotate || 0) * Math.PI / 180;
+  const dx = px * W - cx, dy = py * H - cy;
+  const x = dx * Math.cos(a) - dy * Math.sin(a), y = dx * Math.sin(a) + dy * Math.cos(a);
+  return Math.abs(x) <= Math.abs(l.w * W) / 2 && Math.abs(y) <= Math.abs(l.h * H) / 2;
+}
+
 /* ------------------------------------------------------------ render -- */
 /**
  * Draw the edited image.
  *   source  an <img>, ImageBitmap or canvas holding the ORIGINAL
- *   maxSide longest side of the result (preview), or 0 for full size (respects recipe.resize)
+ *   maxSide longest side of the result (preview), or 0 for full size
  *   bgImage optional <img> for the "custom image" background
+ *   assets  Map of the other pictures the recipe uses (see preload)
+ *   origin  the original image when `source` is a reduced copy (sizes are in pixels of the original)
  *   stage   'all' (default), or 'geometry' to stop after rotate/crop (used by the crop tool)
  */
-export function render(source, r, { maxSide = 0, bgImage = null, stage = 'all', selected = -1 } = {}) {
-  const full = croppedSize(source, r);
-  let outW = full.w, outH = full.h;
-  if (!maxSide && r.resize?.w && r.resize?.h) { outW = r.resize.w; outH = r.resize.h; }
+export function render(source, r, { maxSide = 0, bgImage = null, stage = 'all', selected = -1, assets = null, origin = null } = {}) {
+  // Sizes are worked out on the original (`origin`, when `source` is a smaller preview copy of it).
+  const full = croppedSize(origin || source, r);
+  const B = stage === 'geometry' ? full : baseSize(origin || source, r);
+  const C = stage === 'geometry' ? B : canvasSize(origin || source, r);
   const limit = maxSide || 6000;
-  const f = Math.min(1, limit / Math.max(outW, outH));
-  outW = Math.max(1, Math.round(outW * f)); outH = Math.max(1, Math.round(outH * f));
+  const f = Math.min(1, limit / Math.max(C.w, C.h, 1));
+  const outW = Math.max(1, Math.round(B.w * f)), outH = Math.max(1, Math.round(B.h * f));
   // Draw the source at the scale that the crop needs, so we never upscale more than necessary.
   const crop = r.crop || { x: 0, y: 0, w: 1, h: 1 };
-  const geoScale = Math.min(1, Math.max(outW / (full.w || 1), outH / (full.h || 1)) / Math.max(0.0001, 1)) * 1;
+  const sf = croppedSize(source, r);
+  const geoScale = Math.min(1, Math.max(outW / (sf.w || 1), outH / (sf.h || 1)));
   const geo = geometry(source, r, Math.min(1, geoScale * 1.0001));
   const c = canvas(outW, outH);
   const g = c.getContext('2d');
@@ -381,23 +568,61 @@ export function render(source, r, { maxSide = 0, bgImage = null, stage = 'all', 
     g.drawImage(fg, 0, 0);
   }
 
+  // Picture tools, in order. A piece cut or copied to a layer is taken as the picture was at that moment.
+  const clips = [];
+  const layers = r.layers || [];
+  const ops = r.ops || [];
+  const snap = (at) => layers.forEach((l, i) => {
+    if (l.type !== 'clip' || Math.min(l.at ?? ops.length, ops.length) !== at || clips[i]) return;
+    const bb = shapeBox(l.shape);
+    const x = Math.floor(bb.x * outW), y = Math.floor(bb.y * outH);
+    const w = Math.max(1, Math.ceil(bb.w * outW)), h = Math.max(1, Math.ceil(bb.h * outH));
+    const p = canvas(w, h); const pg = p.getContext('2d');
+    pg.fillStyle = '#fff'; shapePath(pg, l.shape, outW, outH, x, y); pg.fill();
+    pg.globalCompositeOperation = 'source-in'; pg.drawImage(c, -x, -y);
+    clips[i] = p;
+  });
+  ops.forEach((o, k) => {
+    snap(k);
+    if (o.type === 'clone') cloneStroke(c, o);
+    else if (o.type === 'carve') carve(c, o);
+    else if (o.shape) fillShape(c, o, assets);
+  });
+  snap(ops.length);
+
   if (r.effects.vignette > 0) {
     const grd = g.createRadialGradient(outW / 2, outH / 2, Math.min(outW, outH) * 0.25, outW / 2, outH / 2, Math.hypot(outW, outH) / 2);
     grd.addColorStop(0, 'rgba(0,0,0,0)'); grd.addColorStop(1, `rgba(0,0,0,${r.effects.vignette / 100 * 0.85})`);
     g.save(); g.globalCompositeOperation = 'source-atop'; g.fillStyle = grd; g.fillRect(0, 0, outW, outH); g.restore();
   }
-  drawOverlays(g, outW, outH, r, { selected });
-  watermark(g, outW, outH, r.watermark);
+
+  // The canvas: a larger (or smaller) page with the picture placed on it, then the layers.
+  let out = c;
+  const bo = (r.baseOpacity ?? 100) / 100;
+  if (r.canvas || layers.length || bo < 1) {
+    out = canvas(Math.round(C.w * f), Math.round(C.h * f));
+    const og = out.getContext('2d');
+    og.imageSmoothingQuality = 'high';
+    if (r.canvas && r.canvas.bg && r.canvas.bg !== 'transparent') { og.fillStyle = r.canvas.bg; og.fillRect(0, 0, out.width, out.height); }
+    og.globalAlpha = bo;
+    og.drawImage(c, Math.round((r.canvas?.x || 0) * f), Math.round((r.canvas?.y || 0) * f));
+    og.globalAlpha = 1;
+    drawLayers(og, out.width, out.height, r, assets, clips);
+  }
+  const W = out.width, H = out.height; const go = out.getContext('2d');
+  drawOverlays(go, W, H, r, { selected });
+  watermark(go, W, H, r.watermark);
   if (r.border?.width > 0) {
-    const bw = r.border.width / 100 * Math.min(outW, outH);
-    g.save(); g.strokeStyle = r.border.color || '#0d1530'; g.lineWidth = bw * 2; g.strokeRect(0, 0, outW, outH); g.restore();
+    const bw = r.border.width / 100 * Math.min(W, H);
+    go.save(); go.strokeStyle = r.border.color || '#0d1530'; go.lineWidth = bw * 2; go.strokeRect(0, 0, W, H); go.restore();
   }
   if (r.opacity < 100) {
-    const o = canvas(outW, outH); const og = o.getContext('2d');
-    og.globalAlpha = r.opacity / 100; og.drawImage(c, 0, 0);
+    const o = canvas(W, H); const og = o.getContext('2d');
+    og.globalAlpha = r.opacity / 100; og.drawImage(out, 0, 0);
     return o;
   }
-  return c;
+  // A saved size different from the canvas (preview at full size with a resize): the result is already at that size.
+  return out;
 }
 
 /** Canvas → Blob (PNG when transparency is needed, else JPEG). */

@@ -140,6 +140,48 @@
 .up-item.err { color: #f3a593; }
 .up-item.done small { color: var(--gold-soft); }
 
+/* Phase 5: outlines over the picture, layers, canvas anchor, AI */
+.ce-ov { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.ce-ov [data-rs] { pointer-events: auto; cursor: nwse-resize; }
+.ce-ants-a { fill: rgba(176, 147, 90, .12); stroke: #fff; }
+.ce-ants-b { fill: none; stroke: #0d1530; animation: ce-ants 1s linear infinite; }
+polyline.ce-ants-a { fill: none; }
+.ce-ov.previewing .ce-ants-a { fill: none; }
+@keyframes ce-ants { to { stroke-dashoffset: -18; } }
+.ce-lbox { fill: none; stroke: var(--gold); }
+.ce-rs { fill: var(--gold); stroke: #fff; }
+.ce-pt { fill: var(--gold); stroke: #fff; }
+.ce-src { fill: none; stroke: #fff; filter: drop-shadow(0 0 1px #000); }
+.ce-brush { fill: rgba(255, 255, 255, .08); stroke: #fff; filter: drop-shadow(0 0 1px #000); }
+.ce-anchor { display: grid; grid-template-columns: repeat(3, 1.9rem); gap: .25rem; }
+.ce-anchor button { width: 1.9rem; height: 1.9rem; border: 1px solid rgba(241, 235, 223, .3); background: rgba(241, 235, 223, .05); cursor: pointer; border-radius: 2px; }
+.ce-anchor button[aria-pressed="true"] { background: var(--gold); border-color: var(--gold); }
+.ce-panel > *, .ce-layers li, [data-img-props], [data-ai] { min-width: 0; }
+[data-img-props], [data-ai] { display: grid; gap: .75rem; }
+.ce-layers { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.ce-layers li { display: flex; gap: .25rem; align-items: center; padding: .25rem .3rem; background: rgba(241, 235, 223, .05); border: 1px solid transparent; }
+.ce-layers li[aria-selected="true"] { border-color: var(--gold); }
+.ce-layers li.is-hidden .ce-lname { opacity: .45; text-decoration: line-through; }
+.ce-lname { flex: 1; min-width: 0; text-align: left; background: none; border: 0; color: var(--ivory); font: 400 .8rem/1.3 var(--f-sans); cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: .2rem; }
+.ce-lb { background: none; border: 1px solid rgba(241, 235, 223, .2); color: rgba(241, 235, 223, .8); font: 500 .66rem/1 var(--f-sans); padding: .3rem .4rem; cursor: pointer; border-radius: 2px; }
+.ce-lbase { font-size: .76rem; color: rgba(241, 235, 223, .55); font-style: italic; }
+.ce-chip:disabled { opacity: .35; cursor: default; border-color: rgba(241, 235, 223, .25); }
+.ce-go { border-color: var(--gold); color: var(--gold-soft); }
+.ce-ideas .ce-chip { text-align: left; line-height: 1.3; font-weight: 400; }
+.ce-banner-in { margin: 0; }
+.ce-side textarea[data-ai-prompt] { min-height: 0; height: 5.6rem; resize: vertical; }
+.ce-banner-in strong { color: var(--gold-soft); font-weight: 500; }
+.ce-libpick { width: min(900px, 94vw); max-height: 86dvh; padding: 0; border: 1px solid var(--gold); background: var(--midnight); color: var(--ivory); }
+.ce-libpick::backdrop { background: rgba(13, 21, 48, .6); }
+.ce-libpick header { display: flex; gap: .6rem; align-items: center; padding: .8rem 1rem; border-bottom: 1px solid rgba(241, 235, 223, .15); position: sticky; top: 0; background: var(--midnight); }
+.ce-libpick header strong { flex: 1; font-weight: 500; }
+.ce-libpick header button { background: none; border: 1px solid rgba(241, 235, 223, .3); color: var(--ivory); padding: .45rem .7rem; cursor: pointer; font: 500 .74rem/1 var(--f-sans); }
+.ce-libgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: .6rem; padding: 1rem; }
+.ce-libgrid button { background: rgba(241, 235, 223, .05); border: 1px solid rgba(241, 235, 223, .15); padding: .3rem; cursor: pointer; color: var(--ivory); display: grid; gap: .3rem; text-align: left; }
+.ce-libgrid button:hover { border-color: var(--gold); }
+.ce-libgrid img { width: 100%; aspect-ratio: 1; object-fit: cover; display: block; background: #fff; }
+.ce-libgrid span { font-size: .7rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
 @media (max-width: 900px) {
   .ce { --ce-side: 100%; }
   .ce-body { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr) minmax(0, 42dvh); }

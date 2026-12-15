@@ -134,6 +134,7 @@ final class Access
             'writing' => 'Use the full writing editor (formatting, tables, colours, fonts, blocks)',
             'library' => 'Open the Media Library',
             'upload' => 'Upload images, videos and documents',
+            'ai' => 'Use the AI Image Assistant (counts towards the monthly AI limit)',
             'edit_original' => 'Start new edits from another person’s original file',
             'edit_own' => 'Edit media they uploaded (saved as a new version)',
             'edit_all' => 'Edit all media (saved as a new version)',

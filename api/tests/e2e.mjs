@@ -1232,6 +1232,55 @@ await step('bills: HSN/SAC codes show their source; CSV import is previewed, the
   assert.ok(!ok(await bill(nina, { action: 'codes', q: '4421' })).codes.some((c) => c.id === saved.id), 'switched-off codes are not offered');
 });
 
+const PNG_A = 'iVBORw0KGgoAAAANSUhEUgAAACAAAAAYCAYAAACbU/80AAAAK0lEQVR4nO3OIQEAAAgDMHJSiyI0hBg3E/Ornb6kEhAQEBAQEBAQEBBIBx60MdRqU0EtkAAAAABJRU5ErkJggg==';
+const PNG_MASK = 'iVBORw0KGgoAAAANSUhEUgAAACAAAAAYCAYAAACbU/80AAAAGUlEQVR4nO3BAQEAAACCIP+vbkhAAQAA7wYMGAABYZNGoAAAAABJRU5ErkJggg==';
+const PNG_SMALL = 'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAEklEQVR4nGNgGAWjYBSMAggAAAQQAAFVN1rQAAAAAElFTkSuQmCC';
+const ai = (c, body) => c.functions.invoke('ai', { body });
+
+await step('AI Image Assistant: permission, key stays on the server, result saved as a new file, discard, usage log and monthly limit', async () => {
+  assert.equal(st(await ai(anon, { action: 'status' })), 401);
+  assert.equal(st(await ai(sam, { action: 'status' })), 403, 'customers cannot use it');
+  const s0 = ok(await ai(nina, { action: 'status' }));
+  assert.equal(s0.configured, true); assert.equal(s0.allowed, false); assert.equal(s0.limit, 3);
+  assert.ok(!JSON.stringify(s0).includes('sk-test'), 'the key never leaves the server');
+  assert.equal(st(await ai(nina, { action: 'edit', prompt: 'Remove the background', image: PNG_A })), 403, 'needs the AI permission');
+  ok(await manage(boss, { action: 'update', user_id: ninaId, category: 'media', actions: ['media.upload', 'media.image', 'media.edit_own', 'media.ai'] }));
+  assert.equal(ok(await ai(nina, { action: 'status' })).allowed, true);
+  await denied(ai(nina, { action: 'edit', prompt: 'x', image: PNG_A }), 'an instruction is required');
+  await denied(ai(nina, { action: 'edit', prompt: 'Remove the background', image: 'not an image' }), 'only PNG pictures');
+  await denied(ai(nina, { action: 'edit', prompt: 'Remove the background', image: PNG_A, mask: PNG_SMALL }), 'the mask must match the picture');
+  const r = ok(await ai(nina, { action: 'edit', prompt: 'Remove the background and preserve the sculpture', image: `data:image/png;base64,${PNG_A}`, mask: PNG_MASK }));
+  assert.match(r.url, /\/media\/originals\/\d{4}-\d{2}\/ai-/); assert.equal(r.width, 32); assert.equal(r.used, 1);
+  const asset = ok(await nina.functions.invoke('media', { body: { action: 'get', id: r.asset_id } })).asset;
+  assert.equal(asset.section, 'ai'); assert.equal(asset.recipe.ai.prompt, 'Remove the background and preserve the sculpture'); assert.equal(asset.recipe.ai.masked, true);
+  assert.equal((await fetch(r.url)).status, 200, 'the result is a real file');
+  // A failed request is logged but not counted
+  await denied(ai(nina, { action: 'edit', prompt: 'please fail', image: PNG_A }), 'an AI refusal is shown');
+  assert.equal(ok(await ai(nina, { action: 'status' })).used, 1);
+  // Discard deletes the generated file; another person cannot touch the request
+  assert.equal(st(await ai(emma, { action: 'discard', job_id: r.job_id })), 403);
+  assert.equal(ok(await ai(nina, { action: 'discard', job_id: r.job_id })).deleted, true);
+  assert.notEqual((await fetch(r.url)).status, 200, 'the file is gone');
+  assert.equal(st(await nina.functions.invoke('media', { body: { action: 'get', id: r.asset_id } })), 404);
+  const r2 = ok(await ai(nina, { action: 'edit', prompt: 'Warmer light', image: PNG_A }));
+  ok(await ai(nina, { action: 'applied', job_id: r2.job_id }));
+  ok(await ai(nina, { action: 'discard', job_id: r2.job_id }));
+  assert.equal((await fetch(r2.url)).status, 200, 'an applied result is kept');
+  ok(await ai(nina, { action: 'edit', prompt: 'Cooler light', image: PNG_A }));
+  assert.equal(st(await ai(nina, { action: 'edit', prompt: 'One more', image: PNG_A })), 429, 'monthly limit');
+  // Administrator: history and limit
+  assert.equal(st(await ai(nina, { action: 'limit', limit: 100 })), 403);
+  assert.equal(st(await ai(nina, { action: 'history' })), 403);
+  const h = ok(await ai(boss, { action: 'history' }));
+  assert.deepEqual(h.jobs.map((j) => j.status), ['ok', 'applied', 'error', 'discarded']);
+  assert.equal(h.jobs[0].email, 'nina@example.com');
+  assert.equal(ok(await ai(boss, { action: 'limit', limit: 10 })).limit, 10);
+  ok(await ai(nina, { action: 'edit', prompt: 'One more', image: PNG_A }));
+  assert.ok((await boss.from('ai_jobs').select('*')).error, 'the usage log is not in the data API');
+  const log = await mysql("SELECT COUNT(*) FROM audit_log WHERE action = 'ai.image_edit'");
+  assert.equal(Number(log), 5, 'every request is in the activity history');
+});
+
 await step('administrator: full access, sees bank details, old section permissions still understood', async () => {
   const tax = ok(await boss.from('site_settings').select('value').eq('key', 'tax').single()).value;
   assert.equal(tax.account_no, '123456789012');

@@ -37,6 +37,7 @@ final class Functions
             'professions' => Collaborators::route(),
             'students' => Students::route(),
             'bills' => Bills::route(),
+            'ai' => Ai::route($cfg),
             default => throw new HttpError(404, 'Function not found'),
         };
     }
