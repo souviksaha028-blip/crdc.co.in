@@ -550,3 +550,4 @@ dialog.side-panel.wide .sp-body { overflow-x: hidden; }
 .structure-move button { background: none; border: 0; color: var(--muted); cursor: pointer; line-height: 1; padding: .1rem .3rem; }
 .structure-move button:disabled { opacity: .3; cursor: default; }
 @media (max-width: 640px) { .structure-row { grid-template-columns: auto 1fr; } .structure-row .acts { grid-column: 1 / -1; justify-content: flex-start; } }
+.stat-counts { border-collapse: collapse; columns: 2; } .stat-counts td { padding: .15rem 1.2rem .15rem 0; } .stat-counts td.num { text-align: right; }

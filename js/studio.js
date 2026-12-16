@@ -11,6 +11,7 @@
 import { $, $$, esc, url, fmtDate, toast, showError, setBusy, confirmDialog, dialog, safeHTML } from './components.js';
 import { invoke, uploadFiles } from './database.js';
 import { CONFIG } from './config.js';
+import { layoutEditor, previewHTML, loadCardCss } from './studentcard.js';
 
 const STATUS = {
   draft: ['Draft', 'info'], submitted: ['Waiting for approval', 'warn'], changes_requested: ['Changes requested', 'warn'], rejected: ['Not approved', 'danger'],
@@ -187,16 +188,34 @@ function editor(p) {
           <button type="button" class="btn small ghost" data-cover>Choose picture</button>${p?.cover ? '<button type="button" class="link small" data-nocover>Remove</button>' : ''}</div></div>
         <div class="field full"><span class="label">About the work</span>${textArea(p?.body)}</div>
         <div class="field full"><span class="label">More pictures</span><div class="img-list" data-media>${(p?.media || []).map(mediaItem).join('')}</div><button type="button" class="btn small ghost mt-1" data-add>Add pictures</button></div>
+        <div class="field full"><h3 class="h4 mb-0">How it looks on the homepage</h3>
+          <p class="small muted">${me.can_design ? 'Design the card shown in “Student Collaborations” on the CRDC homepage: the background, which side the words go and how the artwork sits. CRDC may adjust it before it is published.'
+            : 'CRDC designs the homepage card for students under 18. This is how your work will look.'}</p><div data-design></div></div>
       </div></div>
     <footer class="sp-foot"><span data-st class="small"></span><button type="button" class="btn ghost small" data-close>Cancel</button><button type="button" class="btn ghost small" data-save>Save draft</button>
       ${s.publish_mode !== 'restricted' && s.status === 'active' ? `<button type="button" class="btn small" data-send>${s.publish_mode === 'direct' ? 'Save & publish' : 'Save & submit to CRDC'}</button>` : ''}</footer></form>`;
   document.body.append(d); d.showModal();
   const f = $('form', d);
   const close = () => { d.close(); d.remove(); };
+  // The homepage card: students aged 18 and over design it; younger students see CRDC's template.
+  const cardPost = () => ({ title: f.title.value, kind: f.kind.value, discipline: f.discipline.value, summary: f.summary.value, cover: f.cover.value,
+    media: $$('[data-media] .img-item input[type=hidden]', d).map((i) => ({ src: i.value })) });
+  const pics = () => [f.cover.value, ...$$('[data-media] .img-item input[type=hidden]', d).map((i) => i.value)];
+  let designer = null;
+  const dbox = $('[data-design]', d);
+  if (me.can_design) {
+    designer = layoutEditor(dbox, { layout: p?.layout, template: me.template, getPost: cardPost, name: s.display_name, images: pics,
+      upload: async () => { const [r] = await upload((await pick()).slice(0, 1)); return r?.url || null; } });
+  } else {
+    const show = () => { dbox.innerHTML = previewHTML(cardPost(), p?.layout || me.template, s.display_name); };
+    show(); designer = { refresh: show };
+  }
+  f.addEventListener('input', () => designer.refresh());
   const collect = () => ({
     title: f.title.value, kind: f.kind.value, discipline: f.discipline.value, year: f.year.value || null, tags: f.tags.value.split(',').map((x) => x.trim()).filter(Boolean),
     summary: f.summary.value, cover: f.cover.value || null, body: $('[data-body]', d).innerHTML,
     media: $$('[data-media] .img-item', d).map((it) => ({ src: $('input[type=hidden]', it).value, caption: $('.cap', it).value })),
+    ...(me.can_design ? { layout: designer.get() } : {}),
   });
   const save = async (send) => {
     const st = $('[data-st]', d);
@@ -213,11 +232,11 @@ function editor(p) {
     const t = e.target;
     if (t.closest('[data-close]')) return close();
     const c = t.closest('[data-cmd]'); if (c) { e.preventDefault(); $('[data-body]', d).focus(); return command(c.dataset.cmd); }
-    if (t.closest('[data-rm]')) return t.closest('.img-item').remove();
-    if (t.closest('[data-nocover]')) { f.cover.value = ''; $('[data-cover-img]', d).hidden = true; return; }
+    if (t.closest('[data-rm]')) { t.closest('.img-item').remove(); return designer.refresh(); }
+    if (t.closest('[data-nocover]')) { f.cover.value = ''; $('[data-cover-img]', d).hidden = true; designer.refresh(); return; }
     try {
-      if (t.closest('[data-cover]')) { const [r] = await upload((await pick()).slice(0, 1)); if (r) { f.cover.value = r.url; const im = $('[data-cover-img]', d); im.src = r.url; im.hidden = false; } }
-      if (t.closest('[data-add]')) { const rs = await upload(await pick()); $('[data-media]', d).insertAdjacentHTML('beforeend', rs.map((r) => mediaItem({ src: r.url })).join('')); }
+      if (t.closest('[data-cover]')) { const [r] = await upload((await pick()).slice(0, 1)); if (r) { f.cover.value = r.url; const im = $('[data-cover-img]', d); im.src = r.url; im.hidden = false; designer.refresh(); } }
+      if (t.closest('[data-add]')) { const rs = await upload(await pick()); $('[data-media]', d).insertAdjacentHTML('beforeend', rs.map((r) => mediaItem({ src: r.url })).join('')); designer.refresh(); }
       if (t.closest('[data-save]')) await save(false);
       if (t.closest('[data-send]')) await save(true);
     } catch (err) { showError(err, $('[data-st]', d)); }
@@ -230,7 +249,8 @@ function editor(p) {
 }
 
 function preview(p) {
-  dialog({ title: 'Preview', body: `<article class="student-work-preview">${p.cover ? `<img src="${esc(p.cover)}" alt="" style="max-width:100%">` : ''}<h2>${esc(p.title)}</h2>
+  loadCardCss();
+  dialog({ title: 'Preview', body: `<p class="eyebrow">On the homepage</p>${previewHTML(p, p.layout || me.template, me.student.display_name)}<p class="eyebrow mt-2">On its own page</p><article class="student-work-preview">${p.cover ? `<img src="${esc(p.cover)}" alt="" style="max-width:100%">` : ''}<h2>${esc(p.title)}</h2>
     <p class="muted">${esc([me.student.display_name, me.kinds[p.kind], p.discipline, p.year].filter(Boolean).join(' · '))}</p>${p.summary ? `<p class="lede">${esc(p.summary)}</p>` : ''}
     <div class="prose">${safeHTML(p.body || '')}</div>${(p.media || []).map((m) => `<figure><img src="${esc(m.src)}" alt="" style="max-width:100%">${m.caption ? `<figcaption class="small muted">${esc(m.caption)}</figcaption>` : ''}</figure>`).join('')}</article>`,
   actions: [{ label: 'Close', value: null }] });

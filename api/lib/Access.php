@@ -307,7 +307,7 @@ final class Access
     }
 
     /** Settings keys outside Website management that a category edits, with the action needed. */
-    public const EXTRA_KEYS = ['journal' => ['journal', 'categories'], 'design:home' => ['design', 'edit']];
+    public const EXTRA_KEYS = ['journal' => ['journal', 'categories'], 'design:home' => ['design', 'edit'], 'stats' => ['web_home', 'edit']];
 
     /** [category, action] that guards a settings key, or null (administrator only). */
     public static function settingGuard(string $key): ?array

@@ -17,10 +17,13 @@
    ========================================================================== */
 import { $, $$, esc, url, thumb, icon, reveal, fmtDate } from './components.js';
 
+/** The homepage's own sections, in their order in index.html (folio numbers follow the order shown). */
 export const BUILTIN = [
-  ['opening', 'Opening (hero & slideshow)'], ['intro', '01 The institution'], ['vision', '02 Founding vision'], ['about', '03–04 About & philosophy'],
-  ['works', '05 Featured artworks'], ['lab', '06 Research laboratory'], ['consultancy', '07 Consultancy'], ['journal', '08 Daily Journal'],
-  ['gallery', '09 Gallery'], ['collab', '10 Collaborations'], ['commission', '11 Commissions'], ['publications', '12 Publications'], ['contact', '13 Contact'],
+  ['opening', 'Opening (hero & slideshow)'], ['publications', 'Publications'], ['journal', 'Daily Journal'], ['students', 'Student Collaborations (slideshow)'],
+  ['working', 'What we are working on'], ['papers', 'Newly launched research papers'], ['stats', 'CRDC in numbers'],
+  ['intro', 'The institution'], ['vision', 'Founding vision'], ['about', 'About & philosophy'],
+  ['works', 'Featured artworks'], ['lab', 'Research laboratory'], ['consultancy', 'Consultancy'],
+  ['gallery', 'Gallery'], ['collab', 'Collaborations'], ['commission', 'Commissions'], ['contact', 'Contact'],
 ];
 export const FEEDS = [
   ['artworks', 'Featured artworks'], ['artwork_category', 'One artwork category', 'category'], ['artwork_series', 'One artwork series', 'series'],

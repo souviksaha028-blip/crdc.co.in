@@ -317,6 +317,25 @@ try {
     $addIndex('entries', 'entries_category_idx', '(category_id, status, publish_at)');
     $seeded = Structure::seed($pdo);
     if (!$hadStructure || $addedS || $seeded) $say("database upgraded: site structure ($seeded categories added)");
+    // Student posts: the homepage card design (background, side of the words, text colour), set by adult students or staff.
+    if ($addCols('student_posts', ['layout' => 'JSON NULL'])) $say('database upgraded: student post designs');
+    // Once: the homepage order of the master plan (Phase 2). A published Design Studio design keeps every section and
+    // its styles; the opening, publications, journal and the new sections (students, working, papers, stats) move to the top.
+    if (!(int) $pdo->query("SELECT COUNT(*) FROM counters WHERE name = 'upgrade:home-order-2'")->fetchColumn()) {
+        $raw = $pdo->query("SELECT value FROM site_settings WHERE `key` = 'design:home'")->fetchColumn();
+        $d = is_string($raw) ? json_decode($raw, true) : null;
+        if (is_array($d) && !empty($d['sections']) && is_array($d['sections'])) {
+            $top = ['opening', 'publications', 'journal', 'students', 'working', 'papers', 'stats'];
+            $byKey = [];
+            foreach ($d['sections'] as $sec) if (is_array($sec) && ($sec['type'] ?? '') === 'builtin') $byKey[$sec['key'] ?? ''] = $sec;
+            $first = array_map(fn($k) => $byKey[$k] ?? ['id' => $k, 'type' => 'builtin', 'key' => $k, 'hidden' => false, 'locked' => false, 'content' => (object) [], 'style' => (object) []], $top);
+            $rest = array_values(array_filter($d['sections'], fn($sec) => !(is_array($sec) && ($sec['type'] ?? '') === 'builtin' && in_array($sec['key'] ?? '', $top, true))));
+            $d['sections'] = array_merge($first, $rest);
+            $pdo->prepare("UPDATE site_settings SET value = ? WHERE `key` = 'design:home'")->execute([json_encode($d, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)]);
+            $say('database upgraded: homepage design reordered (publications, journal, student collaborations, research, papers, numbers first)');
+        }
+        $pdo->exec("INSERT INTO counters (name, value) VALUES ('upgrade:home-order-2', 1)");
+    }
     // Once: the teaching categories and their services, hidden and without prices until the administrator sets them.
     // Also run again after the starter content (--seed), which empties the services table.
     $teaching = function () use ($pdo, $say): void {

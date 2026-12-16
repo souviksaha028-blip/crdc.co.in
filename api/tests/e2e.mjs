@@ -1132,6 +1132,64 @@ await step('students: direct (B) and restricted (C) modes, hide/hold, suspend; a
   }
 });
 
+await step('students: homepage card: 18+ design their own, under 18 get CRDC’s template, the administrator corrects and sets the template', async () => {
+  assert.equal(ok(await stu(sam, { action: 'me' })).can_design, true, '22 years old: designs the card');
+  assert.equal(ok(await stu(mia, { action: 'me' })).can_design, false, '15 years old: CRDC’s template');
+  const design = { bg: { kind: 'color', value: '#112233' }, info: 'right', valign: 'top', text: 'light', fit: 'cover', scale: 200 };
+  await denied(stu(sam, { action: 'save_post', id: samPost.id, data: { layout: { ...design, bg: { kind: 'color', value: 'red; background:url(x)' } } } }), 'colours are checked');
+  await denied(stu(sam, { action: 'save_post', id: samPost.id, data: { layout: { ...design, bg: { kind: 'image', value: `students/${miaId}/x.jpg` } } } }), 'a background picture from their own studio only');
+  await denied(stu(sam, { action: 'save_post', id: samPost.id, data: { layout: { ...design, bg: { kind: 'image', value: 'assets/images/works/ruin.jpg' } } } }), 'not the site’s pictures either');
+  const saved = ok(await stu(sam, { action: 'save_post', id: samPost.id, data: { layout: { ...design, info: 'middle', extra: '<script>' } } })).post;
+  assert.deepEqual(saved.layout, { bg: { kind: 'color', value: '#112233' }, info: 'left', valign: 'top', text: 'light', fit: 'cover', scale: 100 }, 'unknown values fall back, size is capped');
+  ok(await stu(sam, { action: 'save_post', id: samPost.id, data: { layout: { ...design, bg: { kind: 'image', value: `students/${samId}/study.jpg` } } } }));
+  ok(await stu(sam, { action: 'submit', id: samPost.id })); ok(await stu(boss, { action: 'moderate', id: samPost.id, decision: 'approve' }));
+  const pub = ok(await stu(anon, { action: 'public_list' })).posts.find((x) => x.title.startsWith('Pigment'));
+  assert.equal(pub.layout.info, 'right'); assert.ok(pub.layout.bg.value.endsWith(`students/${samId}/study.jpg`), 'the published card is the student’s design');
+  // Under 18: whatever is sent, the card is CRDC’s template.
+  ok(await stu(boss, { action: 'set_mode', user_id: miaId, mode: 'direct' }));
+  const m = ok(await stu(mia, { action: 'save_post', data: { title: 'Clay Bird', summary: 'Fired clay', layout: design } })).post;
+  assert.equal(m.layout, null, 'a minor’s design is not stored');
+  ok(await stu(mia, { action: 'submit', id: m.id }));
+  const tpl = ok(await stu(anon, { action: 'template' }));
+  assert.deepEqual(ok(await stu(anon, { action: 'public_student', slug: 'mia-k' })).posts.find((x) => x.title === 'Clay Bird').layout, tpl.template);
+  await denied(stu(nina, { action: 'set_template', layout: { bg: { kind: 'preset', value: 'lapis' } } }), 'the template is administrator-only');
+  ok(await stu(boss, { action: 'set_template', layout: { bg: { kind: 'preset', value: 'lapis' }, info: 'right', valign: 'bottom', text: 'light', fit: 'contain', scale: 80 } }));
+  assert.equal(ok(await stu(anon, { action: 'public_student', slug: 'mia-k' })).posts.find((x) => x.title === 'Clay Bird').layout.bg.value, 'lapis', 'the new template is used at once');
+  // The administrator corrects a card (a picture from the site or the media library is allowed for CRDC).
+  await denied(stu(nina, { action: 'admin_edit_post', id: m.id, data: { layout: design } }), 'correcting is administrator-only');
+  await denied(stu(boss, { action: 'admin_edit_post', id: m.id, data: { layout: { ...design, bg: { kind: 'image', value: 'https://evil.example/x.jpg' } } } }), 'outside pictures refused');
+  ok(await stu(boss, { action: 'admin_edit_post', id: m.id, data: { layout: { ...design, bg: { kind: 'image', value: 'assets/images/works/ruin.jpg' } }, note: 'Card adjusted' } }));
+  const card = ok(await stu(boss, { action: 'admin_post', id: m.id }));
+  assert.equal(card.card.bg.value, 'assets/images/works/ruin.jpg'); assert.equal(card.post.layout.scale, 100);
+  assert.equal(ok(await stu(anon, { action: 'public_student', slug: 'mia-k' })).posts.find((x) => x.title === 'Clay Bird').layout.bg.kind, 'image');
+  ok(await stu(boss, { action: 'admin_edit_post', id: m.id, data: { layout: null } }));
+  assert.equal(ok(await stu(anon, { action: 'public_student', slug: 'mia-k' })).posts.find((x) => x.title === 'Clay Bird').layout.bg.value, 'lapis', 'back to the template');
+  const log = await mysql("SELECT GROUP_CONCAT(DISTINCT action ORDER BY action) FROM audit_log WHERE section = 'students'");
+  assert.ok(log.includes('student.template'), 'template changes are logged');
+});
+
+await step('homepage statistics: counted from the database, administrator adjustments, nothing made up', async () => {
+  const stats = (c) => c.functions.invoke('stats', { body: {} });
+  const s0 = ok(await stats(anon));
+  assert.equal(s0.counts.student_works, +(await mysql("SELECT COUNT(*) FROM student_posts p JOIN student_profiles s ON s.user_id = p.student_id WHERE p.status = 'published' AND s.status = 'active'")));
+  assert.equal(s0.counts.artworks, +(await mysql("SELECT COUNT(*) FROM artworks WHERE status = 'published'")));
+  for (const it of s0.items) assert.ok(it.value > 0 && it.label, 'zero counts are not shown');
+  assert.ok(!s0.items.some((x) => x.source === 'student_works'), 'only the default numbers until the administrator chooses');
+  await denied(nina.from('site_settings').upsert({ key: 'stats', value: { items: [] } }), 'staff cannot change the numbers directly');
+  ok(await boss.from('site_settings').upsert({ key: 'stats', value: { show: true, title: 'In numbers', items: [
+    { source: 'student_works', label: 'Student works', add: 5, show: true }, { source: 'consultations', show: true },
+    { source: 'custom', label: 'Years of research', value: '12+', show: true }, { source: 'custom', label: '', value: '3', show: true },
+    { source: 'artworks', show: false }, { source: 'nonsense', label: 'Fake', add: 999 }] } }));
+  const s1 = ok(await stats(anon));
+  assert.equal(s1.title, 'In numbers');
+  assert.deepEqual(s1.items.map((x) => [x.source, x.label, x.value]), [['student_works', 'Student works', s0.counts.student_works + 5],
+    ...(s0.counts.consultations ? [['consultations', 'Consultations completed', s0.counts.consultations]] : []), ['custom', 'Years of research', '12+']],
+    'counted + added; empty, hidden, unknown and zero lines are left out');
+  ok(await boss.from('site_settings').upsert({ key: 'stats', value: { show: false, items: [{ source: 'student_works', show: true }] } }));
+  assert.equal(ok(await stats(anon)).items.length, 0, 'the section can be switched off');
+  ok(await boss.from('site_settings').delete().eq('key', 'stats'));
+});
+
 const bill = (c, body) => c.functions.invoke('bills', { body });
 const st = (r) => r.error?.context?.status;
 

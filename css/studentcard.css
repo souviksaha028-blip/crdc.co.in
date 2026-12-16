@@ -1,0 +1,69 @@
+/* FILE #409 · Student post homepage card, design editor and homepage slideshow (js/studentcard.js) · see docs/FILE-MAP.md */
+
+/* ------------------------------------------------------------- card --- */
+.sc { position: relative; display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); grid-template-rows: minmax(0, 1fr); grid-template-areas: "info art"; aspect-ratio: 16 / 9; max-height: 82vh; overflow: hidden;
+  color: #f6f1e6; text-decoration: none; border-radius: var(--radius); isolation: isolate; container-type: inline-size; user-select: none; }
+.sc.sc-info-right { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); grid-template-areas: "art info"; }
+.sc-text-dark { color: var(--ink); }
+.sc-bg { position: absolute; inset: 0; z-index: -2; }
+/* A picture behind the words: darken (light text) or lighten (dark text) so they stay readable. */
+.sc-bg-image::before { content: ""; position: absolute; inset: 0; z-index: -1; background: rgba(10, 12, 18, .55); }
+.sc-bg-image.sc-text-dark::before { background: rgba(250, 247, 240, .62); }
+.sc-art { grid-area: art; display: grid; place-items: center; min-height: 0; height: 100%; padding: 4cqw; box-sizing: border-box; overflow: hidden; }
+.sc-art img { width: var(--sc-scale, 90%); height: var(--sc-scale, 90%); max-width: 100%; max-height: 100%; min-height: 0; display: block; box-shadow: 0 18px 40px -22px rgba(0, 0, 0, .7); }
+.sc-art img[style*="contain"] { box-shadow: none; filter: drop-shadow(0 14px 22px rgba(0, 0, 0, .35)); }
+.sc-noimg { font-size: .8rem; opacity: .7; border: 1px dashed currentColor; padding: 1em 1.4em; }
+.sc-info { grid-area: info; display: flex; flex-direction: column; justify-content: center; gap: .5em; padding: 5cqw 4.5cqw; min-width: 0; }
+.sc-v-top .sc-info { justify-content: flex-start; }
+.sc-v-bottom .sc-info { justify-content: flex-end; }
+.sc-meta { font: 600 max(.62rem, 1.3cqw) / 1.3 var(--f-sans); letter-spacing: .16em; text-transform: uppercase; opacity: .8; margin: 0; }
+.sc-title { font: 400 max(1.15rem, 4.2cqw) / 1.05 var(--f-serif); margin: 0; color: inherit; overflow-wrap: anywhere; }
+.sc-by { font: italic max(.85rem, 1.9cqw) / 1.3 var(--f-serif); margin: 0; opacity: .9; }
+.sc-sum { font-size: max(.75rem, 1.45cqw); line-height: 1.5; margin: .3em 0 0; opacity: .85; display: -webkit-box; -webkit-line-clamp: 4; line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.sc-more { margin-top: .6em; font-size: max(.72rem, 1.3cqw); letter-spacing: .1em; text-transform: uppercase; border-bottom: 1px solid currentColor; align-self: flex-start; padding-bottom: .15em; }
+a.sc:hover .sc-more, a.sc:focus-visible .sc-more { opacity: .75; }
+a.sc:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
+
+/* Phones: the artwork on top, the words underneath. */
+@media (max-width: 640px) {
+  .sc, .sc.sc-info-right { grid-template-columns: 1fr; grid-template-rows: minmax(0, 3fr) auto; grid-template-areas: "art" "info"; aspect-ratio: 4 / 5; }
+  .sc-title { font-size: 1.5rem; }
+  .sc-meta { font-size: .62rem; } .sc-by { font-size: .95rem; } .sc-sum { font-size: .82rem; -webkit-line-clamp: 3; line-clamp: 3; } .sc-more { font-size: .7rem; }
+}
+
+/* ----------------------------------------------------------- editor --- */
+.sc-editor { display: grid; gap: 1rem; }
+.sc-preview { max-width: 720px; }
+.sc-preview .sc { box-shadow: 0 10px 30px -18px rgba(0, 0, 0, .5); }
+.sc-controls { display: grid; gap: .6rem; }
+.sc-row { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .8rem; }
+.sc-row > .label { min-width: 8.5em; font-size: .82rem; color: var(--muted); }
+.sc-seg { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; }
+.sc-seg button { border: 0; background: none; padding: .35em .9em; font: inherit; font-size: .82rem; cursor: pointer; color: inherit; }
+.sc-seg button + button { border-left: 1px solid var(--line); }
+.sc-seg button.is-on { background: var(--ink); color: var(--marble); }
+.sc-swatches, .sc-pics { display: flex; flex-wrap: wrap; gap: .45rem; align-items: center; }
+.sc-swatch { width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--line); cursor: pointer; padding: 0; }
+.sc-swatch.is-on, .sc-pic.is-on { outline: 2px solid var(--gold); outline-offset: 2px; }
+.sc-pic { width: 56px; height: 56px; padding: 0; border: 1px solid var(--line); background: none; cursor: pointer; }
+.sc-pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.sc-row input[type="range"] { width: min(240px, 60%); }
+.sc-row input[type="color"] { width: 48px; height: 32px; padding: 0; border: 1px solid var(--line); background: none; }
+
+/* -------------------------------------------------------- slideshow --- */
+.scc-viewport { position: relative; touch-action: pan-y; }
+.scc-track { display: grid; }
+.scc-slide { grid-area: 1 / 1; opacity: 0; visibility: hidden; transition: opacity .7s var(--ease), visibility 0s linear .7s; }
+.scc-slide.is-on { opacity: 1; visibility: visible; transition: opacity .7s var(--ease); }
+.scc-slide .sc { box-shadow: var(--shadow); }
+.scc-bar { display: flex; align-items: center; gap: 1rem; margin-top: 1.2rem; }
+.scc-dots { display: flex; gap: .45rem; flex: 1; flex-wrap: wrap; justify-content: center; }
+.scc-dot { width: 34px; height: 24px; padding: 0; border: 0; background: none; cursor: pointer; display: grid; align-items: center; }
+.scc-dot span { display: block; height: 3px; background: var(--line); position: relative; overflow: hidden; }
+.scc-dot span::after { content: ""; position: absolute; inset: 0; background: currentColor; transform: scaleX(0); transform-origin: left; }
+.scc-dot.is-on span::after { transform: scaleX(1); }
+.scc:not(.is-paused) .scc-dot.is-on span::after { animation: scc-run var(--scc-secs, 3s) linear; }
+@keyframes scc-run { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+.scc-play { border: 1px solid var(--line); background: none; color: inherit; width: 40px; height: 40px; border-radius: 50%; cursor: pointer; font-size: .7rem; }
+@media (max-width: 640px) { .scc-bar .circle-btn { width: 40px; height: 40px; } .scc-dot { width: 22px; } }
+@media (prefers-reduced-motion: reduce) { .scc-slide, .scc-slide.is-on { transition: none; } .scc-dot span::after { animation: none !important; } }

@@ -91,6 +91,12 @@ export const SETTINGS = {
     commission_text: 'Portraits, paintings, marble reliefs, sculpture and installation — each commission begins with a conversation and is priced only after the project is understood.',
     collab_title: 'Research is never a solitary material.',
     collab_text: 'We invite artists, scientists, conservators, architects, universities and museums to research, exhibit and publish with CRDC.',
+    students_title: 'Young artists, working alongside CRDC.',
+    students_text: 'Work by students in the CRDC community, newest first. Each work is reviewed before it appears here.',
+    working_title: 'Research in progress.',
+    working_text: 'Projects under way in the studio and the laboratory. Findings are shared as they are verified.',
+    papers_title: 'Just published.',
+    papers_text: 'The latest research papers from CRDC, free to read.',
   },
 
   'page:about': {

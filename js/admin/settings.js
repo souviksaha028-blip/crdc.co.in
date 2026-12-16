@@ -9,7 +9,7 @@
    js/content.js, so every field there is editable here.
    ========================================================================== */
 import { $, $$, esc, url, toast, showError, confirmDialog } from '../components.js';
-import { must, saveSetting, getSetting, SEED } from '../database.js';
+import { must, saveSetting, getSetting, SEED, invoke } from '../database.js';
 import { ctx, area } from './shell.js';
 import { roles } from './roles.js';
 import { passkeysAvailable, addPasskey, listPasskeys, removePasskey } from '../passkey.js';
@@ -20,11 +20,11 @@ import { drafts, review, usesDrafts, openDraft, revisionFromUrl, draftBar, draft
 /* Website settings: each section has its own permission category (web_site, web_home...; see api/lib/Access.php).
    Employees and collaborators save drafts that the administrator approves; the administrator edits directly. */
 const CAT = { site: 'web_site', theme: 'web_theme', nav: 'web_nav', footer: 'web_footer', 'page:home': 'web_home', 'page:about': 'web_about', 'page:story': 'web_story',
-  'page:founder': 'web_founder', 'page:fellowship': 'web_fellowship', 'page:privacy': 'web_privacy', support: 'web_support', tax: 'web_bills' };
+  'page:founder': 'web_founder', 'page:fellowship': 'web_fellowship', 'page:privacy': 'web_privacy', support: 'web_support', tax: 'web_bills', stats: 'web_home' };
 const canSee = (k) => ctx.isAdmin() || ctx.can(`${CAT[k]}.view`) || ctx.can(`${CAT[k]}.edit`);
 const PAGES = [
   ['site', 'Site & contact'], ['theme', 'Colours & logo'], ['nav', 'Navigation'], ['footer', 'Footer'],
-  ['page:home', 'Homepage'], ['page:about', 'About'], ['page:story', 'Founding story'], ['page:founder', 'Founder'],
+  ['page:home', 'Homepage'], ['stats', 'Homepage statistics'], ['page:about', 'About'], ['page:story', 'Founding story'], ['page:founder', 'Founder'],
   ['page:fellowship', 'Fellowship page'], ['page:privacy', 'Privacy & terms'], ['support', 'Support contacts (on bills)'],
 ];
 /* Administrator only: never shown to employees or collaborators, and refused by the server. */
@@ -33,6 +33,13 @@ const ADMIN_TABS = [
   ['payment_details', 'Bank & payment details'], ['tax', 'Bills: letterhead, GST, PAN & bank account'], ['__import', 'Import starter content'],
 ];
 const HASH = { password: '__password', roles: '__staff', bank: 'payment_details', bills: 'tax' };
+/* Homepage statistics: the website counts these itself (api/lib/Stats.php). The administrator chooses which are shown and may add
+   work done before or outside the website; "Your own number" lines show exactly what is typed. */
+const STAT_SOURCES = [['artworks', 'Artworks (published)'], ['collaborators', 'Collaborators (published)'], ['students', 'Student artists (with published work)'],
+  ['student_works', 'Student works published'], ['research_ongoing', 'Research projects under way'], ['research_completed', 'Research projects completed'],
+  ['publications', 'Publications'], ['papers', 'Research papers'], ['classes_held', 'Classes held (from the booking calendar)'], ['courses', 'Courses and workshops'],
+  ['consultations', 'Consultations completed'], ['custom', 'Your own number (typed below)']];
+const statItem = (source, show = true) => ({ source, label: '', add: 0, value: '', show });
 const EXTRA = {
   'page:fellowship': { title: 'A year inside the laboratory.', status: 'The first call for applications will be announced here and in the newsletter.', body: '' },
   'page:privacy': { body: '', updated: '' },
@@ -43,6 +50,7 @@ const EXTRA = {
     gst_quotes: false, gst_consultations: false, gst_artworks: false },
   support: { phone: '+91 7558702489', email: 'crdcoffice01@gmail.com', email_alt: 'crdcoffice01@crdc.co.in', note: '' },
   payment_details: { bank_details: '', payment_link: '', note: 'Advance payments are non-refundable once work has begun, unless agreed otherwise in writing.' },
+  stats: { show: true, title: 'CRDC in numbers', intro: '', items: ['artworks', 'collaborators', 'students', 'research_completed', 'publications', 'classes_held'].map((k) => statItem(k)) },
 };
 const HINTS = {
   expansion: 'Official expansion of “CRDC”. Leave empty until it is final — the site then shows only the acronym.',
@@ -158,6 +166,20 @@ async function editSetting(key, rev = null) {
   }
   let sig = key === 'tax' && !staff ? current?.signature || '' : null;
   if (key === 'tax') fields.forEach((f) => { const t = TAX_FIELDS[f.key]; if (t) { f.label = t[0]; f.hint = t[1]; f.full = f.full || f.key === 'tagline'; } });
+  let counts = '';
+  if (key === 'stats') {
+    fields = [{ key: 'show', label: 'Show “CRDC in numbers” on the homepage', type: 'checkbox' }, { key: 'title', label: 'Heading', full: true },
+      { key: 'intro', label: 'Short introduction (optional)', type: 'textarea', full: true, rows: 2 },
+      { key: 'items', label: 'Numbers, in the order shown', type: 'repeater', item: 'number', fields: [
+        { key: 'source', label: 'What to count', type: 'select', required: true, options: STAT_SOURCES },
+        { key: 'label', label: 'Label on the website', placeholder: 'Empty: the standard label' },
+        { key: 'add', label: 'Add work done outside the website', type: 'number', hint: 'For example classes held before online booking. Added to the count; 0 adds nothing.' },
+        { key: 'value', label: 'Your own number', placeholder: 'e.g. 12 or 1,200+', hint: 'Only for “Your own number”. Shown exactly as typed.' },
+        { key: 'show', label: 'Show', type: 'checkbox' }] }];
+    const live = await invoke('stats', {}).catch(() => null);
+    if (live) counts = `<div class="notice mb-2"><div><p class="mb-05"><strong>Counted from the database right now</strong> <span class="small muted">(numbers that come to 0 are not shown on the website)</span></p>
+      <table class="small stat-counts"><tbody>${STAT_SOURCES.filter(([k]) => k !== 'custom').map(([k, l]) => `<tr><td>${esc(l.replace(/ \(.*\)$/, ''))}</td><td class="num"><b>${esc(live.counts?.[k] ?? 0)}</b></td></tr>`).join('')}</tbody></table></div></div>`;
+  }
   const note = key === 'nav' ? 'The website menu is now built from Website → Site structure. This list is only used if the site structure cannot be loaded. ' : '';
   const buttons = staff
     ? (editable ? `<button class="btn small ghost" type="submit">Save draft</button>${draftButtons(rev)}` : rev?.status === 'pending' ? draftButtons(rev) : '')
@@ -165,7 +187,7 @@ async function editSetting(key, rev = null) {
       : '<button type="button" class="btn small ghost" data-history>History</button><button type="button" class="btn small ghost" data-reset>Restore starter text</button><button class="btn small" type="submit">Save</button>';
   $('[data-pane]').innerHTML = `${staff ? (editable || rev ? draftBar(rev) : '<div class="draft-bar"><strong>View only.</strong> Ask the administrator if you need to change this section.</div>')
       : reviewing ? `<div class="draft-bar">${statusPill(rev.status)} <span class="small">Reviewing a submission. Correct it if needed, then “Approve & publish”.</span></div>` : ''}
-    <form data-setting><fieldset class="plain" ${editable ? '' : 'disabled'}>${formHTML(fields, values)}${sig !== null ? sigHTML(sig) : ''}</fieldset>
+    ${counts}<form data-setting><fieldset class="plain" ${editable ? '' : 'disabled'}>${formHTML(fields, values)}${sig !== null ? sigHTML(sig) : ''}</fieldset>
     ${buttons ? `<div class="flex between mt-2 sticky-save"><span class="small muted">${note}${staff ? 'The website changes only after the administrator approves.' : reviewing ? '' : 'Changes appear on the website immediately after saving.'}</span>
     <div class="flex">${buttons}</div></div>` : ''}<div data-sp-status></div></form>`;
   const form = $('[data-setting]');
@@ -185,6 +207,8 @@ async function editSetting(key, rev = null) {
         if (v.gstin && v.state && v.gstin.slice(0, 2) !== stateCode(v.state)) throw new Error(`The GSTIN starts with ${v.gstin.slice(0, 2)}, but ${v.state} is state code ${stateCode(v.state)}`);
         if ((v.gst_quotes || v.gst_consultations || v.gst_artworks) && (!v.gstin || !v.state)) throw new Error('Add your GSTIN and state before switching GST on');
       }
+      if (key === 'stats') v.items = (v.items || []).map((it) => ({ source: it.source, label: (it.label || '').trim(), add: Math.max(0, Math.round(+it.add || 0)), value: (it.value || '').trim(), show: !!it.show }))
+        .filter((it) => it.source);
       const value = isList ? v.items.map((it) => ({ ...it, children: it.children?.filter((c) => c.label && c.href).length ? it.children.filter((c) => c.label && c.href) : undefined, href: it.children?.some((c) => c.label) ? undefined : it.href })) : v;
       return value;
   };

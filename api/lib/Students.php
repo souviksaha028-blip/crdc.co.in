@@ -58,6 +58,8 @@ final class Students
             'moderate' => self::moderate((string) ($b['id'] ?? ''), (string) ($b['decision'] ?? ''), $b['feedback'] ?? null),
             'admin_edit_post' => self::adminEditPost((string) ($b['id'] ?? ''), is_array($b['data'] ?? null) ? $b['data'] : []),
             'admin_delete_post' => self::adminDeletePost((string) ($b['id'] ?? '')),
+            'template' => ['template' => self::template(), 'default' => self::DEFAULT_LAYOUT, 'presets' => self::BG_PRESETS],
+            'set_template' => self::setTemplate(is_array($b['layout'] ?? null) ? $b['layout'] : []),
             'set_mode' => self::setMode((string) ($b['user_id'] ?? ''), (string) ($b['mode'] ?? '')),
             'suspend' => self::suspend((string) ($b['user_id'] ?? ''), $b['reason'] ?? null),
             'reactivate' => self::reactivate((string) ($b['user_id'] ?? '')),
@@ -191,6 +193,7 @@ final class Students
         if (!Db::isUuid($id)) return null;
         $p = Db::one('SELECT * FROM student_posts WHERE id = ?' . ($lock ? ' FOR UPDATE' : ''), [$id]);
         if ($p) foreach (['media', 'tags'] as $k) $p[$k] = self::json($p[$k]);
+        if ($p) $p['layout'] = $p['layout'] === null ? null : self::json($p['layout']);
         return $p;
     }
 
@@ -217,7 +220,7 @@ final class Students
     {
         return ['slug' => $p['slug'], 'title' => $p['title'], 'kind' => $p['kind'], 'discipline' => $p['discipline'], 'summary' => $p['summary'],
             'body' => $p['body'], 'cover' => $p['cover'], 'media' => self::json($p['media']), 'tags' => self::json($p['tags']), 'year' => $p['year'] === null ? null : (int) $p['year'],
-            'published_at' => $p['published_at'] ? Db::isoOut($p['published_at']) : null];
+            'published_at' => $p['published_at'] ? Db::isoOut($p['published_at']) : null, 'layout' => self::layoutOf($p)];
     }
 
     private static function keep(string $postId, string $action, string $status, array $data, ?string $note = null): void
@@ -354,11 +357,12 @@ final class Students
         Ctx::requireUser();
         $s = self::profile(Ctx::uid());
         if (!$s) return ['student' => null, 'terms_version' => self::TERMS_VERSION, 'kinds' => self::KINDS, 'can_enrol' => !Ctx::isStaff()];
-        $posts = array_map(function ($p) { $p['media'] = self::json($p['media']); $p['tags'] = self::json($p['tags']); return self::out($p); },
+        $posts = array_map(function ($p) { $p['media'] = self::json($p['media']); $p['tags'] = self::json($p['tags']); $p['layout'] = $p['layout'] === null ? null : self::json($p['layout']); return self::out($p); },
             Db::all('SELECT * FROM student_posts WHERE student_id = ? ORDER BY updated_at DESC', [Ctx::uid()]));
         $s['age'] = self::age($s['birth_date']); $s['minor'] = $s['age'] < self::ADULT;
         $pending = $s['status'] === 'pending_guardian' ? Db::one("SELECT status, created_at, expires_at FROM student_codes WHERE user_id = ? AND purpose = 'guardian' ORDER BY created_at DESC LIMIT 1", [Ctx::uid()]) : null;
-        return ['student' => self::out($s), 'posts' => $posts, 'guardian_request' => $pending ? self::out($pending) : null, 'terms_version' => self::TERMS_VERSION, 'kinds' => self::KINDS];
+        return ['student' => self::out($s), 'posts' => $posts, 'guardian_request' => $pending ? self::out($pending) : null, 'terms_version' => self::TERMS_VERSION, 'kinds' => self::KINDS,
+            'can_design' => self::canDesign($s), 'template' => self::template(), 'presets' => self::BG_PRESETS];
     }
 
     private static function sendCode(): array
@@ -493,7 +497,63 @@ final class Students
         return self::me();
     }
 
-    private static function postFields(array $d, string $uid, ?array $old): array
+    // ------------------------------------------------- homepage post design --
+    /** Backgrounds every student may pick (drawn by js/studentcard.js). */
+    public const BG_PRESETS = ['midnight', 'lapis', 'ivory', 'parchment', 'marble', 'ochre', 'terracotta', 'graphite'];
+    /** The design CRDC gives every post until it is changed (and always, for students under 18). */
+    public const DEFAULT_LAYOUT = ['bg' => ['kind' => 'preset', 'value' => 'midnight'], 'info' => 'left', 'valign' => 'center', 'text' => 'light', 'fit' => 'contain', 'scale' => 90];
+
+    /** The administrator's template (Admin → Student Community → Homepage template). */
+    public static function template(): array
+    {
+        $raw = Db::value("SELECT value FROM site_settings WHERE `key` = 'student_template'");
+        $t = is_string($raw) ? json_decode($raw, true) : null;
+        try { return is_array($t) ? self::layoutClean($t, null, true) : self::DEFAULT_LAYOUT; }
+        catch (\Throwable) { return self::DEFAULT_LAYOUT; }
+    }
+
+    /**
+     * Check a homepage post design. $uid: the student whose pictures may be used as a background
+     * ($admin = true: any picture in the media library or the site's own images).
+     */
+    private static function layoutClean(array $l, ?string $uid, bool $admin = false): array
+    {
+        $bg = is_array($l['bg'] ?? null) ? $l['bg'] : [];
+        $kind = in_array($bg['kind'] ?? '', ['preset', 'color', 'image'], true) ? $bg['kind'] : 'preset';
+        $value = (string) ($bg['value'] ?? '');
+        if ($kind === 'preset' && !in_array($value, self::BG_PRESETS, true)) $value = 'midnight';
+        if ($kind === 'color' && !preg_match('/^#[0-9a-f]{6}$/i', $value)) self::raise('Choose a background colour');
+        if ($kind === 'image') {
+            if ($admin) {
+                $path = (string) preg_replace('#^.*?/storage/v1/object/public/media/#', '', $value);
+                if (preg_match('#^assets/images/[A-Za-z0-9._/-]+\.(jpe?g|png|webp)$#i', $value) && !str_contains($value, '..')) $value = $value;
+                elseif (preg_match('#^[A-Za-z0-9._/-]+\.(jpe?g|png|webp|gif)$#i', $path) && !str_contains($path, '..')) $value = Storage::publicUrlFor($path);
+                else self::raise('Choose a background picture from the media library');
+            } else {
+                $value = (string) self::image($value, (string) $uid);
+                if ($value === '') self::raise('Choose a background picture');
+            }
+        }
+        $pick = fn(string $k, array $ok) => in_array($l[$k] ?? null, $ok, true) ? $l[$k] : self::DEFAULT_LAYOUT[$k];
+        $scale = (int) ($l['scale'] ?? 90);
+        return ['bg' => ['kind' => $kind, 'value' => $value], 'info' => $pick('info', ['left', 'right']), 'valign' => $pick('valign', ['top', 'center', 'bottom']),
+            'text' => $pick('text', ['light', 'dark']), 'fit' => $pick('fit', ['contain', 'cover']), 'scale' => max(50, min(100, $scale))];
+    }
+
+    /** The design shown on the website: the post's own (or CRDC's correction), else the template. */
+    private static function layoutOf(array $p): array
+    {
+        $l = is_array($p['layout'] ?? null) ? $p['layout'] : self::json($p['layout'] ?? null);
+        return $l ? $l + self::DEFAULT_LAYOUT : self::template();
+    }
+
+    /** Students aged 18 and over design their own post; younger students get CRDC's template. */
+    private static function canDesign(array $s): bool
+    {
+        return self::age($s['birth_date']) >= self::ADULT;
+    }
+
+    private static function postFields(array $d, string $uid, ?array $old, ?bool $design = false): array
     {
         $row = [];
         if ($old === null || array_key_exists('title', $d)) $row['title'] = self::text($d['title'] ?? null, 200, true, 'A title');
@@ -513,6 +573,11 @@ final class Students
             $row['media'] = $m;
         }
         if (array_key_exists('tags', $d)) $row['tags'] = self::list($d['tags'], 12, 40);
+        // Homepage post design. $design: true = the student may design it (18+), false = not (under 18:
+        // anything sent is ignored, CRDC's template is used), null = CRDC staff correcting it.
+        if (array_key_exists('layout', $d) && $design !== false) {
+            $row['layout'] = is_array($d['layout']) ? self::layoutClean($d['layout'], $uid, $design === null) : null;
+        }
         if (array_key_exists('year', $d)) {
             $y = $d['year'] === null || $d['year'] === '' ? null : (int) $d['year'];
             if ($y !== null && ($y < 1950 || $y > (int) date('Y') + 1)) self::raise('Enter a year like ' . date('Y'));
@@ -530,7 +595,7 @@ final class Students
             if ($id === '') {
                 $n = (int) Db::value('SELECT COUNT(*) FROM student_posts WHERE student_id = ?', [Ctx::uid()]);
                 if ($n >= 200) self::raise('You have reached 200 works. Delete old drafts first.');
-                $row = self::postFields($d, Ctx::uid(), null) + ['kind' => 'artwork', 'media' => [], 'tags' => []];
+                $row = self::postFields($d, Ctx::uid(), null, self::canDesign($s)) + ['kind' => 'artwork', 'media' => [], 'tags' => []];
                 $row += ['id' => Db::uuid(), 'student_id' => Ctx::uid(), 'slug' => self::slugFor('student_posts', $s['display_name'] . ' ' . $row['title']), 'status' => 'draft'];
                 Db::insertRow('student_posts', $row);
                 $p = self::post($row['id']);
@@ -540,7 +605,7 @@ final class Students
             $p = self::post($id, true);
             if (!$p || $p['student_id'] !== Ctx::uid()) self::raise('That work was not found', 404);
             if (!in_array($p['status'], self::EDITABLE, true)) self::raise('CRDC has ' . ($p['status'] === 'archived' ? 'archived' : 'put on hold') . ' this work, so it cannot be changed now. Contact CRDC if you have questions.', 409);
-            $ch = self::postFields($d, Ctx::uid(), $p);
+            $ch = self::postFields($d, Ctx::uid(), $p, self::canDesign($s));
             $note = null;
             // Changing published work: in "approval" mode it goes back to draft until CRDC approves it again.
             if ($p['status'] === 'published' && $s['publish_mode'] !== 'direct') { $ch['status'] = 'draft'; $note = 'Taken off the website until it is approved again.'; }
@@ -675,7 +740,7 @@ final class Students
         $p = self::post($id);
         if (!$p || $p['status'] === 'draft') self::raise('That work was not found', 404);
         $s = Db::one('SELECT s.*, u.email FROM student_profiles s JOIN users u ON u.id = s.user_id WHERE s.user_id = ?', [$p['student_id']]);
-        return ['post' => self::out($p), 'student' => self::staffView($s)] + self::history($id);
+        return ['post' => self::out($p), 'student' => self::staffView($s), 'card' => self::layoutOf($p), 'template' => self::template(), 'presets' => self::BG_PRESETS] + self::history($id);
     }
 
     private const DECISIONS = [
@@ -725,7 +790,7 @@ final class Students
         $out = Db::tx(function () use ($id, $data) {
             $p = self::post($id, true);
             if (!$p) self::raise('That work was not found', 404);
-            $ch = self::postFields($data, $p['student_id'], $p);
+            $ch = self::postFields($data, $p['student_id'], $p, null);
             if ($ch) Db::updateRow('student_posts', 'id', $id, $ch);
             $p2 = self::post($id);
             self::keep($id, 'admin_edit', $p2['status'], $p2, self::text($data['note'] ?? null, 500));
@@ -734,6 +799,17 @@ final class Students
         Activity::log(['action' => 'student.admin_edit', 'section' => 'students', 'entity' => 'student_posts', 'entity_id' => $id,
             'old' => array_intersect_key($out['old'], array_flip($out['changed'])), 'new' => array_intersect_key($out['new'], array_flip($out['changed'])), 'detail' => ['title' => $out['new']['title']]]);
         return ['post' => self::out($out['new'])];
+    }
+
+    /** The design every student under 18 gets (and every post nobody designed). Administrator only. */
+    private static function setTemplate(array $layout): array
+    {
+        self::adminOnly('change the student post template');
+        $old = self::template();
+        $t = self::layoutClean($layout, null, true);
+        Db::run("INSERT INTO site_settings (`key`, value) VALUES ('student_template', ?) ON DUPLICATE KEY UPDATE value = VALUES(value)", [json_encode($t, JSON_UNESCAPED_SLASHES)]);
+        Activity::log(['action' => 'student.template', 'section' => 'students', 'entity' => 'site_settings', 'entity_id' => 'student_template', 'old' => $old, 'new' => $t]);
+        return ['template' => $t];
     }
 
     private static function adminDeletePost(string $id): array

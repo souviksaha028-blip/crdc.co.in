@@ -25,8 +25,8 @@ namespace Crdc;
 final class Design
 {
     public const KEY = 'design:home';
-    /** The homepage sections that exist in index.html, in their original order. */
-    public const BUILTIN = ['opening', 'intro', 'vision', 'about', 'works', 'lab', 'consultancy', 'journal', 'gallery', 'collab', 'commission', 'publications', 'contact'];
+    /** The homepage sections that exist in index.html, in their order there (the master plan's order since Phase 2). */
+    public const BUILTIN = ['opening', 'publications', 'journal', 'students', 'working', 'papers', 'stats', 'intro', 'vision', 'about', 'works', 'lab', 'consultancy', 'gallery', 'collab', 'commission', 'contact'];
     public const TYPES = ['builtin', 'text', 'image', 'video', 'feed', 'spacer'];
     public const FEEDS = ['artworks', 'artwork_category', 'artwork_series', 'artwork_categories', 'collaborators', 'students', 'journal', 'services', 'workshops', 'research', 'exhibitions', 'classes', 'teaching'];
     private const SURFACES = ['marble', 'ivory', 'parchment', 'dark', 'lapis'];

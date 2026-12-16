@@ -7,6 +7,51 @@ import { getSetting, listArtworks, listEntries, listServiceCategories, submitReq
 import { captchaToken } from '../captcha.js';
 import { diaryCard, entryDay } from '../journal-view.js';
 import { applyDesign } from '../design.js';
+import { invoke } from '../database.js';
+
+/** Folio numbers (01, 02…) follow the order the sections are shown in, after the design and hidden sections. */
+export function folios() {
+  let n = 0;
+  $$('#main > section.folio').forEach((sec) => {
+    if (sec.hidden) return;
+    const spans = $$('.folio-n', sec);
+    const first = n + 1;
+    spans.forEach((s) => { n += 1; s.textContent = String(n).padStart(2, '0'); });
+    if (spans.length) sec.dataset.folio = `FOLIO ${String(first).padStart(2, '0')}`;
+  });
+}
+const previewing = () => document.documentElement.classList.contains('ds-preview');
+/** Show a section that has something to show (in the Design Studio preview, also an empty one, with a note). */
+function showSection(key, has, emptyNote) {
+  const sec = $(`[data-sec="${key}"]`); if (!sec) return;
+  if (has || previewing()) { if (!sec.hasAttribute('data-ds-hidden') || previewing()) sec.hidden = false; }
+  if (!has && previewing()) $('.wrap', sec).insertAdjacentHTML('beforeend', `<p class="small muted mt-2">${esc(emptyNote)} (This section stays hidden on the website until then.)</p>`);
+  folios();
+}
+
+/** Student Collaborations: the newest published student work, one every 3 seconds. */
+async function students() {
+  const box = $('[data-students]'); if (!box) return;
+  const r = await invoke('students', { action: 'public_list', limit: 12 }).catch(() => ({ posts: [] }));
+  const posts = (r.posts || []).filter((p) => p.student?.slug);
+  if (posts.length) { const { carousel } = await import('../studentcard.js'); carousel(box, posts); }
+  showSection('students', posts.length > 0, 'No student work is published yet.');
+}
+
+/** CRDC in numbers: counted by the server from the database (Settings → Homepage statistics). */
+async function stats() {
+  const box = $('[data-stats]'); if (!box) return;
+  const r = await invoke('stats', {}).catch(() => null);
+  const items = r?.items || [];
+  if (r) {
+    $('[data-stats-title]').textContent = r.title;
+    const intro = $('[data-stats-intro]'); intro.textContent = r.intro || ''; intro.hidden = !r.intro;
+  }
+  const fmt = (v) => (typeof v === 'number' ? v.toLocaleString('en-IN') : v);
+  box.innerHTML = items.map((it, i) => `<div class="stat reveal" style="--d:${i * 0.06}s"><dt>${esc(it.label)}</dt><dd>${esc(fmt(it.value))}</dd></div>`).join('');
+  showSection('stats', items.length > 0, 'No numbers to show yet.');
+  reveal($('[data-sec="stats"]'));
+}
 
 /** Fill [data-bind] elements with editable text from Admin → Website → Homepage */
 export function bindText(data, scope = document) {
@@ -91,7 +136,7 @@ async function wordmark() {
 function design() {
   const preview = new URLSearchParams(location.search).has('design-preview') && window.parent !== window;
   if (!preview) {
-    getSetting('design:home').then((d) => applyDesign(d)).catch((e) => console.warn('[crdc] design', e.message));
+    getSetting('design:home').then((d) => { applyDesign(d); folios(); }).catch((e) => console.warn('[crdc] design', e.message));
     return;
   }
   document.documentElement.classList.add('ds-preview');
@@ -100,6 +145,7 @@ function design() {
     if (e.origin !== location.origin || e.source !== window.parent || e.data?.type !== 'crdc-design') return;
     current = e.data.design;
     applyDesign(current, { preview: true, selected: e.data.selected || null });
+    folios();
     if (e.data.scroll) document.querySelector(`[data-ds="${CSS.escape(e.data.selected || '')}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   });
   // Choosing a section in the preview selects it in the studio; links do not leave the preview.
@@ -123,11 +169,22 @@ export async function render() {
   $('[data-pillars]').innerHTML = (home.pillars || []).map((p, i) => `
     <div class="pillar reveal" style="--d:${i * 0.08}s"><span class="num">0${i + 1}</span><h3>${esc(p.title)}</h3><p>${esc(p.text)}</p></div>`).join('');
 
-  const [concepts, works, categories, journal, gallery, pubs, materials] = await Promise.all([
+  students().catch((e) => console.warn('[crdc] students', e.message));
+  stats().catch((e) => console.warn('[crdc] stats', e.message));
+
+  const [concepts, works, categories, journal, gallery, pubs, materials, research, papers] = await Promise.all([
     listEntries('concepts'), listArtworks({ featured: true, limit: 10 }), listServiceCategories(),
     listEntries('journal', { order: 'date', limit: 5 }), listEntries('gallery', { limit: 8 }), listEntries('publications', { limit: 3 }),
-    listEntries('encyclopedia', { limit: 6 }),
+    listEntries('encyclopedia', { limit: 6 }), listEntries('research', { order: 'date', limit: 40 }).catch(() => []),
+    listEntries('publications', { category: 'Paper', order: 'date', limit: 3 }).catch(() => []),
   ]);
+
+  // What we are working on: research marked "Ongoing" in Admin → Research. Newly launched papers: publications of type "Paper".
+  const ongoing = research.filter((e) => e.data?.stage === 'Ongoing').slice(0, 3);
+  $('[data-working]').innerHTML = ongoing.map((e) => leafCard({ ...e, publish_at: null }, url('research-project.html?slug=' + encodeURIComponent(e.slug)))).join('');
+  showSection('working', ongoing.length > 0, 'Mark research as “Ongoing” to show it here.');
+  $('[data-papers]').innerHTML = papers.map((p) => leafCard({ ...p, category: p.data?.year ? `Paper · ${p.data.year}` : 'Paper', publish_at: p.publish_at }, url('publications.html#' + p.slug))).join('');
+  showSection('papers', papers.length > 0, 'Publications of the type “Paper” appear here.');
 
   $('[data-ideas]').innerHTML = concepts.map((c) => `<li class="reveal"><a href="${url('concept.html?slug=' + c.slug)}">${esc(c.title)}</a><span>${esc(c.subtitle || '')}</span></li>`).join('');
 

@@ -155,6 +155,7 @@ Colours, fonts, spacing, layout.
 | **406** | [`css/admin.css`](../css/admin.css) | Admin portal | 300s | 12.8 KB |
 | **407** | [`css/editor.css`](../css/editor.css) | CRDC Creative Editor (image, video, writing) and upload progress | Loaded on demand by #727 | 13.9 KB |
 | **408** | [`css/design.css`](../css/design.css) | Homepage Design Studio: backgrounds, custom sections, preview marks | index.html, #733 | 2.9 KB |
+| **409** | [`css/studentcard.css`](../css/studentcard.css) | Student post homepage card, design editor, homepage slideshow | #611 | 4.9 KB |
 
 ## 5 · JAVASCRIPT — SHARED / CORE (500–599) — folder js/
 
@@ -204,6 +205,7 @@ One file per group of public pages.
 | **608** | [`js/pages/collaborators.js`](../js/pages/collaborators.js) | Our Collaborators list, profile & story page; card used on the homepage | #137, #138, homepage | 8.9 KB |
 | **609** | [`js/pages/students.js`](../js/pages/students.js) | Student list, work, student and guardian pages | #139-#142 | 11.1 KB |
 | **610** | [`js/pages/topic.js`](../js/pages/topic.js) | Category pages and the Custom Material List | #143 | 6 KB |
+| **611** | [`js/studentcard.js`](../js/studentcard.js) | Student post homepage card: renderer, design editor (18+ / admin / template), 3-second slideshow | #409, #533, #731, #601 | 13 KB |
 
 ## 7 · JAVASCRIPT — ADMIN PORTAL CODE (700–799) — folder js/admin/
 
@@ -456,6 +458,7 @@ Runs on Hostinger beside the pages and replaces Supabase. Secrets are never in t
 | **1039** | [`api/lib/Design.php`](../api/lib/Design.php) | API: Homepage Design Studio (safe design format, staff locks, AI design assistant via Claude) | functions/v1/design | 32.5 KB |
 | **1040** | [`api/lib/Consult.php`](../api/lib/Consult.php) | API: consultant assignment (checks, emails, log), class and course scheduling | functions/v1/consult | 26.1 KB |
 | **1041** | [`api/lib/Structure.php`](../api/lib/Structure.php) | API: site structure (functions/v1/structure) | #940 #941 | 14 KB |
+| **1042** | [`api/lib/Stats.php`](../api/lib/Stats.php) | API: homepage statistics counted from the database (functions/v1/stats) + administrator adjustments | site_settings stats | 5 KB |
 
 ## Uploading changes to GitHub
 

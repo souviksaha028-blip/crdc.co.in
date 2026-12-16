@@ -5,16 +5,22 @@
    - All work: everything a student has sent in or published. Drafts stay private to the student.
    - Students: accounts, age group, guardian status, publishing mode (administrator only),
      suspend / reactivate (administrator only), what is shown publicly.
+   - Homepage card: each work's card in "Student Collaborations" on the homepage. The
+     administrator can correct a card's design, and sets the template used for students
+     under 18 (and for every work nobody designed).
    Every action is checked again on the server (api/lib/Students.php) and logged.
    ========================================================================== */
 import { $, $$, esc, url, fmtDate, toast, showError, dialog, confirmDialog, safeHTML } from '../components.js';
 import { invoke } from '../database.js';
 import { ctx, area } from './shell.js';
 import { table, panel } from './ui.js';
+import { layoutEditor, previewHTML, loadCardCss } from '../studentcard.js';
+import { pickAndUpload } from '../editor/media.js';
 
 const MODE_LABEL = { approval: 'Approval needed', direct: 'Publishes directly', restricted: 'Restricted' };
 const api = (action, body = {}) => invoke('students', { action, ...body });
-const TABS = [['review', 'Work to review'], ['work', 'All work'], ['students', 'Students']];
+const TABS = [['review', 'Work to review'], ['work', 'All work'], ['students', 'Students'], ['template', 'Homepage card template', true]];
+const uploadBg = async () => { const [r] = await pickAndUpload('image/*', { section: 'students' }); return r?.url || null; };
 const POST = {
   submitted: ['Waiting for approval', 'warn'], changes_requested: ['Changes requested', 'warn'], rejected: ['Not approved', 'danger'], published: ['Published', 'success'],
   held: ['On hold', 'warn'], hidden: ['Hidden', 'danger'], archived: ['Archived', 'info'],
@@ -35,14 +41,22 @@ const DECISIONS = [
 const NEEDS_NOTE = ['request_changes', 'reject'];
 
 async function openPost(id, reload) {
+  loadCardCss();
   const r = await api('admin_post', { id });
   const p = r.post; const s = r.student;
+  const own = !!p.layout;
   const acts = DECISIONS.filter(([, , perm, from]) => ctx.can(perm) && from.includes(p.status));
   const L = { create: 'Created', edit: 'Edited', submit: 'Submitted', publish: 'Published (direct)', withdraw: 'Withdrawn', approve: 'Approved', request_changes: 'Changes requested', reject: 'Rejected', hide: 'Hidden', hold: 'Put on hold', archive: 'Archived', restore: 'Restored', admin_edit: 'Edited by CRDC' };
   const d = panel({
     title: p.title,
     body: `<div class="draft-bar">${pill(POST, p.status)} <span class="small">${esc(s.display_name)} · ${esc(s.age_group)} · ${esc(MODE_LABEL[s.publish_mode] || s.publish_mode)}${s.status !== 'active' ? ' · account ' + esc(ACCOUNT[s.status]?.[0] || s.status) : ''}</span></div>
       ${p.admin_feedback ? `<p class="small"><strong>Last note to the student:</strong> ${esc(p.admin_feedback)}</p>` : ''}
+      <h3 class="form-heading">Homepage card</h3>
+      <p class="small muted">${own ? (s.age_group === '18+' ? 'Designed by the student (or corrected by CRDC).' : 'Corrected by CRDC.') : `CRDC’s template${s.age_group === '13–17' ? ' (students under 18 always start from it)' : ''}.`}
+        This is how the work appears in “Student Collaborations” on the homepage once it is published.</p>
+      <div data-card>${previewHTML(p, r.card, s.display_name)}</div>
+      ${ctx.isAdmin() ? `<div class="flex mt-1"><button type="button" class="btn small ghost" data-card-edit>Adjust the card</button>${own ? '<button type="button" class="link small" data-card-reset>Use CRDC’s template</button>' : ''}</div>` : ''}
+      <h3 class="form-heading">The work</h3>
       <article class="student-work-preview">${p.cover ? `<img src="${esc(p.cover)}" alt="" style="max-width:100%;max-height:360px">` : ''}
         <p class="eyebrow mt-1">${esc([KIND[p.kind], p.discipline, p.year].filter(Boolean).join(' · '))}</p>${p.summary ? `<p class="lede">${esc(p.summary)}</p>` : ''}
         <div class="prose">${safeHTML(p.body || '')}</div>
@@ -55,6 +69,16 @@ async function openPost(id, reload) {
   d.addEventListener('click', async (e) => {
     const b = e.target.closest('[data-decide]');
     try {
+      if (e.target.closest('[data-card-edit]')) {
+        const done = await editCard(p, r, s);
+        if (done) { d.close(); d.remove(); reload(); openPost(id, reload).catch(showError); }
+        return;
+      }
+      if (e.target.closest('[data-card-reset]') && await confirmDialog('Use CRDC’s template?', 'The design made for this work is removed. The work keeps its words and pictures.', 'Use the template')) {
+        await api('admin_edit_post', { id, data: { layout: null, note: 'Homepage card set back to CRDC’s template.' } });
+        toast('Saved.', 'success'); d.close(); d.remove(); reload(); openPost(id, reload).catch(showError);
+        return;
+      }
       if (b) {
         const k = b.dataset.decide;
         const fb = await dialog({ title: DECISIONS.find((x) => x[0] === k)[1], body: `<div class="field"><label for="fb">Note to the student${NEEDS_NOTE.includes(k) ? ' *' : ' (optional)'}</label><textarea id="fb" rows="3" data-fb></textarea></div><p class="small muted">The student is told by email and in their account.</p>`,
@@ -68,6 +92,38 @@ async function openPost(id, reload) {
       }
     } catch (err) { showError(err, $('[data-sp-status]', d)); }
   });
+}
+
+/** The administrator corrects a work's homepage card. Resolves true when saved. */
+function editCard(p, r, s) {
+  return new Promise((resolve) => {
+    let ed = null;
+    const pics = [p.cover, ...(p.media || []).map((m) => m.src)];
+    panel({
+      title: `Homepage card — ${p.title}`,
+      body: `<p class="small muted">The student is told that CRDC adjusted the card. Their words and pictures are not changed.</p><div data-ed></div>
+        <div class="field mt-1"><label for="cn">Note to the student (optional)</label><input id="cn" data-note maxlength="500"></div>`,
+      saveLabel: 'Save the card',
+      onOpen: (d) => { ed = layoutEditor($('[data-ed]', d), { layout: r.card, template: r.template, getPost: () => p, name: s.display_name, images: () => pics, upload: uploadBg }); },
+      onSave: async (d) => {
+        await api('admin_edit_post', { id: p.id, data: { layout: ed.get(), note: $('[data-note]', d).value.trim() || 'Homepage card adjusted by CRDC.' } });
+        toast('Card saved.', 'success'); resolve(true);
+      },
+    }).addEventListener('close', () => resolve(false));
+  });
+}
+
+/** CRDC's card design: used for students under 18 and for every work nobody designed. */
+async function templateTab(el) {
+  const [{ template }, list] = await Promise.all([api('template'), api('public_list', { limit: 1 }).catch(() => ({ posts: [] }))]);
+  const sample = list.posts?.[0] || { title: 'Title of the work', kind: 'artwork', discipline: 'Painting', summary: 'A short description of the work appears here.' };
+  el.innerHTML = `<p class="small muted">Students under 18 always get this design. Older students start from it and can change it. Works that already have their own design keep it.
+      ${list.posts?.[0] ? 'The preview shows the newest published work.' : 'The preview uses placeholder words until a work is published.'}</p>
+    <div data-ed class="mt-1"></div><div class="flex mt-2"><button type="button" class="btn small" data-save>Save template</button><span class="small" data-st></span></div>`;
+  const ed = layoutEditor($('[data-ed]', el), { layout: template, template, getPost: () => sample, name: sample.student?.display_name || 'Student name', images: () => [sample.cover], upload: uploadBg });
+  $('[data-save]', el).onclick = async () => {
+    try { await api('set_template', { layout: ed.get() }); toast('Template saved.', 'success'); } catch (err) { showError(err, $('[data-st]', el)); }
+  };
 }
 
 async function workTab(el, status) {
@@ -150,11 +206,13 @@ function studentPanel(s, admin, reload) {
 export async function render() {
   const root = area();
   const want = new URLSearchParams(location.search).get('tab') || 'review';
-  const tab = TABS.some(([k]) => k === want) ? want : 'review';
-  root.innerHTML = `<nav class="admin-tabs" aria-label="Student Community">${TABS.map(([k, l]) => `<a href="?tab=${k}" data-tab="${k}" class="${k === tab ? 'is-active' : ''}">${esc(l)}</a>`).join('')}</nav>
+  const tabs = TABS.filter(([, , adminOnly]) => !adminOnly || ctx.isAdmin());
+  const tab = tabs.some(([k]) => k === want) ? want : 'review';
+  root.innerHTML = `<nav class="admin-tabs" aria-label="Student Community">${tabs.map(([k, l]) => `<a href="?tab=${k}" data-tab="${k}" class="${k === tab ? 'is-active' : ''}">${esc(l)}</a>`).join('')}</nav>
     <p class="small muted">Students own their work. Drafts stay private to them; you see what they send in or publish. Each work’s history is kept.</p><div data-tab-body></div>`;
   $$('[data-tab]', root).forEach((a) => { a.onclick = (e) => { e.preventDefault(); history.replaceState(null, '', `?tab=${a.dataset.tab}`); render().catch(showError); }; });
   const body = $('[data-tab-body]', root);
   if (tab === 'students') await studentsTab(body);
+  else if (tab === 'template') { loadCardCss(); await templateTab(body); }
   else await workTab(body, tab === 'review' ? 'submitted' : '');
 }
