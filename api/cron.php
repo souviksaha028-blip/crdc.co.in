@@ -3,7 +3,8 @@
 //
 // hPanel → Advanced → Cron Jobs, every 5 minutes:
 //   /usr/bin/php /home/<user>/domains/<domain>/public_html/api/cron.php
-// Releases expired payment holds, and removes old sign-in attempts and ended sessions.
+// Releases expired payment holds, completes classes the client did not confirm in time,
+// and removes old sign-in attempts and ended sessions.
 declare(strict_types=1);
 
 namespace Crdc;
@@ -27,6 +28,9 @@ try {
         Db::run('DELETE FROM login_attempts WHERE created_at < UTC_TIMESTAMP(6) - INTERVAL 1 DAY');
         Db::run('DELETE FROM auth_sessions WHERE expires_at < UTC_TIMESTAMP(6)');
         Db::run('DELETE FROM auth_tokens WHERE expires_at < UTC_TIMESTAMP(6) - INTERVAL 1 DAY');
+        // Classes the teacher marked completed and the client did not answer within the set days (30).
+        $n = Completion::autoComplete();
+        if ($n) echo "auto-completed $n booking(s)", PHP_EOL;
     });
     // Video edits waiting for the server (Creative Editor), one at a time, for at most ~4 minutes.
     $jobs = Media::runJobs(240);

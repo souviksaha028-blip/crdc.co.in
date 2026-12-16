@@ -142,6 +142,7 @@ Staff only: crdc.co.in/admin/… Each page's code is in js/admin/ (700s), style 
 | **324** | [`admin/consultants.html`](../admin/consultants.html) | Consultants admin page | Code: js/admin/consultants.js (#735) | 1.2 KB |
 | **325** | [`admin/structure.html`](../admin/structure.html) | Site structure admin page | Code: js/admin/structure.js (#736) | 1.2 KB |
 | **326** | [`admin/gallery.html`](../admin/gallery.html) | Gallery admin page | Code: js/admin/gallery.js (#737) | 1.2 KB |
+| **327** | [`admin/classes.html`](../admin/classes.html) | My classes admin page (teachers confirm completed classes) | Code: js/admin/classes.js (#738) | 1.2 KB |
 
 ## 4 · DESIGN / STYLE — CSS (400–499) — folder css/
 
@@ -208,6 +209,7 @@ One file per group of public pages.
 | **609** | [`js/pages/students.js`](../js/pages/students.js) | Student list, work, student and guardian pages | #139-#142 | 11.1 KB |
 | **610** | [`js/pages/topic.js`](../js/pages/topic.js) | Category pages and the Custom Material List | #143 | 6 KB |
 | **611** | [`js/studentcard.js`](../js/studentcard.js) | Student post homepage card: renderer, design editor (18+ / admin / template), 3-second slideshow | #409, #533, #731, #601 | 13 KB |
+| **612** | [`js/workflow.js`](../js/workflow.js) | Booking workflow record: approval, teacher completion, client confirmation | #1046 | 2.5 KB |
 
 ## 7 · JAVASCRIPT — ADMIN PORTAL CODE (700–799) — folder js/admin/
 
@@ -250,6 +252,7 @@ One file per group of public pages.
 | **735** | [`js/admin/consultants.js`](../js/admin/consultants.js) | Consultants: profile, services they lead, staff account, daily limit, automatic assignment | #324 | 4.6 KB |
 | **736** | [`js/admin/structure.js`](../js/admin/structure.js) | Site structure: main headings, subheadings, menu, publish, reorder | #325 | 8 KB |
 | **737** | [`js/admin/gallery.js`](../js/admin/gallery.js) | Gallery manager: feature, hide, captions, order of collected pictures | #326 #1043 | 6 KB |
+| **738** | [`js/admin/classes.js`](../js/admin/classes.js) | My classes: a teacher's assigned bookings, Class completed | #327 #1046 #612 | 4.9 KB |
 
 ## 8 · PICTURES, LOGOS, FONTS, VIDEO (800–899) — folder assets/
 
@@ -391,6 +394,7 @@ Runs on Supabase, not on the website host. Change only if you know SQL/Deno.
 | **940** | [`database/mysql/structure.sql`](../database/mysql/structure.sql) | Site structure table (site_categories) | api/setup.php | 2.6 KB |
 | **941** | [`database/mysql/structure_seed.php`](../database/mysql/structure_seed.php) | Starting site structure: four folders and other headings | api/setup.php | 3 KB |
 | **942** | [`database/mysql/gallery.sql`](../database/mysql/gallery.sql) | Gallery choices table (gallery_items): captions, hidden, featured, order | api/setup.php | 1 KB |
+| **943** | [`database/mysql/cities.sql`](../database/mysql/cities.sql) | Cities for in-person sessions and the services offered in each | #1045 | 2.0 KB |
 
 ## 10 · TOOLS, GUIDES, SITE FILES (930–999)
 
@@ -465,6 +469,10 @@ Runs on Hostinger beside the pages and replaces Supabase. Secrets are never in t
 | **1042** | [`api/lib/Stats.php`](../api/lib/Stats.php) | API: homepage statistics counted from the database (functions/v1/stats) + administrator adjustments | site_settings stats | 5 KB |
 | **1043** | [`api/lib/Gallery.php`](../api/lib/Gallery.php) | API: gallery collected from published content (functions/v1/gallery) | #942 | 10 KB |
 | **1044** | [`api/lib/Commission.php`](../api/lib/Commission.php) | API: commission portal: private project record, history, portfolio draft (functions/v1/commission) | requests.project | 10 KB |
+| **1045** | [`api/lib/Cities.php`](../api/lib/Cities.php) | API: cities for in-person sessions (functions/v1/cities) | #943 | 8.2 KB |
+| **1046** | [`api/lib/Completion.php`](../api/lib/Completion.php) | API: approval and class-completion workflow, 30-day auto-complete (functions/v1/completion) | #612 #738 | 15 KB |
+| **1047** | [`api/lib/Pdf.php`](../api/lib/Pdf.php) | API: small PDF writer (A4, Helvetica) for invoices | #1048 | 6.9 KB |
+| **1048** | [`api/lib/Invoice.php`](../api/lib/Invoice.php) | API: invoice PDF download and email attachment (functions/v1/invoice) | #1047 #1011 | 14 KB |
 
 ## Uploading changes to GitHub
 

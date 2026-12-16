@@ -1568,7 +1568,7 @@ await step('consultants: clients see names only; automatic assignment picks a fr
   assert.equal(ok(await admin.from('bookings').select('consultant_id').eq('id', b.booking.id).single()).consultant_id, sita.id, 'the second consultant takes the same time');
   await payHold(bob, b);
   assert.equal(await codeOf(await hold(alice, { service_id: p7.id, starts_at: slot9 })), 'SLOT_UNAVAILABLE', 'both consultants are busy');
-  assert.ok(await codeless('alice@example.com', /consultation is confirmed/i));
+  assert.ok(await codeless('alice@example.com', /booking is confirmed/i));
   assert.ok(await codeless('ravi@example.com', /assigned to you/i), 'the consultant is told');
   // On leave: only Ravi can take day 10
   const s10 = ok(await anon.rpc('get_available_slots', { p_service: p7.id, p_date: ist(10) }))[0].starts_at;
@@ -1944,6 +1944,153 @@ await step('conservation requests and the commission portal: private project rec
   assert.ok(ok(await gal(anon, { action: 'list', category: 'commission' })).items.some((i) => i.src === 'media/edited/2026-12/done.jpg'), 'and in the gallery');
   assert.match(await msgOf(await cms(boss, { action: 'portfolio', id: req.id, title: 'Again' })), /already in the portfolio/);
   ok(await manage(boss, { action: 'update', user_id: emmaId, permissions: ['content.view'] }));
+});
+
+// ---------------------------------- consultancy & teaching workflow (master plan phase 4) --
+const cities = (c, body) => c.functions.invoke('cities', { body });
+const wf = (c, body) => c.functions.invoke('completion', { body });
+const mailTo = async (to, re) => {
+  for (let i = 0; i < 20; i++) {
+    const list = await (await fetch(`${MAIL}/api/v1/search?query=${encodeURIComponent('to:' + to)}`)).json();
+    const m = (list.messages || []).find((x) => re.test(x.Subject));
+    if (m) return (await fetch(`${MAIL}/api/v1/message/${m.ID}`)).json();
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  return null;
+};
+const runCron = () => import('node:child_process').then(({ execFileSync }) =>
+  execFileSync('php', [new URL('../cron.php', import.meta.url).pathname], { env: { ...process.env }, encoding: 'utf8' }));
+let p4, kolkata, delhi, p4Book, emmaCon, p4Slots = [];
+
+await step('cities: managed by the administrator, services per city, in-person bookings only where offered', async () => {
+  ok(await settings(boss, { approval_all: true, auto_complete_days: 30, max_advance_days: 14, release_mode: 'rolling', release_until: null }));
+  p4 = ok(await boss.from('services').insert({ slug: 'p4-watercolour', title: 'Watercolour lesson', duration_min: 60, price_paise: 120000, modes: ['online', 'in_person'] }).select().single());
+  for (let d = 2; d <= 13 && p4Slots.length < 4; d++) {
+    const s = ok(await anon.rpc('get_available_slots', { p_service: p4.id, p_date: ist(d) }));
+    p4Slots.push(...s.slice(0, 4 - p4Slots.length).map((x) => x.starts_at));
+  }
+  assert.ok(p4Slots.length >= 2, 'open slots for the workflow tests');
+  assert.equal(ok(await cities(anon, { action: 'list' })).any_open, false);
+  await denied(cities(nina, { action: 'save', row: { name: 'Kolkata' } }), 'staff without pricing.manage cannot add cities');
+  await denied(cities(alice, { action: 'admin' }), 'customers cannot see the admin list');
+  kolkata = ok(await cities(boss, { action: 'save', row: { name: 'Kolkata', state: 'West Bengal', venue: 'Salt Lake studio' }, services: [p4.id] })).id;
+  delhi = ok(await cities(boss, { action: 'save', row: { name: 'Delhi', state: 'Delhi' }, services: [] })).id;
+  assert.match(await msgOf(await cities(boss, { action: 'save', row: { name: 'Kolkata', state: 'West Bengal' } })), /already on the list/);
+  assert.match(await msgOf(await cities(boss, { action: 'save', row: { name: 'Pune' }, services: [p7.id] })), /offered in person/, 'an online-only service cannot be offered in a city');
+  const pub = ok(await cities(anon, { action: 'list', service_id: p4.id }));
+  assert.equal(pub.any_open, true);
+  assert.deepEqual(pub.cities.map((c) => c.name), ['Kolkata'], 'only cities that offer the service');
+  assert.ok(!('venue' in pub.cities[0]), 'the venue is told after booking, not listed publicly');
+  assert.match(await msgOf(await hold(alice, { service_id: p4.id, starts_at: p4Slots[0], mode: 'in_person' })), /Choose the city/);
+  assert.match(await msgOf(await hold(alice, { service_id: p4.id, starts_at: p4Slots[0], mode: 'in_person', city_id: delhi })), /not offered in person in that city/);
+  ok(await cities(boss, { action: 'save', row: { id: kolkata, name: 'Kolkata', state: 'West Bengal', venue: 'Salt Lake studio', open_from: ist(20) }, services: [p4.id] }));
+  assert.match(await msgOf(await hold(alice, { service_id: p4.id, starts_at: p4Slots[0], mode: 'in_person', city_id: kolkata })), /not open on that date/);
+  ok(await cities(boss, { action: 'save', row: { id: kolkata, name: 'Kolkata', state: 'West Bengal', venue: 'Salt Lake studio' }, services: [p4.id] }));
+  assert.ok(ok(await hold(alice, { service_id: p4.id, starts_at: p4Slots[1], mode: 'online' })).booking.id, 'online needs no city');
+  await mysql(`UPDATE bookings SET status = 'cancelled' WHERE service_id = '${p4.id}'`);
+  ok(await cities(boss, { action: 'delete', id: delhi }));
+  await denied(cities(nina, { action: 'delete', id: kolkata }), 'only the administrator deletes cities');
+});
+
+await step('paid booking: awaiting administrative approval, invoice PDF emailed separately from the confirmation', async () => {
+  const r = ok(await hold(alice, { service_id: p4.id, starts_at: p4Slots[0], mode: 'in_person', city_id: kolkata, name: 'Alice' }));
+  p4Book = r.booking.id;
+  const v = await payHold(alice, r);
+  assert.equal(v.booking.status, 'pending_approval', 'every paid booking waits for approval');
+  const b = ok(await alice.from('bookings').select('status, payment_status, city_id').eq('id', p4Book).single());
+  assert.deepEqual(b, { status: 'pending_approval', payment_status: 'paid', city_id: kolkata });
+  const rec = ok(await wf(alice, { action: 'record', booking_id: p4Book })).booking;
+  assert.equal(rec.stage.label, 'Payment received – awaiting administrative approval');
+  assert.equal(rec.city.name, 'Kolkata');
+  const conf = await mailTo('alice@example.com', /awaiting administrative approval/);
+  assert.ok(conf, 'booking confirmation email');
+  const invMail = await mailTo('alice@example.com', /^Invoice CRDC\//);
+  assert.ok(invMail, 'a separate invoice email');
+  assert.ok(invMail.Attachments.some((a) => /\.pdf$/.test(a.FileName) && a.ContentType === 'application/pdf' && a.Size > 800), 'with the invoice PDF attached');
+  assert.ok(!(conf.Attachments || []).length, 'the confirmation itself has no attachment');
+});
+
+await step('invoice PDF: the client and staff can download it, nobody else', async () => {
+  const inv = ok(await alice.from('invoices').select('id, number').eq('ref_id', p4Book).single());
+  const pdf = ok(await alice.functions.invoke('invoice', { body: { action: 'pdf', id: inv.id } }));
+  const bytes = Buffer.from(pdf.pdf, 'base64');
+  assert.equal(bytes.subarray(0, 5).toString(), '%PDF-');
+  assert.ok(bytes.toString('latin1').includes(inv.number), 'the invoice number is in the document');
+  assert.ok(bytes.toString('latin1').trimEnd().endsWith('%%EOF'));
+  assert.equal(pdf.filename, 'Invoice-' + inv.number.replace(/[^A-Za-z0-9-]+/g, '-') + '.pdf');
+  await denied(bob.functions.invoke('invoice', { body: { action: 'pdf', id: inv.id } }), 'another client cannot');
+  await denied(anon.functions.invoke('invoice', { body: { action: 'pdf', id: inv.id } }), 'nor a visitor');
+  assert.ok(ok(await boss.functions.invoke('invoice', { body: { action: 'pdf', id: inv.id } })).pdf.length > 1000);
+});
+
+await step('teacher role: approval, assignment, "Class completed" only by the assigned teacher, then the client confirms', async () => {
+  ok(await manage(boss, { action: 'update', user_id: ninaId, permissions: ['bookings.view', 'bookings.settings'] }));
+  // Emma becomes a Teacher: a staff account linked to a consultant
+  assert.match(await msgOf(await manage(boss, { action: 'update', user_id: emmaId, staff_type: 'principal' })), /account type/);
+  ok(await manage(boss, { action: 'update', user_id: emmaId, staff_type: 'teacher' }));
+  emmaCon = ok(await boss.from('consultants').insert({ name: 'Emma (teacher)', user_id: emmaId, auto_assign: false }).select().single());
+  const me = ok(await emma.functions.invoke('my-access', { body: {} }));
+  assert.equal(me.staff_type, 'teacher'); assert.equal(me.is_teacher, true);
+  assert.equal(ok(await nina.functions.invoke('my-access', { body: {} })).is_teacher, false);
+  assert.equal(st(await wf(bob, { action: 'my_classes' })), 403, 'clients have no class list');
+  ok(await consult(boss, { action: 'assign', booking_id: p4Book, consultant_id: emmaCon.id }));
+  assert.match(await msgOf(await wf(emma, { action: 'teacher_complete', booking_id: p4Book })), /not been approved/);
+  // The administrator approves: recorded, and the client is told
+  ok(await boss.from('bookings').update({ status: 'confirmed' }).eq('id', p4Book));
+  assert.ok(await mailTo('alice@example.com', /approved/), 'approval email');
+  let rec = ok(await wf(alice, { action: 'record', booking_id: p4Book })).booking;
+  assert.ok(rec.approved_at); assert.equal(rec.teacher, 'Emma (teacher)'); assert.equal(rec.stage.label, 'Approved – teacher assigned');
+  assert.match(await msgOf(await wf(emma, { action: 'teacher_complete', booking_id: p4Book })), /once it has started/);
+  await mysql(`UPDATE bookings SET starts_at = UTC_TIMESTAMP(6) - INTERVAL 3 HOUR, ends_at = UTC_TIMESTAMP(6) - INTERVAL 2 HOUR WHERE id = '${p4Book}'`);
+  assert.match(await msgOf(await wf(alice, { action: 'student_confirm', booking_id: p4Book, happened: true })), /not confirmed this session yet/);
+  assert.equal(st(await wf(nina, { action: 'teacher_complete', booking_id: p4Book })), 403, 'staff without bookings.edit, not the teacher');
+  assert.equal(st(await wf(bob, { action: 'teacher_complete', booking_id: p4Book })), 403);
+  // Clients cannot write the workflow fields themselves
+  await denied(alice.from('bookings').update({ teacher_completed_at: new Date().toISOString() }).eq('id', p4Book).select().single(), 'no direct writes');
+  const mine = ok(await wf(emma, { action: 'my_classes' }));
+  assert.ok(mine.classes.find((c) => c.id === p4Book).can_complete);
+  ok(await wf(emma, { action: 'teacher_complete', booking_id: p4Book, note: 'Washes and glazing' }));
+  assert.match(await msgOf(await wf(emma, { action: 'teacher_complete', booking_id: p4Book })), /already confirmed/);
+  assert.ok(await mailTo('alice@example.com', /Please confirm your session/), 'the client is asked to confirm');
+  rec = ok(await wf(alice, { action: 'record', booking_id: p4Book })).booking;
+  assert.ok(rec.teacher_completed_at && rec.stage.auto_on, 'teacher confirmation date and the automatic completion date');
+  assert.equal(rec.completion_note, 'Washes and glazing');
+  assert.equal(st(await wf(bob, { action: 'record', booking_id: p4Book })), 403);
+  assert.equal(st(await wf(bob, { action: 'student_confirm', booking_id: p4Book, happened: true })), 403, 'only the client who booked');
+  assert.match(await msgOf(await wf(alice, { action: 'student_confirm', booking_id: p4Book, happened: false })), /what happened/);
+  ok(await wf(alice, { action: 'student_confirm', booking_id: p4Book, happened: true }));
+  const fin = ok(await boss.from('bookings').select('status, student_response, student_confirmed_at, auto_completed_at').eq('id', p4Book).single());
+  assert.equal(fin.status, 'completed'); assert.equal(fin.student_response, 'confirmed'); assert.ok(fin.student_confirmed_at); assert.equal(fin.auto_completed_at, null);
+  assert.match(await msgOf(await wf(alice, { action: 'student_confirm', booking_id: p4Book, happened: true })), /already completed/);
+});
+
+await step('no answer from the client: completed automatically after the set days; a reported problem is not', async () => {
+  if (!(await bob.auth.getSession()).data.session) ok(await bob.auth.signInWithPassword({ email: 'bob@example.com', password: pw }));
+  const made = [];
+  for (const t of p4Slots.slice(1, 3)) {
+    const r = ok(await hold(bob, { service_id: p4.id, starts_at: t, mode: 'in_person', city_id: kolkata, name: 'Bob' }));
+    await payHold(bob, r); made.push(r.booking.id);
+    ok(await consult(boss, { action: 'assign', booking_id: r.booking.id, consultant_id: emmaCon.id }));
+    ok(await boss.from('bookings').update({ status: 'confirmed' }).eq('id', r.booking.id));
+  }
+  await mysql(`UPDATE bookings SET starts_at = UTC_TIMESTAMP(6) - INTERVAL 40 DAY, ends_at = UTC_TIMESTAMP(6) - INTERVAL 40 DAY + INTERVAL 1 HOUR WHERE id IN ('${made.join("','")}')`);
+  for (const id of made) ok(await wf(emma, { action: 'teacher_complete', booking_id: id }));
+  ok(await wf(bob, { action: 'student_confirm', booking_id: made[1], happened: false, note: 'The teacher did not come' }));
+  // Only the administrator sets the number of days
+  await denied(settings(nina, { auto_complete_days: 1 }), 'staff cannot change the automatic completion');
+  await denied(settings(nina, { approval_all: false }), 'or switch approval off');
+  assert.ok((await settings(boss, { auto_complete_days: 0 })).error, 'at least one day');
+  await mysql(`UPDATE bookings SET teacher_completed_at = UTC_TIMESTAMP(6) - INTERVAL 29 DAY WHERE id IN ('${made.join("','")}')`);
+  runCron();
+  assert.equal(await mysql(`SELECT status FROM bookings WHERE id = '${made[0]}'`), 'confirmed', 'not before the 30 days');
+  ok(await settings(boss, { auto_complete_days: 28 }));
+  const out = await runCron();
+  assert.match(out, /auto-completed 1 booking/);
+  const a = ok(await boss.from('bookings').select('status, auto_completed_at, student_response').eq('id', made[0]).single());
+  assert.equal(a.status, 'completed'); assert.ok(a.auto_completed_at); assert.equal(a.student_response, null);
+  assert.equal(await mysql(`SELECT status FROM bookings WHERE id = '${made[1]}'`), 'confirmed', 'a reported problem waits for CRDC');
+  assert.equal(ok(await wf(bob, { action: 'record', booking_id: made[0] })).booking.stage.label, 'Completed (confirmed automatically)');
+  ok(await settings(boss, { auto_complete_days: 30, approval_all: false }));
 });
 
 await step('administrator: full access, sees bank details, old section permissions still understood', async () => {

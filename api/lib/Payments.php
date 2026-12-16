@@ -36,7 +36,7 @@ final class Payments
                     }
                     if (in_array($b['status'], ['pending_payment', 'expired'], true)) {
                         if (Booking::canConfirm($b)) {
-                            $approval = (bool) Db::value('SELECT requires_approval FROM services WHERE id = ?', [$b['service_id']]);
+                            $approval = Booking::needsApproval(['requires_approval' => (bool) Db::value('SELECT requires_approval FROM services WHERE id = ?', [$b['service_id']])]);
                             $b = Db::updateRow('bookings', 'id', $b['id'], ['payment_status' => 'paid', 'status' => $approval ? 'pending_approval' : 'confirmed']);
                         } else {
                             // The hold expired and the slot was taken before payment arrived:
@@ -52,7 +52,7 @@ final class Payments
                     $when = (new \DateTimeImmutable($b['starts_at']))->setTimezone(new \DateTimeZone('Asia/Kolkata'))->format('d M Y H:i');
                     $items = [['label' => $b['service_title'] . ' — ' . $when . ' IST', 'amount_paise' => $p['amount_paise']]];
                     $billed = ['name' => $b['customer_name'], 'email' => $b['customer_email'], 'phone' => $b['customer_phone']];
-                    Hooks::notify($p['user_id'], 'Booking confirmed', $b['service_title'] . ' · ' . $b['code'], 'customer/bookings.html');
+                    Hooks::notify($p['user_id'], $b['status'] === 'pending_approval' ? 'Payment received – awaiting approval' : 'Booking confirmed', $b['service_title'] . ' · ' . $b['code'], 'customer/bookings.html');
                     break;
                 case 'order':
                     $o = Db::updateRow('orders', 'id', $p['ref_id'], ['status' => 'paid', 'paid_at' => Db::now()]);
@@ -145,6 +145,7 @@ final class Payments
                     } elseif (!$done) {
                         CustomBooking::confirmedMessages($b, $p, $inv ?: null);
                     }
+                    if (!$done && $result['status'] === 'paid') self::sendInvoice($p);
                     if (!$done) self::audit($p['user_id'], 'email.payment', 'booking', $p['id']);
                     return $result;
                 }
@@ -175,8 +176,8 @@ final class Payments
                     $svc = $b['service_id'] ? Booking::service((string) $b['service_id'], false) : null;
                     $full = $svc ? Booking::servicePrice($svc) : null;
                     $balance = $full !== null && (int) $b['amount_paise'] < $full;
-                    Mail::send($b['customer_email'], $pending ? 'Booking received — awaiting approval' : 'Your consultation is confirmed',
-                        '<p>Dear ' . Mail::esc($b['customer_name']) . ',</p><p>' . ($pending ? 'Thank you. Your booking and payment are received; CRDC will review and approve the session shortly.' : 'Thank you. Your consultation is confirmed.') . '</p>'
+                    Mail::send($b['customer_email'], $pending ? 'Payment received – awaiting administrative approval · ' . $b['code'] : 'Your booking is confirmed · ' . $b['code'],
+                        '<p>Dear ' . Mail::esc($b['customer_name']) . ',</p><p>' . ($pending ? 'Thank you. Your booking and payment are received. Status: <strong>Payment received – awaiting administrative approval</strong>. CRDC will review the session and write to you when it is approved; if it cannot be approved, your payment is refunded in full.' : 'Thank you. Your booking is confirmed.') . '</p>'
                         . Mail::rows([['Booking ID', $b['code']], ['Service', $b['service_title']], ['Date & time (IST)', $when], ['All sessions', $course], ['Your local time', $local],
                             ['Consultant', $c ? $c['name'] : ''], ['Attending', $who],
                             ['Mode', $b['mode'] === 'online' ? 'Online (video link will be sent)' : 'In person'], ['Amount paid', $R($p['amount_paise']) . ($balance ? ' (advance)' : '')], ['Invoice', $inv]])
@@ -219,8 +220,31 @@ final class Payments
                     if ($admin) Mail::send($admin, 'Course registration ' . $reg['code'], Mail::rows([['Course', $reg['title']], ['Student', $reg['name'] . ' <' . $reg['email'] . '>']]));
                 }
             }
+            if (!$done && $result['status'] === 'paid') self::sendInvoice($p);
             if (!$done) self::audit($p['user_id'], 'email.payment', $p['purpose'], $p['id']);
             return $result;
         });
+    }
+
+    /** The invoice in its own email, with the PDF attached (master plan 3D). Never throws. */
+    public static function sendInvoice(array $p): bool
+    {
+        try {
+            $inv = Db::find('invoices', 'payment_id', $p['id']);
+            if (!$inv) return false;
+            $bt = is_array($inv['billed_to']) ? $inv['billed_to'] : [];
+            $to = (string) ($bt['email'] ?? '');
+            if ($to === '' && $p['user_id']) $to = (string) (Db::value('SELECT email FROM profiles WHERE id = ?', [$p['user_id']]) ?? '');
+            if ($to === '') return false;
+            $name = (string) ($bt['name'] ?? '');
+            return Mail::send($to, 'Invoice ' . $inv['number'] . ' — CRDC',
+                '<p>Dear ' . Mail::esc($name !== '' ? $name : 'client') . ',</p><p>Thank you for your payment. Your invoice is attached as a PDF.</p>'
+                . Mail::rows([['Invoice', $inv['number']], ['Amount paid', Mail::rupees((int) $inv['total_paise'])], ['Payment reference', $p['razorpay_payment_id'] ?? '']])
+                . ($p['user_id'] ? Mail::button(Mail::siteUrl('customer/invoice.html?id=' . $inv['id']), 'View invoice online') : ''),
+                [['filename' => Invoice::filename($inv), 'content' => Invoice::pdf($inv), 'type' => 'application/pdf']]);
+        } catch (\Throwable $e) {
+            error_log('[crdc] invoice email failed: ' . $e->getMessage());
+            return false;
+        }
     }
 }

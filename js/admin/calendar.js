@@ -67,6 +67,9 @@ function windowHTML(cfg, ov) {
       <label class="field"><span class="label">Studio time zone</span><input name="timezone" value="${esc(cfg.timezone)}" ${dis}></label>
       <label class="field full"><label class="check"><input type="checkbox" name="auto_assign" ${cfg.auto_assign ? 'checked' : ''} ${dis}> Assign a free consultant automatically when a client books</label>
         <span class="hint">Only consultants linked to the service and free at that time are chosen. Off: bookings wait for a consultant to be assigned in Bookings, and each one holds the whole studio.</span></label>
+      <label class="field full"><label class="check"><input type="checkbox" name="approval_all" ${cfg.approval_all !== false ? 'checked' : ''} ${dis}> Every paid booking waits for administrative approval</label>
+        <span class="hint">Shown to clients as “Payment received – awaiting administrative approval”. Off: only services marked “Bookings need approval” wait.</span></label>
+      <label class="field"><span class="label">Complete a class automatically after (days without the client’s answer)</span><input name="auto_complete_days" type="number" min="1" max="365" value="${esc(cfg.auto_complete_days ?? 30)}" ${dis}></label>
       ${admin ? '<div class="full flex end"><button class="btn small" type="submit">Save window</button></div>' : ''}
     </form></div>`;
 }
@@ -86,7 +89,7 @@ function wireWindow() {
       must(await ctx.db.from('booking_settings').update({
         max_advance_days: days, release_mode: f.release_mode.value, release_weekday: Number(f.release_weekday.value), release_monthday: Number(f.release_monthday.value) || 25,
         release_until: f.release_until.value || null, calendar_months: Number(f.calendar_months.value) || 12, timezone: f.timezone.value.trim() || TZ,
-        auto_assign: f.auto_assign.checked, updated_at: new Date().toISOString(),
+        auto_assign: f.auto_assign.checked, approval_all: f.approval_all.checked, auto_complete_days: Math.min(365, Math.max(1, Number(f.auto_complete_days.value) || 30)), updated_at: new Date().toISOString(),
       }).eq('id', 1));
       toast('Booking window saved. It applies straight away.', 'success');
       const ov = await overview(); if (ov) $('[data-window-now]').innerHTML = nowText(ov);

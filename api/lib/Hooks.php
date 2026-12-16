@@ -257,6 +257,7 @@ final class Hooks
             $off = !$on($new['is_active'] ?? true) && $on($old['is_active'] ?? true);
             if ($off) Db::run('DELETE FROM auth_sessions WHERE user_id = ?', [$new['id']]);
         }
+        if ($table === 'bookings') Completion::decided($old, $new);   // approved or rejected: the client is told
         if ($table === 'quotes' && ($new['status'] ?? null) === 'sent' && ($old['status'] ?? null) === 'draft') {
             Db::run("UPDATE requests SET status = 'quoted' WHERE id = ? AND status IN ('new', 'reviewing', 'quoted')", [$new['request_id']]);
         }

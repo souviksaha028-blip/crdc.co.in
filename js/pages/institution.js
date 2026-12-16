@@ -194,6 +194,13 @@ const PRIVACY_DEFAULT = `
 <h2>Payments</h2><p>Payments are processed by Razorpay. CRDC never sees or stores your card, UPI or bank details; we store only the payment reference and status returned by Razorpay, and every payment is verified on our server before a booking or order is confirmed.</p>
 <h2>Accounts and security</h2><p>Passwords are handled by our authentication provider and stored only as secure hashes. Uploaded files are private and visible only to you and authorised CRDC staff.</p>
 <h2>Bookings, cancellations and refunds</h2><p>Consultations can be rescheduled or cancelled from your account within the notice periods shown at booking. Eligible refunds are returned to the original payment method; banks usually take 5–7 working days. Commissions and custom materials follow the terms in the written quotation, including any non-refundable deposit.</p>
+<h2 id="terms">Consultancy and teaching: approval and completion</h2><p>The same process applies to consultations and to classes (Hobby Classes, Teaching for Kids, Teaching for School Students):</p>
+<ol><li>After payment, your booking shows <em>Payment received – awaiting administrative approval</em>. An invoice (PDF) and a booking confirmation are emailed to your registered address.</li>
+<li>CRDC approves or declines the booking and tells you by email. A booking that is not approved is refunded in full to the original payment method.</li>
+<li>CRDC assigns the artist, consultant or teacher, who is shown in your account.</li>
+<li>After the session the teacher confirms that it was completed. We then ask you to confirm that it took place, or to tell us about a problem, which CRDC will look into.</li>
+<li>If you do not answer within 30 days of that request (or the period CRDC sets and shows at booking), the session is marked as completed automatically.</li></ol>
+<p>In-person sessions are held only in the cities CRDC lists at booking, for the services available there. We keep a record of the booking, the payment, the assigned teacher and the dates of approval, the teacher’s confirmation, your confirmation or the automatic completion.</p>
 <h2>Artworks</h2><p>Each original artwork is accompanied by a certificate of authenticity. Shipping, insurance and delivery timelines are confirmed with every order.</p>
 <h2>Your rights</h2><p>You may ask to see, correct or delete your personal data by writing to us. Accounting records of payments must be kept as required by law.</p>
 <h2>Changes</h2><p>We will publish any change to these terms on this page.</p>`;

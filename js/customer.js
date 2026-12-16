@@ -83,6 +83,13 @@ async function bookings() {
   const [cfg, res] = await Promise.all([bookingSettings(), db.from('bookings').select('*').neq('status', 'expired').order('starts_at', { ascending: false })]);
   const rows = must(res);
   const names = rows.some((b) => b.consultant_id) ? new Map((must(await db.from('consultants').select('id,name,title'))).map((c) => [c.id, c])) : new Map();
+  const cities = rows.some((b) => b.city_id) ? new Map(((await invoke('cities', { action: 'list' }).catch(() => ({ cities: [] }))).cities || []).map((c) => [c.id, c])) : new Map();
+  const days = cfg.auto_complete_days || 30;
+  const stage = (b) => (b.status === 'pending_approval' ? (b.payment_status === 'paid' ? 'Payment received – awaiting administrative approval' : 'Awaiting administrative approval')
+    : b.status === 'confirmed' && b.student_response === 'disputed' ? 'You reported a problem – CRDC is looking into it'
+    : b.status === 'confirmed' && b.teacher_completed_at ? 'Your teacher confirmed the class – please confirm'
+    : b.status === 'confirmed' && b.kind !== 'custom' ? (b.consultant_id ? 'Approved – teacher assigned' : 'Approved – teacher to be assigned')
+    : b.status === 'completed' && b.auto_completed_at ? 'Completed (confirmed automatically)' : '');
   const now = Date.now();
   const card = (b) => {
     const future = new Date(b.starts_at).getTime() > now;
@@ -96,6 +103,8 @@ async function bookings() {
         <dt>Mode</dt><dd>${b.mode === 'online' ? 'Online' : 'In person'}${b.meeting_link && b.status === 'confirmed' ? ` · <a href="${esc(b.meeting_link)}" target="_blank" rel="noopener">Join link</a>` : b.mode === 'online' && b.status === 'confirmed' ? ' · link will be emailed before the session' : ''}</dd>
         ${con ? `<dt>${b.series_id ? 'Teacher' : 'Consultant'}</dt><dd>${esc(con.name)}${con.title ? ` <span class="muted">· ${esc(con.title)}</span>` : ''}</dd>` : ''}
         ${b.participant?.name ? `<dt>Attending</dt><dd>${esc(b.participant.name)}</dd>` : ''}
+        ${b.city_id && cities.get(b.city_id) ? `<dt>City</dt><dd>${esc(cities.get(b.city_id).name)}</dd>` : ''}
+        ${stage(b) ? `<dt>Progress</dt><dd>${esc(stage(b))}</dd>` : ''}
         <dt>Paid</dt><dd>${money(b.amount_paise, b.currency)}</dd>
         ${b.rescheduled_from ? `<dt>Rescheduled</dt><dd>from ${esc(fmtDateTime(b.rescheduled_from, tz))}</dd>` : ''}
         ${b.cancel_reason ? `<dt>Cancelled</dt><dd>${esc(b.cancel_reason)}</dd>` : ''}</dl>
@@ -103,6 +112,9 @@ async function bookings() {
         ${b.series_id ? '' : `<button class="btn small ghost" data-resched="${b.id}" ${resOK ? '' : `disabled title="Rescheduling closes ${cfg.reschedule_hours} hours before the session"`}>Reschedule</button>`}
         <button class="btn small ghost" data-cancel="${b.id}" ${canOK ? '' : `disabled title="Cancellation closes ${cfg.cancel_hours} hours before the session"`}>Cancel</button>
         ${!resOK || !canOK ? `<span class="small muted">Changes within ${cfg.cancel_hours} h of the session: please <a href="${url('contact.html')}">contact us</a>.</span>` : ''}</div>` : ''}
+      ${b.status === 'confirmed' && b.teacher_completed_at && !b.student_response ? `<div class="wf-confirm" id="${esc(b.code)}"><p class="mb-0"><strong>Did this session take place?</strong></p>
+        <p class="small muted">Your teacher confirmed it on ${esc(fmtDate(b.teacher_completed_at, { dateStyle: 'medium' }))}. If we do not hear from you within ${esc(days)} days, it is marked as completed automatically.</p>
+        <div class="flex"><button class="btn small" data-happened="${b.id}">Yes, it took place</button><button class="btn small ghost" data-problem="${b.id}">No / there was a problem</button></div></div>` : ''}
     </article>`;
   };
   const up = rows.filter((b) => new Date(b.starts_at).getTime() > now && !['cancelled', 'rejected'].includes(b.status));
@@ -126,6 +138,24 @@ async function bookings() {
     }
     const r = e.target.closest('[data-resched]');
     if (r) reschedule(rows.find((x) => x.id === r.dataset.resched));
+    const yes = e.target.closest('[data-happened]');
+    const no = e.target.closest('[data-problem]');
+    if (yes || no) {
+      const id = (yes || no).dataset.happened || (yes || no).dataset.problem;
+      let note = '';
+      if (no) {
+        const v = await dialog({ title: 'Tell us what happened', body: '<p class="small muted">CRDC will look into it and contact you.</p><div class="field"><label for="pn">What went wrong?</label><textarea id="pn" rows="4" required></textarea></div>',
+          actions: [{ label: 'Back', value: null, ghost: true }, { label: 'Send', collect: (d) => ({ note: $('#pn', d).value }) }] });
+        if (!v) return;
+        note = v.note;
+      }
+      setBusy(yes || no, true, 'Sending…');
+      try {
+        await invoke('completion', { action: 'student_confirm', booking_id: id, happened: !!yes, note });
+        toast(yes ? 'Thank you. The session is marked as completed.' : 'Thank you. CRDC will look into it.', 'success');
+        bookings();
+      } catch (err) { showError(err); setBusy(yes || no, false); }
+    }
   };
 }
 
@@ -433,8 +463,23 @@ async function invoice() {
     items, total: inv.total_paise, paidNote: `Paid in full online via Razorpay on ${fmtDate(inv.issued_at)}.`,
   });
   view().innerHTML = `<section class="invoice-page"><div class="invoice">${doc}
-    <div class="flex mt-2 no-print"><button class="btn" onclick="print()">Print / save as PDF</button><a class="btn ghost" href="${url('customer/dashboard.html')}">Back to account</a></div>
+    <div class="flex mt-2 no-print"><button class="btn" data-pdf>Download PDF</button><button class="btn ghost" onclick="print()">Print</button><a class="btn ghost" href="${url('customer/dashboard.html')}">Back to account</a></div>
   </div></section>`;
+  $('[data-pdf]').onclick = async (e) => {
+    setBusy(e.target, true, 'Preparing…');
+    try { downloadPdf(await invoke('invoice', { action: 'pdf', id: inv.id })); } catch (err) { showError(err); }
+    setBusy(e.target, false);
+  };
+}
+
+/** Save a PDF that the server sent as base64. */
+function downloadPdf({ pdf, filename }) {
+  const bytes = Uint8Array.from(atob(pdf), (c) => c.charCodeAt(0));
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+  a.download = filename || 'invoice.pdf';
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
 }
 
 /* ------------------------------------------------------------ MY STUDIO -- */

@@ -41,12 +41,12 @@ for spec in "crdc-api-test-mariadb mariadb 33091" "crdc-api-test-mysql mysql 330
 PHP
   CRDC_CONFIG="$W/config.php" php "$ROOT/api/setup.php" > "$W/setup0.out" || { cat "$W/setup0.out"; exit 1; }   # upgrades: new columns and tables
   grep -q "teaching services: .* hidden services added" "$W/setup0.out" && echo "  ok   setup seeds the hidden teaching services ($2)" || { cat "$W/setup0.out"; exit 1; }
-  echo "DELETE FROM services; DELETE FROM service_categories;" | docker exec -i "$1" "$2" -uroot -ppw crdc 2> >(grep -v Warning >&2)   # tests start from an empty catalogue
+  echo "DELETE FROM services; DELETE FROM service_categories; UPDATE booking_settings SET approval_all = 0;" | docker exec -i "$1" "$2" -uroot -ppw crdc 2> >(grep -v Warning >&2)   # tests start from an empty catalogue; approval for every booking is switched on by the phase 4 tests
   CRDC_CONFIG="$W/config.php" php -S 127.0.0.1:$PORT -t "$ROOT" "$ROOT/api/tests/server.php" >"$W/server.log" 2>&1 &
   PIDS+=($!)
   for i in $(seq 1 30); do curl -s -o /dev/null "http://127.0.0.1:$PORT/api/auth/v1/settings" && break; sleep 0.3; done
   echo "== $2"
-  if ! API_URL="http://127.0.0.1:$PORT/api" RZP_SECRET=ks-test RZP_WEBHOOK_SECRET=wh-test SUPABASE_JS="$TMP/supabase.mjs" MAIL_API="http://127.0.0.1:33026" \
+  if ! API_URL="http://127.0.0.1:$PORT/api" RZP_SECRET=ks-test RZP_WEBHOOK_SECRET=wh-test SUPABASE_JS="$TMP/supabase.mjs" MAIL_API="http://127.0.0.1:33026" CRDC_CONFIG="$W/config.php" \
        MYSQL_EXEC="docker exec -e MYSQL_PWD=pw -e MARIADB_PWD=pw $1 $2 -uroot crdc" node "$ROOT/api/tests/e2e.mjs"; then
     echo "--- server log"; grep -v "Accepted\|Closing\|\[200\]\|\[201\]\|\[204\]" "$W/server.log" | tail -40; exit 1
   fi

@@ -29,7 +29,7 @@ export async function render() {
       { key: 'email', label: 'Email (for assignment notices; never shown to clients)', type: 'email' }, { key: 'phone', label: 'Phone (private)' },
       { key: 'bio', label: 'Short introduction', type: 'textarea', rows: 3, full: true }, { key: 'photo', label: 'Photo', type: 'image', full: true },
       { key: 'service_ids', label: 'Services they lead', type: 'multi', options: services.map((s) => [s.id, s.title]) },
-      { key: 'user_id', label: 'Staff account (optional)', type: 'select', options: staff.map((p) => [p.id, `${p.full_name || p.email} (${p.role})`]), hint: 'Lets them get in-app notices of new bookings.' },
+      { key: 'user_id', label: 'Staff account (optional)', type: 'select', options: staff.map((p) => [p.id, `${p.full_name || p.email} (${p.role})`]), hint: 'Their account: they get notices of new bookings and, as a Teacher, see My classes to confirm completed classes.' },
       { key: 'max_per_day', label: 'Most appointments per day (blank = no limit)', type: 'number' },
       { key: 'auto_assign', label: 'May be assigned automatically', type: 'checkbox' }, { key: 'is_active', label: 'Active', type: 'checkbox' }, { key: 'sort', label: 'Order', type: 'number' },
     ];

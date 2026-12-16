@@ -61,7 +61,7 @@ async function overview() {
     ${cats.map((c, i) => `
     <section class="section ${i % 2 ? 'is-parchment' : 'is-ivory'} folio" id="${esc(c.slug)}" data-folio="FOLIO ${String(i + 1).padStart(2, '0')}">
       <div class="wrap">
-        <div class="section-head"><div><p class="eyebrow"><span class="folio-n">${String(i + 1).padStart(2, '0')}</span> ${!c.area || c.area === 'consultancy' ? 'Consultancy' : c.area === 'other' ? 'Services' : 'Art teaching'}</p><h2 class="reveal">${esc(c.title)}</h2></div>
+        <div class="section-head"><div><p class="eyebrow"><span class="folio-n">${String(i + 1).padStart(2, '0')}</span> ${!c.area || c.area === 'consultancy' ? 'Consultancy' : c.area === 'other' ? 'Services' : 'Teaching'}</p><h2 class="reveal">${esc(c.title)}</h2></div>
           <div class="flex" style="align-items:flex-start;gap:1.6rem">${c.image ? `<img class="cat-thumb" src="${esc(thumb(c.image))}" alt="" loading="lazy">` : ''}<p>${esc(c.summary || '')}</p></div></div>
         <div class="grid grid-3">${services.filter((s) => s.category === c.slug).map(serviceCard).join('') || '<p class="empty">Services will be listed soon.</p>'}</div>
       </div>

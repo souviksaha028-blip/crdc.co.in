@@ -44,6 +44,9 @@ final class Functions
             'stats' => Stats::route(),
             'gallery' => Gallery::route(),
             'commission' => Commission::route(),
+            'cities' => Cities::route(),
+            'completion' => Completion::route(),
+            'invoice' => Invoice::route(),
             default => throw new HttpError(404, 'Function not found'),
         };
     }
@@ -90,6 +93,7 @@ final class Functions
                         'session_id' => is_string($b['session_id'] ?? null) ? $b['session_id'] : null,
                         'pay_option' => ($b['pay_option'] ?? null) === 'full' ? 'full' : 'deposit',
                         'participant' => is_array($b['participant'] ?? null) ? $b['participant'] : null,
+                        'city_id' => is_string($b['city_id'] ?? null) ? $b['city_id'] : null,
                     ]);
                 if ((int) $bk['amount_paise'] === 0) {
                     if ($bk['consultant_id']) Consult::notifyAssigned($bk, null, true);

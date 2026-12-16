@@ -11,7 +11,7 @@ import { area, ctx } from './shell.js';
 import { crud } from './crud.js';
 import { GST_RATES, cleanCode } from '../hsn.js';
 
-const AREAS = [['consultancy', 'Professional art consultancy'], ['children', 'Children’s art teaching'], ['students', 'Student art teaching'], ['hobby', 'Hobby art classes'], ['other', 'Other']];
+const AREAS = [['consultancy', 'Professional art consultancy'], ['hobby', 'Teaching: Hobby Classes'], ['children', 'Teaching: Teaching for Kids'], ['students', 'Teaching: Teaching for School Students'], ['other', 'Other']];
 const FORMATS = [['appointment', 'Appointment: the client picks a time'], ['class', 'Class or workshop: clients book a scheduled session'], ['course', 'Course: clients book all sessions together']];
 const TZ = 'Asia/Kolkata';
 const CAT_FIELDS = [{ key: 'title', label: 'Title', required: true }, { key: 'slug', label: 'Slug', type: 'slug', required: true },
@@ -20,9 +20,9 @@ const CAT_FIELDS = [{ key: 'title', label: 'Title', required: true }, { key: 'sl
   { key: 'is_active', label: 'Visible', type: 'checkbox' }, { key: 'sort', label: 'Order', type: 'number' }];
 
 export async function render() {
-  area().innerHTML = `<div class="tabs"><button class="chip is-active" data-tab="svc">Services</button><button class="chip" data-tab="cat">Categories</button><button class="chip" data-tab="cls">Classes & sessions</button></div>
+  area().innerHTML = `<div class="tabs"><button class="chip is-active" data-tab="svc">Services</button><button class="chip" data-tab="cat">Categories</button><button class="chip" data-tab="cls">Classes & sessions</button><button class="chip" data-tab="city">Cities</button></div>
     <p class="small muted mt-1">Prices are in rupees and include taxes unless your invoice text says otherwise. Changes apply to new bookings only; existing bookings keep the price paid.</p>
-    <div data-pane="svc" class="mt-1"></div><div data-pane="cat" class="mt-1" hidden></div><div data-pane="cls" class="mt-1" hidden></div>`;
+    <div data-pane="svc" class="mt-1"></div><div data-pane="cat" class="mt-1" hidden></div><div data-pane="cls" class="mt-1" hidden></div><div data-pane="city" class="mt-1" hidden></div>`;
   const may = ctx.can('pricing.manage');
   const [ov] = await Promise.all([invoke('consult', { action: 'overview' }).catch(() => ({ consultants: [] }))]);
   const consultants = ov.consultants || [];
@@ -83,6 +83,7 @@ export async function render() {
       if (v.deposit_percent < 1 || v.deposit_percent > 100) throw new Error('Deposit must be between 1 and 100%');
     } });
   await classes($('[data-pane=cls]'), consultants);
+  await citiesPane($('[data-pane=city]'));
   area().addEventListener('click', (e) => {
     const t = e.target.closest('[data-tab]'); if (!t) return;
     area().querySelectorAll('[data-tab]').forEach((x) => x.classList.toggle('is-active', x === t));
@@ -162,4 +163,52 @@ async function classes(el, consultants) {
       }
     } catch (err) { showError(err); }
   });
+}
+
+/* ----------------------------------------------------------------- cities --
+   Where in-person sessions are held (api/lib/Cities.php). While at least one city is active,
+   clients choosing "In person" must pick a city that offers the service; dates outside a
+   city's opening period are refused. With no active city, in person means the studio. */
+async function citiesPane(el) {
+  const svcs = must(await ctx.db.from('services').select('id,title,modes,is_active').order('title')).filter((s) => (s.modes || []).includes('in_person'));
+  const name = (id) => svcs.find((s) => s.id === id)?.title || '';
+  const draw = async () => {
+    let r;
+    try { r = await invoke('cities', { action: 'admin' }); } catch (err) { el.innerHTML = ''; showError(err, el); return; }
+    el.innerHTML = `<div class="flex between"><p class="small muted mb-0">Cities where in-person sessions are held, and the services available in each. ${r.cities.some((c) => c.is_active) ? 'Clients choosing “In person” must pick one of the active cities.' : 'No city is active, so “In person” means the CRDC studio.'}</p>
+      ${r.can_edit ? '<button class="btn small" data-city-add>Add city</button>' : ''}</div>
+      <div class="table-wrap mt-1"><table class="data"><thead><tr><th>City</th><th>Open</th><th>Services in person</th><th>Bookings</th><th>Status</th><th></th></tr></thead><tbody>
+      ${r.cities.map((c) => `<tr><td><strong>${esc(c.name)}</strong>${c.state ? `<div class="small muted">${esc(c.state)}</div>` : ''}${c.venue ? `<div class="small muted">${esc(c.venue)}</div>` : ''}</td>
+        <td class="small">${c.open_from || c.open_until ? `${esc(c.open_from || '…')} → ${esc(c.open_until || '…')}` : 'Always'}</td>
+        <td class="small">${c.services.map(name).filter(Boolean).map(esc).join(', ') || '<span class="muted">None yet</span>'}</td>
+        <td>${c.bookings}</td><td>${c.is_active ? '<span class="badge ok">Active</span>' : '<span class="badge sold">Closed</span>'}</td>
+        <td class="nw">${r.can_edit ? `<button class="btn small ghost" data-city-edit="${esc(c.id)}">Edit</button>` : ''}${r.can_delete && !c.bookings ? ` <button class="btn small ghost danger" data-city-del="${esc(c.id)}">Delete</button>` : ''}</td></tr>`).join('')
+        || '<tr><td colspan="6" class="muted">No cities yet.</td></tr>'}</tbody></table></div>`;
+    el.onclick = async (e) => {
+      if (e.target.closest('[data-city-add]')) return edit({ is_active: true, sort: 0, services: [] });
+      const ed = e.target.closest('[data-city-edit]'); if (ed) return edit(r.cities.find((c) => c.id === ed.dataset.cityEdit));
+      const del = e.target.closest('[data-city-del]');
+      if (del && await confirmDialog('Delete this city?', 'It is removed from the booking page. Cities with bookings are kept; close them instead.', 'Delete')) {
+        try { await invoke('cities', { action: 'delete', id: del.dataset.cityDel }); toast('City deleted.', 'success'); draw(); } catch (err) { showError(err); }
+      }
+    };
+  };
+  const edit = (c) => {
+    const fields = [
+      { key: 'name', label: 'City', required: true }, { key: 'state', label: 'State' },
+      { key: 'venue', label: 'Venue or area (shown to the client after booking)', full: true }, { key: 'note', label: 'Note for clients (e.g. “Saturdays only”)', full: true },
+      { key: 'open_from', label: 'Open from (blank = now)', type: 'date' }, { key: 'open_until', label: 'Open until (blank = no end)', type: 'date' },
+      { key: 'services', label: 'Services offered in person here', type: 'multi', options: svcs.map((s) => [s.id, s.title + (s.is_active ? '' : ' (hidden)')]), full: true },
+      { key: 'is_active', label: 'Active (clients can choose it)', type: 'checkbox' }, { key: 'sort', label: 'Order', type: 'number' },
+    ];
+    panel({
+      title: c.id ? `City — ${c.name}` : 'Add a city', body: formHTML(fields, c),
+      onSave: async (d) => {
+        const v = readForm($('[data-scope]', d), fields, {});
+        await invoke('cities', { action: 'save', row: { ...v, id: c.id }, services: v.services || [] });
+        toast('City saved.', 'success'); draw();
+      },
+    });
+  };
+  await draw();
 }

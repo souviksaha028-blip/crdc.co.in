@@ -13,7 +13,8 @@ namespace Crdc;
  */
 final class Staff
 {
-    private const TYPES = ['employee', 'collaborator'];
+    /** Account types the Super Administrator gives staff (master plan section 12). What each may do still comes from their permissions. */
+    public const TYPES = ['administrator', 'employee', 'staff', 'collaborator', 'teacher'];
 
     private static function adminOnly(): array
     {
@@ -101,7 +102,7 @@ final class Staff
         $name = self::text($b['full_name'] ?? null, 200);
         if ($name === null) throw new HttpError(400, 'Please enter their full name');
         $designation = self::text($b['designation'] ?? null, 120);
-        $type = in_array($b['staff_type'] ?? null, self::TYPES, true) ? $b['staff_type'] : throw new HttpError(400, 'Choose Employee or Collaborator');
+        $type = in_array($b['staff_type'] ?? null, self::TYPES, true) ? $b['staff_type'] : throw new HttpError(400, 'Choose the account type');
         $perms = Access::clean($b['permissions'] ?? []);
         $password = isset($b['password']) && $b['password'] !== '' ? (string) $b['password'] : null;
         if ($password !== null) {
@@ -156,7 +157,7 @@ final class Staff
         $set = [];
         if (array_key_exists('full_name', $b)) $set['full_name'] = self::text($b['full_name'], 200) ?? throw new HttpError(400, 'Name cannot be empty');
         if (array_key_exists('designation', $b)) $set['designation'] = self::text($b['designation'], 120);
-        if (array_key_exists('staff_type', $b)) $set['staff_type'] = in_array($b['staff_type'], self::TYPES, true) ? $b['staff_type'] : throw new HttpError(400, 'Choose Employee or Collaborator');
+        if (array_key_exists('staff_type', $b)) $set['staff_type'] = in_array($b['staff_type'], self::TYPES, true) ? $b['staff_type'] : throw new HttpError(400, 'Choose the account type');
         $before = $p['permissions'] !== null ? Access::parse((string) $p['permissions']) : Access::roleDefaults((string) $p['role']);
         if (array_key_exists('permissions', $b)) {
             $set['permissions'] = implode(',', Access::clean($b['permissions']));
@@ -207,6 +208,7 @@ final class Staff
         Http::send([
             'is_staff' => Ctx::isStaff(), 'is_admin' => Ctx::isAdmin(), 'role' => $p['role'] ?? 'customer',
             'staff_type' => $p['staff_type'] ?? null, 'designation' => $p['designation'] ?? null,
+            'is_teacher' => Completion::isTeacher($u['id']),   // linked to a consultant: sees My classes
             'password_change_required' => (string) ($p['password_change_required'] ?? '0') === '1',
             'permissions' => Ctx::perms(),
             'catalog' => Ctx::isStaff() ? self::catalog() : [],

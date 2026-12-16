@@ -28,6 +28,13 @@ final class Booking
         return Db::out('booking_settings', $r);
     }
 
+    /** Every paid booking waits for the administrator's approval (Booking Availability setting), or only the services marked so. */
+    public static function needsApproval(array $service, ?array $cfg = null): bool
+    {
+        $cfg ??= self::settings();
+        return !empty($service['requires_approval']) || !empty($cfg['approval_all']);
+    }
+
     /** Release payment holds that have expired (expire_stale_holds). */
     public static function expireStaleHolds(): void
     {
@@ -529,7 +536,7 @@ final class Booking
                 'customer_name' => mb_substr($name, 0, 200), 'customer_email' => mb_substr($email, 0, 200), 'customer_phone' => mb_substr($phone, 0, 40) ?: null,
                 'customer_timezone' => mb_substr($tz, 0, 64) ?: null, 'requirement' => mb_substr($requirement, 0, 5000) ?: null, 'attachments' => array_values($attachments),
                 'amount_paise' => $amount, 'currency' => $s['currency'], 'participant' => $participant, 'pay_option' => $s['payment_choice'] === 'choice' ? $pay : null,
-                'status' => $amount > 0 ? 'pending_payment' : ($s['requires_approval'] ? 'pending_approval' : 'confirmed'),
+                'status' => $amount > 0 ? 'pending_payment' : (self::needsApproval($s, $cfg) ? 'pending_approval' : 'confirmed'),
                 'payment_status' => $amount > 0 ? 'unpaid' : 'not_required',
                 'hold_expires_at' => Db::utc(new \DateTimeImmutable('+' . (int) $cfg['hold_minutes'] . ' minutes')),
             ];
@@ -559,6 +566,11 @@ final class Booking
 
             if (!in_array($mode, (array) $s['modes'], true)) self::raise('This service is not offered ' . str_replace('_', '-', $mode));
             $when = Db::parseTime($start);
+            // In person: an open city that offers this service on that date (Cities.php), when CRDC has cities.
+            if ($mode === 'in_person') {
+                $city = Cities::forBooking($s['id'], is_string($opt['city_id'] ?? null) ? $opt['city_id'] : null, $when->setTimezone(self::tz($cfg))->format('Y-m-d'));
+                if ($city) $row['city_id'] = $city['id'];
+            }
             $slot = self::findSlot($s, $when, $cfg);
             if (!$slot) self::raise('SLOT_UNAVAILABLE: This time is no longer available. Please choose another slot.');
             $consultant = $slot['free'] !== null ? self::pickConsultant($slot['free'], $when, $cfg) : null;

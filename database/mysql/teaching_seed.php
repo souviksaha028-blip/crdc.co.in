@@ -11,7 +11,7 @@ $students = ['format' => 'appointment', 'group' => 'individual', 'duration' => 9
 $hobby = ['format' => 'class', 'group' => 'group', 'capacity' => 10, 'age_min' => 16, 'duration' => 120, 'modes' => ['in_person']];
 
 return [
-    ['slug' => 'children-art', 'area' => 'children', 'sort' => 20, 'title' => 'Children’s Art Classes',
+    ['slug' => 'children-art', 'area' => 'children', 'sort' => 21, 'title' => 'Teaching for Kids',
      'summary' => 'Drawing, painting, colour and sculpture for young artists, in small age-grouped classes.',
      'services' => [
         ['title' => 'Drawing', 'summary' => 'Looking closely and drawing what we see.'] + $kids,
@@ -22,7 +22,7 @@ return [
         ['title' => 'Art and Material Exploration', 'summary' => 'Natural pigments, papers, textures and found materials.'] + $kids,
         ['title' => 'Age-specific Creative Activities', 'summary' => 'Projects planned for each age group.'] + $kids,
      ]],
-    ['slug' => 'student-art', 'area' => 'students', 'sort' => 21, 'title' => 'Student Art Teaching',
+    ['slug' => 'student-art', 'area' => 'students', 'sort' => 22, 'title' => 'Teaching for School Students',
      'summary' => 'Foundations and guidance for school, college and art students.',
      'services' => [
         ['title' => 'Drawing Foundations'] + $students,
@@ -37,7 +37,7 @@ return [
         ['title' => 'Art Theory'] + $students,
         ['title' => 'Research Guidance'] + $students,
      ]],
-    ['slug' => 'hobby-art', 'area' => 'hobby', 'sort' => 22, 'title' => 'Hobby Art Classes',
+    ['slug' => 'hobby-art', 'area' => 'hobby', 'sort' => 20, 'title' => 'Hobby Classes',
      'summary' => 'Relaxed classes and workshops for anyone who wants to learn art for joy.',
      'services' => [
         ['title' => 'Beginner Drawing'] + $hobby,

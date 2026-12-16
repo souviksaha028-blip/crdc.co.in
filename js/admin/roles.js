@@ -12,11 +12,12 @@
    ========================================================================== */
 import { $, $$, esc, url, fmtDate, toast, showError, confirmDialog } from '../components.js';
 import { invoke } from '../database.js';
+import { STAFF_TYPES, staffTypeLabel } from './shell.js';
 
 let catalog = [];
 let pane;
 const api = (action, body = {}) => invoke('staff-manage', { action, ...body });
-const typeLabel = (t) => (t === 'collaborator' ? 'Collaborator' : 'Employee');
+const typeLabel = staffTypeLabel;
 const catOf = (key) => catalog.find((c) => c.key === key);
 const countIn = (perms, cat) => cat.actions.filter((a) => perms.includes(a.key)).length;
 /* Preset levels for a category page (the server marks each action view / limited / full). */
@@ -58,9 +59,10 @@ async function list() {
       <p class="muted mb-0">Add employees and collaborators, then choose exactly what each person can do. They see only those sections, and the server refuses everything else.</p>
       <button class="btn small" data-add>Add person</button>
     </div>
-    <div class="notice small mt-1"><strong>Administrator only, always:</strong> My password & Face ID, Roles & permissions, and Bank & payment details. These are never shown to employees or collaborators and cannot be given to them.</div>
+    <div class="notice small mt-1"><strong>Account types:</strong> Administrator, Employee, Staff, Collaborator and Teacher. The type names the role; what each person can do is only what you tick below. A Teacher is linked to a consultant in Consultants and sees <em>My classes</em> (their assigned bookings) to confirm completed classes. Students and customers use the public site.</div>
+    <div class="notice small mt-1"><strong>Super Administrator only, always:</strong> My password & Face ID, Roles & permissions, and Bank & payment details. These are never shown to employees or collaborators and cannot be given to them.</div>
     <div class="table-wrap mt-1"><table class="data roles-table"><thead><tr><th>Person</th><th>Designation</th><th>Account type</th><th>Status</th><th>Access</th></tr></thead><tbody>
-      ${admin ? `<tr><td><strong>${esc(admin.full_name || '—')}</strong><div class="small muted">${esc(admin.email)}</div></td><td>${esc(admin.designation || '')}</td><td>Administrator</td><td><span class="badge ok">Active</span></td><td class="small">Full access</td></tr>` : ''}
+      ${admin ? `<tr><td><strong>${esc(admin.full_name || '—')}</strong><div class="small muted">${esc(admin.email)}</div></td><td>${esc(admin.designation || '')}</td><td>Super Administrator</td><td><span class="badge ok">Active</span></td><td class="small">Full access</td></tr>` : ''}
       ${team.map((p) => `<tr data-row="${esc(p.id)}">
         <td><strong>${esc(p.full_name || '—')}</strong><div class="small muted">${esc(p.email)}</div>${p.password_change_required ? '<div class="small muted">Has not chosen own password yet</div>' : ''}</td>
         <td>${esc(p.designation || '—')}</td><td>${typeLabel(p.staff_type)}</td>
@@ -89,7 +91,7 @@ function personForm(person, draft = null) {
         <div class="field"><label for="pf-email">Email address</label><input id="pf-email" name="email" type="email" required autocomplete="off" value="${esc(d.email || '')}" ${isNew ? '' : 'readonly'}></div>
         <div class="field"><label for="pf-name">Full name</label><input id="pf-name" name="full_name" required value="${esc(d.full_name || '')}"></div>
         <div class="field"><label for="pf-des">Designation</label><input id="pf-des" name="designation" placeholder="e.g. Conservator, Writer, Studio manager" value="${esc(d.designation || '')}"></div>
-        <div class="field"><label for="pf-type">Account type</label><select id="pf-type" name="staff_type">${['employee', 'collaborator'].map((t) => `<option value="${t}" ${d.staff_type === t ? 'selected' : ''}>${typeLabel(t)}</option>`).join('')}</select></div>
+        <div class="field"><label for="pf-type">Account type</label><select id="pf-type" name="staff_type">${STAFF_TYPES.map(([t, l]) => `<option value="${t}" ${d.staff_type === t ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
         ${isNew ? `<div class="field"><label for="pf-pw">Initial password (at least 10 characters)</label><input id="pf-pw" name="password" type="password" minlength="10" autocomplete="new-password" value="${esc(d.password || '')}"></div>
         <div class="field"><label for="pf-pw2">Confirm password</label><input id="pf-pw2" name="password2" type="password" minlength="10" autocomplete="new-password" value="${esc(d.password2 || '')}"></div>` : ''}
       </div>

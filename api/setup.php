@@ -410,6 +410,35 @@ try {
         if ($n) $say("teaching services: $n hidden services added (set prices, then make them visible)");
     };
     if (!(int) $pdo->query("SELECT COUNT(*) FROM counters WHERE name = 'upgrade:teaching-services'")->fetchColumn()) $teaching();
+    // Phase 4: cities for in-person sessions, the approval and completion workflow, teacher accounts.
+    $hadCities = (int) $pdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'cities'")->fetchColumn();
+    $pdo->exec((string) file_get_contents(dirname(__DIR__) . '/database/mysql/cities.sql'));
+    $added4 = $addCols('bookings', [
+        'city_id' => 'CHAR(36) NULL',                       // in-person: the city chosen (cities.sql)
+        'approved_at' => 'DATETIME(6) NULL', 'approved_by' => 'CHAR(36) NULL',
+        'teacher_completed_at' => 'DATETIME(6) NULL',       // the assigned teacher or consultant confirmed "Class completed"
+        'teacher_completed_by' => 'CHAR(36) NULL', 'completion_note' => 'TEXT NULL',
+        'student_confirmed_at' => 'DATETIME(6) NULL',       // the client answered
+        'student_response' => 'VARCHAR(10) NULL',           // confirmed | disputed
+        'student_note' => 'TEXT NULL',
+        'auto_completed_at' => 'DATETIME(6) NULL',          // nobody answered within the set number of days
+    ]);
+    $added4 += $addCols('booking_settings', [
+        'approval_all' => 'TINYINT(1) NOT NULL DEFAULT 1',  // every paid booking waits for the administrator's approval
+        'auto_complete_days' => 'INT NOT NULL DEFAULT 30',  // days after the teacher's confirmation before it completes by itself
+    ]);
+    $addIndex('bookings', 'bookings_completion_idx', '(status, teacher_completed_at)');
+    $chk = (int) $pdo->query("SELECT COUNT(*) FROM information_schema.CHECK_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE() AND CONSTRAINT_NAME = 'bookings_response_chk'")->fetchColumn();
+    if (!$chk) $pdo->exec("ALTER TABLE bookings ADD CONSTRAINT bookings_response_chk CHECK (student_response IS NULL OR student_response IN ('confirmed', 'disputed'))");
+    $chk = (int) $pdo->query("SELECT COUNT(*) FROM information_schema.CHECK_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE() AND CONSTRAINT_NAME = 'booking_settings_auto_chk'")->fetchColumn();
+    if (!$chk) $pdo->exec('ALTER TABLE booking_settings ADD CONSTRAINT booking_settings_auto_chk CHECK (auto_complete_days BETWEEN 1 AND 365)');
+    if ($added4 || !$hadCities) $say('database upgraded: cities, booking approval and class completion');
+    // Once: the three teaching categories take the names in the master plan (only where still the starter names).
+    if (!(int) $pdo->query("SELECT COUNT(*) FROM counters WHERE name = 'upgrade:phase4'")->fetchColumn()) {
+        $ren = $pdo->prepare('UPDATE service_categories SET title = ?, sort = ? WHERE slug = ? AND title = ?');
+        foreach ([['Hobby Classes', 20, 'hobby-art', 'Hobby Art Classes'], ['Teaching for Kids', 21, 'children-art', 'Children’s Art Classes'], ['Teaching for School Students', 22, 'student-art', 'Student Art Teaching']] as $r) $ren->execute($r);
+        $pdo->exec("INSERT INTO counters (name, value) VALUES ('upgrade:phase4', 1)");
+    }
     // Once: staff who managed bookings and the calendar may also see consultants and assign them.
     if (!(int) $pdo->query("SELECT COUNT(*) FROM counters WHERE name = 'upgrade:consultant-perms'")->fetchColumn()) {
         $n = 0;

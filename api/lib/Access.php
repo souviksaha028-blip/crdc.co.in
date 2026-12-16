@@ -235,7 +235,7 @@ final class Access
     ];
 
     /** Booking settings only the administrator changes. */
-    public const BOOKING_ADMIN = ['max_advance_days', 'release_mode', 'release_weekday', 'release_monthday', 'release_until', 'calendar_months', 'auto_assign', 'timezone'];
+    public const BOOKING_ADMIN = ['max_advance_days', 'release_mode', 'release_weekday', 'release_monthday', 'release_until', 'calendar_months', 'auto_assign', 'timezone', 'approval_all', 'auto_complete_days'];
 
     /** Bank and payment fields inside the bill settings ('tax') and bill snapshots. Administrator only. */
     public const BANK_KEYS = ['upi', 'account_name', 'bank_name', 'account_no', 'ifsc', 'branch', 'signature'];

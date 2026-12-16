@@ -20,6 +20,7 @@ export const NAV = [
   ['admin-content', 'content.html', 'Content & posts', 'content'],
   ['admin-journal', 'journal.html', 'Daily Journal', 'journal'],
   ['admin-research', 'research.html', 'Research', 'research'],
+  ['admin-classes', 'classes.html', 'My classes', 'teacher'],   // teachers and consultants linked to this account
   ['admin-bookings', 'bookings.html', 'Bookings', 'bookings'],
   ['admin-custom-booking', 'custom-booking.html', 'Custom booking', 'bookings', 'admin-bookings'],   // opened from Bookings; not in the menu
   ['admin-calendar', 'calendar.html', 'Booking Availability', 'calendar'],
@@ -48,7 +49,7 @@ const MODULE = {
   'admin-journal': './journal.js', 'admin-media': './media.js', 'admin-custom-booking': './custombooking.js',
   'admin-collaborators': './collaborators.js', 'admin-students': './students.js', 'admin-bills': './bills.js',
   'admin-design': './design.js', 'admin-consultants': './consultants.js', 'admin-structure': './structure.js',
-  'admin-gallery': './gallery.js',
+  'admin-gallery': './gallery.js', 'admin-classes': './classes.js',
 };
 
 /* The left menu: the four content folders (Research, Art, Institution, Learn) and any main heading the
@@ -56,7 +57,7 @@ const MODULE = {
    person may open the screen behind it. */
 const FIXED = [
   ['', ['admin-dashboard', 'admin-approvals', 'admin-activity']],
-  ['Bookings & clients', ['admin-bookings', 'admin-calendar', 'admin-consultants', 'admin-requests', 'admin-orders', 'admin-bills', 'admin-customers', 'admin-students']],
+  ['Bookings & clients', ['admin-classes', 'admin-bookings', 'admin-calendar', 'admin-consultants', 'admin-requests', 'admin-orders', 'admin-bills', 'admin-customers', 'admin-students']],
   ['Website', ['admin-design', 'admin-structure', 'admin-media', 'admin-settings', 'admin-account']],
 ];
 /** Which permission category opens an admin address such as "content.html?c=faqs". */
@@ -113,18 +114,23 @@ export const ctx = {
   any: (cat) => ctx.isAdmin() || [...ctx.perms].some((p) => p.startsWith(cat + '.')),
 };
 
+/** Account types (api/lib/Staff.php TYPES). The Super Administrator is the 'admin' role. */
+export const STAFF_TYPES = [['administrator', 'Administrator'], ['employee', 'Employee'], ['staff', 'Staff'], ['collaborator', 'Collaborator'], ['teacher', 'Teacher']];
+export const staffTypeLabel = (t) => (STAFF_TYPES.find(([k]) => k === t) || [null, 'Employee'])[1];
+
 /** May this person open a section? */
 export function canOpen(cat) {
   if (!cat) return true;
   if (cat === 'account') return !ctx.isAdmin();   // the administrator uses Settings → My password & Face ID
   if (cat === 'admin') return ctx.isAdmin();   // approvals and the activity log
+  if (cat === 'teacher') return !!ctx.access?.is_teacher;   // the server checks the link again
   if (cat === 'settings') return ctx.isAdmin() || [...ctx.perms].some((p) => p.startsWith('web_'));
   if (cat === 'structure') return ctx.isAdmin() || ctx.can('content.categories');
   return ctx.any(cat);
 }
 
 function frame(page, title, inner) {
-  const who = ctx.isAdmin() ? 'Administrator' : [ctx.access?.designation, ctx.access?.staff_type === 'collaborator' ? 'Collaborator' : 'Employee'].filter(Boolean).join(' · ');
+  const who = ctx.isAdmin() ? 'Super Administrator' : [ctx.access?.designation, staffTypeLabel(ctx.access?.staff_type)].filter(Boolean).join(' · ');
   document.querySelector('[data-view]').innerHTML = `
     <div class="admin">
       <aside class="admin-side is-dark">

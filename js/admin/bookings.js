@@ -6,6 +6,7 @@ import { must, invoke } from '../database.js';
 import { ctx, area, setActions, canOpen } from './shell.js';
 import { table, panel, formHTML, readForm, signedUrlSafe } from './ui.js';
 import { badge as customBadge } from './custombooking.js';
+import { recordHTML, stageBadge } from '../workflow.js';
 
 const TZ = 'Asia/Kolkata';
 let rows = []; let filter = { status: 'upcoming', q: '' }; let consultants = [];
@@ -41,6 +42,8 @@ async function open(id) {
   if (b.kind === 'custom' && !ctx.isAdmin()) { location.href = `${url('admin/custom-booking.html')}?id=${b.id}`; return; }
   const { data: pays } = await ctx.db.from('payments').select('*').eq('purpose', 'booking').eq('ref_id', b.id).order('created_at');
   const paid = (pays || []).find((p) => ['paid', 'refund_pending'].includes(p.status));
+  const wf = b.kind === 'custom' ? null : (await invoke('completion', { action: 'record', booking_id: b.id }).catch(() => null))?.booking;
+  const canDone = wf && b.status === 'confirmed' && !b.teacher_completed_at && new Date(b.starts_at) <= new Date() && ctx.can('bookings.edit');
   // Only the changes this person may make (the server checks them again).
   const allowed = (st) => st === b.status
     || (st === 'cancelled' && ctx.can('bookings.cancel'))
@@ -63,14 +66,20 @@ async function open(id) {
       <dt>Mode</dt><dd>${b.mode === 'online' ? 'Online' : 'In person'}</dd><dt>Payment</dt><dd>${money(b.amount_paise, b.currency)} · ${statusBadge(b.payment_status)}</dd>
       <dt>Requirement</dt><dd>${esc(b.requirement || '—')}</dd>
       ${(b.attachments || []).length ? `<dt>Files</dt><dd>${b.attachments.map((a) => `<button type="button" class="link" data-file="${esc(a.path)}">${esc(a.name || a.path.split('/').pop())}</button>`).join(', ')}</dd>` : ''}
-      ${b.cancel_reason ? `<dt>Cancel reason</dt><dd>${esc(b.cancel_reason)}</dd>` : ''}</dl>
+      ${b.cancel_reason ? `<dt>Cancel reason</dt><dd>${esc(b.cancel_reason)}</dd>` : ''}
+      ${wf?.city ? `<dt>City</dt><dd>${esc(wf.city.name)}${wf.city.venue ? ` · ${esc(wf.city.venue)}` : ''}</dd>` : ''}</dl>
+      ${wf ? `<h3 class="h5 mt-1">Progress ${stageBadge(wf)}</h3>${recordHTML(wf)}` : ''}
       <hr class="matra">${formHTML(fields, b)}
       <label class="check mt-1"><input type="checkbox" data-email checked> Email the client about this change</label>`,
-    extra: `${['confirmed', 'pending_approval'].includes(b.status) && ctx.can('bookings.reschedule') ? '<button type="button" class="btn small ghost" data-resched>Reschedule</button>' : ''}
+    extra: `${canDone ? '<button type="button" class="btn small ghost" data-classdone>Class completed</button>' : ''}${['confirmed', 'pending_approval'].includes(b.status) && ctx.can('bookings.reschedule') ? '<button type="button" class="btn small ghost" data-resched>Reschedule</button>' : ''}
       ${paid && ctx.isAdmin() ? `<button type="button" class="btn small ghost" data-refund="${paid.id}">Refund ${money(paid.amount_paise)}</button>` : ''}`,
     onOpen: (d) => {
       d.addEventListener('click', async (e) => {
         if (e.target.closest('[data-assign]')) { d.close(); d.remove(); return assignPanel(b); }
+        if (e.target.closest('[data-classdone]') && await confirmDialog('Confirm this class took place?', 'Use this when the teacher cannot confirm it themselves. The client is emailed and asked to confirm.', 'Class completed')) {
+          try { await invoke('completion', { action: 'teacher_complete', booking_id: b.id }); toast('Marked as completed by the teacher side. The client has been asked to confirm.', 'success'); d.close(); d.remove(); await load(); draw(); } catch (err) { showError(err); }
+          return;
+        }
         const f = e.target.closest('[data-file]'); if (f) { const u = await signedUrlSafe(f.dataset.file); if (u) window.open(u, '_blank', 'noopener'); }
         const rf = e.target.closest('[data-refund]');
         if (rf && await confirmDialog('Refund this payment?', 'The full amount is returned to the client’s original payment method through Razorpay, and the client is emailed.', 'Refund')) {
@@ -95,7 +104,9 @@ async function open(id) {
       }
       if (v.status === 'cancelled' && b.status !== 'cancelled') v.cancelled_at = new Date().toISOString();
       must(await ctx.db.from('bookings').update(v).eq('id', b.id));
-      if (changed && $('[data-email]', d).checked) invoke('notify', { type: 'booking_update', id: b.id }).catch((e) => toast('Saved, but the email could not be sent: ' + e.message, 'error'));
+      // Approving or rejecting a booking that awaits approval: the server emails the client itself (Completion::decided).
+      const decided = b.status === 'pending_approval' && ['confirmed', 'rejected'].includes(v.status);
+      if (changed && !decided && $('[data-email]', d).checked) invoke('notify', { type: 'booking_update', id: b.id }).catch((e) => toast('Saved, but the email could not be sent: ' + e.message, 'error'));
       toast('Booking updated.', 'success'); await load(); draw();
     },
   });

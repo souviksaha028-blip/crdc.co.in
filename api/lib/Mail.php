@@ -29,7 +29,8 @@ final class Mail
      * Send a transactional email. Never throws: a failed email is logged and the
      * booking or payment still goes through, as before.
      */
-    public static function send(string|array $to, string $subject, string $html): bool
+    /** @param array $attachments [['filename' => 'Invoice.pdf', 'content' => bytes, 'type' => 'application/pdf'], ...] */
+    public static function send(string|array $to, string $subject, string $html, array $attachments = []): bool
     {
         $mail = self::$cfg['mail'] ?? [];
         $driver = $mail['driver'] ?? 'resend';
@@ -40,18 +41,20 @@ final class Mail
         try {
             switch ($driver) {
                 case 'log':
-                    self::$sent[] = ['to' => $to, 'subject' => $subject, 'html' => $body];
+                    self::$sent[] = ['to' => $to, 'subject' => $subject, 'html' => $body, 'attachments' => array_map(fn($a) => ['filename' => $a['filename'], 'type' => $a['type'] ?? 'application/octet-stream', 'size' => strlen((string) $a['content'])], $attachments)];
                     return true;
                 case 'smtp':   // a mailbox, e.g. no-reply@crdc.co.in on smtp.hostinger.com:465
                     $ok = true;
-                    foreach ($to as $addr) $ok = Smtp::send($mail, $from, $addr, $replyTo, $subject, $body) && $ok;
+                    foreach ($to as $addr) $ok = Smtp::send($mail, $from, $addr, $replyTo, $subject, $body, $attachments) && $ok;
                     return $ok;
                 case 'mail':   // PHP mail(): sends through the Hostinger mail server
-                    $headers = ['MIME-Version: 1.0', 'Content-Type: text/html; charset=UTF-8', 'From: ' . $from];
+                    [$type, $content] = self::mime($body, $attachments);
+                    $headers = ['MIME-Version: 1.0', 'Content-Type: ' . $type, 'From: ' . $from];
+                    if (!$attachments) $headers[] = 'Content-Transfer-Encoding: base64';
                     if ($replyTo) $headers[] = 'Reply-To: ' . $replyTo;
                     $ok = true;
                     foreach ($to as $addr) {
-                        $ok = mail($addr, '=?UTF-8?B?' . base64_encode($subject) . '?=', $body, implode("\r\n", $headers)) && $ok;
+                        $ok = mail($addr, '=?UTF-8?B?' . base64_encode($subject) . '?=', $content, implode("\r\n", $headers)) && $ok;
                     }
                     if (!$ok) error_log('[crdc] mail() failed: ' . $subject);
                     return $ok;
@@ -59,7 +62,8 @@ final class Mail
                     $key = (string) ($mail['resend_api_key'] ?? '');
                     if ($key === '') { error_log('[crdc] RESEND key not set; email skipped: ' . $subject); return false; }
                     $res = Net::request('POST', 'https://api.resend.com/emails', ['Authorization: Bearer ' . $key, 'Content-Type: application/json'],
-                        json_encode(['from' => $from, 'to' => $to, 'subject' => $subject, 'html' => $body, 'reply_to' => $replyTo]));
+                        json_encode(['from' => $from, 'to' => $to, 'subject' => $subject, 'html' => $body, 'reply_to' => $replyTo]
+                            + ($attachments ? ['attachments' => array_map(fn($a) => ['filename' => $a['filename'], 'content' => base64_encode((string) $a['content'])], $attachments)] : [])));
                     if ($res['status'] >= 300) error_log('[crdc] email failed ' . $res['status'] . ' ' . $res['body']);
                     return $res['status'] < 300;
             }
@@ -67,6 +71,23 @@ final class Mail
             error_log('[crdc] email error: ' . $e->getMessage());
             return false;
         }
+    }
+
+    /**
+     * The message body: plain base64 HTML, or multipart/mixed when files are attached.
+     * Returns [Content-Type header value, encoded body].
+     */
+    public static function mime(string $html, array $attachments): array
+    {
+        if (!$attachments) return ['text/html; charset=UTF-8', chunk_split(base64_encode($html), 76, "\r\n")];
+        $b = 'crdc-' . bin2hex(random_bytes(10));
+        $out = "--$b\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n" . chunk_split(base64_encode($html), 76, "\r\n");
+        foreach ($attachments as $a) {
+            $name = preg_replace('/[^A-Za-z0-9._-]+/', '-', (string) $a['filename']);
+            $out .= "--$b\r\nContent-Type: " . ($a['type'] ?? 'application/octet-stream') . "; name=\"$name\"\r\nContent-Transfer-Encoding: base64\r\n"
+                . "Content-Disposition: attachment; filename=\"$name\"\r\n\r\n" . chunk_split(base64_encode((string) $a['content']), 76, "\r\n");
+        }
+        return ['multipart/mixed; boundary="' . $b . '"', $out . "--$b--\r\n"];
     }
 
     public static function esc(mixed $s): string
@@ -140,7 +161,7 @@ final class Mail
  */
 final class Smtp
 {
-    public static function send(array $mail, string $from, string $to, ?string $replyTo, string $subject, string $html): bool
+    public static function send(array $mail, string $from, string $to, ?string $replyTo, string $subject, string $html, array $attachments = []): bool
     {
         $c = $mail['smtp'] ?? [];
         $host = (string) ($c['host'] ?? 'smtp.hostinger.com');
@@ -185,10 +206,13 @@ final class Smtp
                 'From: ' . $from, 'To: <' . $to . '>',
                 'Subject: =?UTF-8?B?' . base64_encode($subject) . '?=',
                 'Message-ID: <' . bin2hex(random_bytes(12)) . '@' . (explode('@', $fromAddr)[1] ?? 'crdc.co.in') . '>',
-                'MIME-Version: 1.0', 'Content-Type: text/html; charset=UTF-8', 'Content-Transfer-Encoding: base64',
+                'MIME-Version: 1.0',
             ];
+            [$type, $content] = Mail::mime($html, $attachments);
+            $headers[] = 'Content-Type: ' . $type;
+            if (!$attachments) $headers[] = 'Content-Transfer-Encoding: base64';
             if ($replyTo) $headers[] = 'Reply-To: ' . $replyTo;
-            $data = implode("\r\n", $headers) . "\r\n\r\n" . chunk_split(base64_encode($html), 76, "\r\n");
+            $data = implode("\r\n", $headers) . "\r\n\r\n" . $content;
             $cmd($data . '.', [250]);
             $cmd('QUIT', [221, 250]);
             return true;
