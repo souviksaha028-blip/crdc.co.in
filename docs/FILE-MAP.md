@@ -159,7 +159,7 @@ Colours, fonts, spacing, layout.
 | **404** | [`css/responsive.css`](../css/responsive.css) | Mobile / tablet sizes and printing | Used by every page | 2.7 KB |
 | **405** | [`css/customer.css`](../css/customer.css) | Sign-in screens, customer portal, printed invoices | 200s | 11.1 KB |
 | **406** | [`css/admin.css`](../css/admin.css) | Admin portal | 300s | 12.8 KB |
-| **407** | [`css/editor.css`](../css/editor.css) | CRDC Creative Editor (image, video, writing) and upload progress | Loaded on demand by #727 | 13.9 KB |
+| **407** | [`css/editor.css`](../css/editor.css) | CRDC Creative Editor (image, video, writing), Layers panel, canvas resize mode, touch layout and upload progress | Loaded on demand by #727 | 25.1 KB |
 | **408** | [`css/design.css`](../css/design.css) | Homepage Design Studio: backgrounds, custom sections, preview marks | index.html, #733 | 2.9 KB |
 | **409** | [`css/studentcard.css`](../css/studentcard.css) | Student post homepage card, design editor, homepage slideshow | #611 | 4.9 KB |
 
@@ -240,12 +240,12 @@ One file per group of public pages.
 | **719** | [`js/admin/activity.js`](../js/admin/activity.js) | Activity log filters, table, per-person history, CSV download | Used by #316 | 11.0 KB |
 | **720** | [`js/admin/journal.js`](../js/admin/journal.js) | Daily Journal list and block editor (text, images, galleries, videos, quotes, links) | #318 | 32.7 KB |
 | **721** | [`js/admin/media.js`](../js/admin/media.js) | Media Library: search, filters, versions, usage, replace, archive, delete warnings | #317 | 18.6 KB |
-| **722** | [`js/editor/imagepipe.js`](../js/editor/imagepipe.js) | Creative Editor: renders an image from its untouched original and an edit recipe (canvas, layers, clone, carve, cut/mask/replace) | Used by #724, #727 | 32.9 KB |
-| **723** | [`js/editor/editor.js`](../js/editor/editor.js) | Creative Editor window: Edit Image / Edit Video / Edit Writing tabs, queue, autosave | Opened by #727 | 8.0 KB |
-| **724** | [`js/editor/image.js`](../js/editor/image.js) | Image editor: crop, rotate, adjust, filters, background, text & shapes, retouch, canvas size, layers, select & cut, clone, carve, AI Image Assistant, compare | #723 | 67.1 KB |
+| **722** | [`js/editor/imagepipe.js`](../js/editor/imagepipe.js) | Creative Editor: renders an image from its untouched original and an edit recipe (picture layer, image/clip layers, merged groups, per-layer colour, invert, blur brush strokes and masks, canvas, cut/mask/replace; still renders old clone/carve/retouch recipes) | Used by #724 | 43.4 KB |
+| **723** | [`js/editor/editor.js`](../js/editor/editor.js) | Creative Editor window: Edit Image / Edit Video / Edit Writing tabs, right-side Layers panel slot, Apply & save, queue, autosave | Opened by #727 | 8.3 KB |
+| **724** | [`js/editor/image.js`](../js/editor/image.js) | Image editor: crop, rotate, adjust, filters, background, text & shapes, Layers panel (rename, reorder, hide, opacity, mask, invert, merge down, duplicate, delete), blur brush, mask brush, resize/stretch handles, touch and pen gestures, drag-to-resize canvas, select & cut, AI Image Assistant, compare | #723 | 92.6 KB |
 | **725** | [`js/editor/video.js`](../js/editor/video.js) | Video editor: trim, crop, colour, speed, sound, title, cover, display mode, render | #723 | 22.4 KB |
 | **726** | [`js/editor/writing.js`](../js/editor/writing.js) | Writing editor: toolbar, styles, tables, media, full-screen writing workspace | Admin rich text fields | 14.1 KB |
-| **727** | [`js/editor/media.js`](../js/editor/media.js) | Uploads through the Creative Editor with progress; saves originals and edited versions | Every admin upload | 14.0 KB |
+| **727** | [`js/editor/media.js`](../js/editor/media.js) | Uploads through the Creative Editor with real upload percentages ("Uploading edited image – 35%"); saves originals and edited versions | Every admin upload | 14.5 KB |
 | **728** | [`js/admin/custombooking.js`](../js/admin/custombooking.js) | Custom bookings: client, session, price & advance, private link actions, payments | #319 | 30.0 KB |
 | **729** | [`js/editor/videoplay.js`](../js/editor/videoplay.js) | Plays videos with their edit recipe and display mode on the website | Journal pages, approvals | 5.3 KB |
 | **730** | [`js/admin/collaborators.js`](../js/admin/collaborators.js) | Collaboration Management: profiles, story, photographs, rename & merge categories | #320 | 11.0 KB |

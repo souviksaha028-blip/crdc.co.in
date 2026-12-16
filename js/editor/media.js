@@ -47,8 +47,9 @@ function trayItem(name) {
   el.innerHTML = `<span>${esc(name)}</span><progress max="100" value="0"></progress><small>Waiting…</small>`;
   tray.lastElementChild.appendChild(el);
   return {
-    progress: (p, note) => { el.querySelector('progress').value = p; el.querySelector('small').textContent = note || `${Math.round(p)}%`; },
-    done: (note = 'Saved in the Media Library') => { el.classList.add('done'); el.querySelector('progress').value = 100; el.querySelector('small').textContent = note; setTimeout(() => { el.remove(); if (tray && !tray.lastElementChild.children.length) tray.remove(); }, 4000); },
+    // p: the whole job (bar); pct: the real upload percentage of the file being sent now (from the browser's upload events).
+    progress: (p, note, pct) => { el.querySelector('progress').value = p; el.querySelector('small').textContent = note ? (pct == null ? note : `${note} – ${Math.round(pct)}%`) : `${Math.round(p)}%`; },
+    done: (note = 'Upload complete ✓ Saved in the Media Library') => { el.classList.add('done'); el.querySelector('progress').value = 100; el.querySelector('small').textContent = note; setTimeout(() => { el.remove(); if (tray && !tray.lastElementChild.children.length) tray.remove(); }, 4000); },
     fail: (msg) => { el.classList.add('err'); el.querySelector('small').textContent = msg; },
   };
 }
@@ -104,7 +105,8 @@ export function measure(blob, kind) {
 
 async function saveOriginal(file, kind, section, meta, line) {
   const path = `originals/${month()}/${stamp()}-${safe(file.name)}`;
-  const url = await putFile(path, file, (p) => line.progress(p * (meta.hasEdit ? 0.6 : 0.95), 'Uploading the original…'));
+  const url = await putFile(path, file, (p) => line.progress(p * (meta.hasEdit ? 0.6 : 0.95), `Uploading original ${kind}`, p));
+  line.progress(meta.hasEdit ? 60 : 95, 'Original uploaded ✓ Adding it to the Media Library…');
   const size = await measure(file, kind);
   const { asset } = await media('register', { path, url, role: 'original', section, name: file.name, title: meta.title, alt: meta.alt, caption: meta.caption, ...size });
   return asset;
@@ -112,7 +114,9 @@ async function saveOriginal(file, kind, section, meta, line) {
 async function saveDerivative(blob, original, role, section, recipe, meta, line, from = 60) {
   const base = safe((original.name || 'image').replace(/\.[a-z0-9]+$/i, ''));
   const path = `edited/${month()}/${stamp()}-${base}${role === 'edited' ? '' : '-' + role}.${extFor(blob.type)}`;
-  const url = await putFile(path, blob, (p) => line.progress(from + p * (95 - from) / 100, role === 'poster' ? 'Uploading the cover image…' : 'Uploading the edited version…'));
+  const what = role === 'poster' ? 'Uploading cover image' : blob.type.startsWith('video/') ? 'Uploading edited video' : 'Uploading edited image';
+  const url = await putFile(path, blob, (p) => line.progress(from + p * (95 - from) / 100, what, p));
+  line.progress(95, 'Uploaded ✓ Adding it to the Media Library…');
   const size = await measure(blob, blob.type.startsWith('video/') ? 'video' : 'image');
   const { asset } = await media('register', { path, url, role, section, original_id: original.id, parent_id: meta.parent_id || original.id, recipe, name: original.name, title: meta.title, alt: meta.alt, caption: meta.caption, ...size });
   return asset;
@@ -161,7 +165,7 @@ export async function uploadMedia(files, { section = '', editor = true } = {}) {
       if (it.kind === 'video' && d.render === 'server' && d.recipe) {
         media('render', { id: original.id, recipe: d.recipe }).then(() => toast('The edited video is being prepared on the server. It appears in the Media Library when ready.')).catch(() => {});
       }
-      line.done(edited ? 'Original and edited version saved' : 'Saved in the Media Library');
+      line.done(edited ? 'Upload complete ✓ Original and edited version saved' : 'Upload complete ✓ Saved in the Media Library');
       out.push(result(original, edited, poster, d, it.kind));
     } catch (e) { line.fail(e.message); throw e; }
   }
@@ -232,7 +236,7 @@ export async function editExisting(src, { section = '', kind = 'image', recipe =
     const edited = d.blob ? await saveDerivative(d.blob, original, 'edited', section, d.recipe, meta, line, 0) : null;
     const poster = d.poster ? await saveDerivative(d.poster, original, 'poster', section, null, meta, line, 50) : null;
     if (original.kind === 'video' && d.render === 'server' && d.recipe) media('render', { id: original.id, recipe: d.recipe }).catch(() => {});
-    line.done('New edited version saved; the original is unchanged');
+    line.done('Upload complete ✓ New edited version saved; the original is unchanged');
     return result(original, edited, poster, d, original.kind);
   } catch (e) { line.fail(e.message); throw e; }
 }

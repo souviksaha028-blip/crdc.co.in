@@ -1,4 +1,4 @@
-// FILE #722 · Creative Editor: the image pipeline (crop, colour, background, text, shapes) · see docs/FILE-MAP.md
+// FILE #722 · Creative Editor: the image pipeline (crop, colour, background, text, shapes, layers, masks, blur brush) · see docs/FILE-MAP.md
 /* ==========================================================================
    CRDC Creative Editor — image pipeline
    --------------------------------------------------------------------------
@@ -32,6 +32,8 @@ export function blankRecipe() {
     canvas: null,          // { w, h, x, y, bg } in pixels of the final picture; x/y = where the picture sits; bg = colour or 'transparent'
     baseOpacity: 100,      // opacity of the picture itself (layers and text keep their own)
     layers: [],            // image layers {type:'image', src} and pieces cut/copied from the picture {type:'clip', shape, at}; x,y,w,h in 0..1 of the canvas
+                           // Phase 6: the picture itself {type:'base'} and merged layers {type:'group', children:[…] in 0..1 of the group}.
+                           // Every layer may carry its own adjust{}, effects{}, invert, blurs[] (blur brush strokes) and mask {strokes[], invert}.
     ops: [],               // clone strokes, removed / masked / replaced areas and carved areas, in 0..1 of the picture
   };
 }
@@ -39,7 +41,7 @@ export function blankRecipe() {
 /** Did the recipe change anything? */
 export function isEdited(r) {
   const b = blankRecipe();
-  const strip = (x) => JSON.stringify({ ...b, ...x, aspect: undefined, v: undefined });
+  const strip = (x) => JSON.stringify({ ...b, ...x, aspect: undefined, v: undefined, layers: (x.layers || []).filter((l) => !isDefaultBase(l)) });
   return strip(r) !== strip(b);
 }
 
@@ -47,7 +49,15 @@ export function isEdited(r) {
 export const needsAlpha = (r) => r.opacity < 100 || r.background.mode === 'transparent' || (r.baseOpacity ?? 100) < 100
   || r.canvas?.bg === 'transparent'
   || (!(r.canvas && r.canvas.bg !== 'transparent')   // removed areas show the canvas colour when there is one
-    && (r.ops || []).some((o) => (o.type === 'erase' && !o.fill) || o.type === 'mask' || (o.type === 'carve' && o.mode === 'cutout')));
+    && ((r.ops || []).some((o) => (o.type === 'erase' && !o.fill) || o.type === 'mask' || (o.type === 'carve' && o.mode === 'cutout'))
+      || baseLeavesGaps(r)));
+
+/** Does the picture layer leave part of the result uncovered (moved, smaller, rotated, masked, see-through or hidden)? */
+function baseLeavesGaps(r) {
+  const f = findBase(r.layers); if (!f) return false;
+  const l = f.layer, b = f.rect, e = 0.0005;
+  return !!(l.hidden || (l.opacity ?? 100) < 100 || l.mask || l.rotate || b.x > e || b.y > e || b.x + b.w < 1 - e || b.y + b.h < 1 - e);
+}
 
 const clamp = (v) => (v < 0 ? 0 : v > 255 ? 255 : v);
 
@@ -271,6 +281,7 @@ function fontFor(key) { return (FONTS.find((f) => f[0] === key) || FONTS[0])[2];
 export function drawOverlays(g, w, h, r, { selected = -1 } = {}) {
   const S = Math.max(w, h);
   r.overlays.forEach((o, i) => {
+    if (o.hidden) return;
     g.save();
     g.globalAlpha = (o.opacity ?? 100) / 100;
     if (o.type === 'text') {
@@ -479,16 +490,169 @@ export function canvasSize(src, r) {
 }
 /** Where the picture sits on the canvas, in 0..1 of the canvas. */
 export function baseRect(src, r) {
+  const f = findBase(r.layers); if (f) return f.rect;
   if (!r.canvas) return { x: 0, y: 0, w: 1, h: 1 };
   const b = baseSize(src, r);
   return { x: r.canvas.x / r.canvas.w, y: r.canvas.y / r.canvas.h, w: b.w / r.canvas.w, h: b.h / r.canvas.h };
 }
 
-/** Draw the layers (image layers and pieces of the picture) onto the canvas. */
-function drawLayers(g, W, H, r, assets, clips) {
-  (r.layers || []).forEach((l, i) => {
+/* ------------------------------------------------- layers (Phase 6) -- */
+const ADJ0 = Object.fromEntries(ADJUST.map(([k]) => [k, 0]));
+const EFF0 = { blur: 0, vignette: 0, grayscale: false, bw: false, filter: 'none' };
+export const MAX_LAYERS = 50;
+
+/** Every layer, merged groups included (bottom to top). fn(layer, parentGroup|null, listItIsIn). */
+export function eachLayer(layers, fn, parent = null) {
+  (layers || []).forEach((l) => { fn(l, parent, layers); if (l.type === 'group') eachLayer(l.children, fn, l); });
+}
+export function countLayers(layers) { let n = 0; eachLayer(layers, (l) => { if (l.type !== 'group') n++; }); return n; }
+
+/** The picture's own layer and where it sits on the canvas (0..1), through any merged groups. */
+export function findBase(layers) {
+  const walk = (list, box) => {
+    for (const l of list || []) {
+      const b = { x: box.x + l.x * box.w, y: box.y + l.y * box.h, w: l.w * box.w, h: l.h * box.h };
+      if (l.type === 'base') return { layer: l, rect: b };
+      if (l.type === 'group') { const f = walk(l.children, b); if (f) return f; }
+    }
+    return null;
+  };
+  return walk(layers, { x: 0, y: 0, w: 1, h: 1 });
+}
+const colourOn = (l) => (l.adjust && Object.values(l.adjust).some((v) => v))
+  || (l.effects && (l.effects.blur > 0 || l.effects.vignette > 0 || l.effects.grayscale || l.effects.bw || (l.effects.filter && l.effects.filter !== 'none')));
+/** Does a layer carry its own processing (colour, invert, blur strokes, mask)? */
+export const layerFx = (l) => !!(l.invert || l.blurs?.length || l.mask || colourOn(l));   // the picture's own colour is in r.adjust; copies of it carry their own
+/** The picture layer exactly as an unedited picture would be (then nothing needs drawing again). */
+export const isDefaultBase = (l) => l?.type === 'base' && !l.x && !l.y && l.w === 1 && l.h === 1 && !l.rotate && !l.flipH && !l.flipV
+  && (l.opacity ?? 100) === 100 && !l.hidden && !layerFx(l);
+
+/** Soft round dabs along a stroke (pts in 0..1 of W×H), white on transparent, drawn at offset ox, oy. */
+function dabs(g, pts, W, H, rad, hard, ox = 0, oy = 0) {
+  const h = Math.max(0, Math.min(0.97, hard));
+  const dot = (x, y) => {
+    const grd = g.createRadialGradient(x, y, rad * h, x, y, rad);
+    grd.addColorStop(0, 'rgba(255,255,255,1)'); grd.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = grd; g.beginPath(); g.arc(x, y, rad, 0, Math.PI * 2); g.fill();
+  };
+  (pts || []).forEach(([x, y], i) => {
+    const px = x * W - ox, py = y * H - oy;
+    if (i) {
+      const qx = pts[i - 1][0] * W - ox, qy = pts[i - 1][1] * H - oy;
+      const n = Math.floor(Math.hypot(px - qx, py - qy) / Math.max(1, rad / 4));
+      for (let k = 1; k < n; k++) dot(qx + (px - qx) * k / n, qy + (py - qy) * k / n);
+    }
+    dot(px, py);
+  });
+}
+/** Pixel box around a stroke, padded, inside W×H (null when it is outside). */
+function strokeBox(pts, W, H, pad) {
+  if (!pts?.length) return null;
+  const xs = pts.map((p) => p[0] * W), ys = pts.map((p) => p[1] * H);
+  const x0 = Math.max(0, Math.floor(Math.min(...xs) - pad)), y0 = Math.max(0, Math.floor(Math.min(...ys) - pad));
+  const x1 = Math.min(W, Math.ceil(Math.max(...xs) + pad)), y1 = Math.min(H, Math.ceil(Math.max(...ys) + pad));
+  return x1 - x0 < 1 || y1 - y0 < 1 ? null : { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+}
+/** Brush settings in pixels of a W×H layer. size, radius, feather 0..100; soft 0..100. */
+function brushPx(s, W, H) {
+  const S = Math.max(W, H);
+  const rad = Math.max(1, (s.size ?? 4) / 100 * S);
+  return { rad, hard: 1 - Math.min(0.97, (s.soft ?? 60) / 100), blur: Math.max(1, (s.radius ?? 30) / 100 * 0.06 * S), feather: (s.feather ?? 0) / 100 * rad };
+}
+function strokeMask(s, W, H, b, px) {
+  const m = canvas(b.w, b.h); const mg = m.getContext('2d');
+  dabs(mg, s.pts, W, H, px.rad, px.hard, b.x, b.y);
+  if (px.feather >= 1) { const id = mg.getImageData(0, 0, b.w, b.h); blurPixels(id.data, b.w, b.h, px.feather / 2); mg.putImageData(id, 0, 0); }
+  return m;
+}
+/**
+ * Blur brush: blur the layer only under the stroke.
+ *   size (brush, % of the layer), strength (how many times it is blurred), radius (blur width), soft (edge softness),
+ *   feather (smooths the whole stroke edge), opacity (how much of the blur shows).
+ */
+export function blurStroke(c, s) {
+  const W = c.width, H = c.height; const px = brushPx(s, W, H);
+  const b = strokeBox(s.pts, W, H, Math.ceil(px.rad + px.blur * 3 + px.feather * 2)); if (!b) return;
+  const m = strokeMask(s, W, H, b, px);
+  const t = canvas(b.w, b.h); const tg = t.getContext('2d'); tg.drawImage(c, -b.x, -b.y);
+  const id = tg.getImageData(0, 0, b.w, b.h);
+  const passes = 1 + Math.round(Math.max(0, Math.min(100, s.strength ?? 50)) / 25);
+  for (let i = 0; i < passes; i++) blurPixels(id.data, b.w, b.h, px.blur);
+  tg.putImageData(id, 0, 0);
+  tg.globalCompositeOperation = 'destination-in'; tg.drawImage(m, 0, 0);
+  const g = c.getContext('2d'); g.save(); g.globalAlpha = (s.opacity ?? 100) / 100; g.drawImage(t, b.x, b.y); g.restore();
+}
+/** A layer mask: white = shows, transparent = hidden. Strokes hide, reveal or blur (soften) parts of it. */
+export function maskCanvas(mask, W, H) {
+  const c = canvas(W, H); const g = c.getContext('2d');
+  g.fillStyle = '#fff'; g.fillRect(0, 0, W, H);
+  for (const s of mask?.strokes || []) {
+    if (s.mode === 'blur') { blurStroke(c, s); continue; }
+    const px = brushPx(s, W, H); const b = strokeBox(s.pts, W, H, Math.ceil(px.rad + px.feather * 2)); if (!b) continue;
+    const m = strokeMask(s, W, H, b, px);
+    g.save(); g.globalAlpha = (s.opacity ?? 100) / 100;
+    g.globalCompositeOperation = s.mode === 'reveal' ? 'source-over' : 'destination-out';
+    g.drawImage(m, b.x, b.y); g.restore();
+  }
+  if (mask?.invert) { g.save(); g.globalCompositeOperation = 'xor'; g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); g.restore(); }
+  return c;
+}
+/** The layer with its own processing, at W×H pixels: colour and effects, invert, blur strokes, then the mask. */
+function processLayer(l, src, W, H) {
+  const c = canvas(W, H); const g = c.getContext('2d');
+  g.imageSmoothingQuality = 'high'; g.drawImage(src, 0, 0, c.width, c.height);
+  W = c.width; H = c.height;
+  if (colourOn(l)) {
+    const rr = { adjust: { ...ADJ0, ...(l.adjust || {}) }, effects: { ...EFF0, ...(l.effects || {}) } };
+    const id = g.getImageData(0, 0, W, H); const S = Math.max(W, H) / 1000;
+    detail(id, W, H, rr.adjust.clarity || 0, Math.max(4, 18 * S));
+    detail(id, W, H, Math.max(0, rr.adjust.sharpness || 0), Math.max(1, 1.2 * S));
+    if ((rr.adjust.sharpness || 0) < 0) blurPixels(id.data, W, H, -rr.adjust.sharpness / 40 * Math.max(1, S));
+    colour(id, rr);
+    if (rr.effects.blur > 0) blurPixels(id.data, W, H, rr.effects.blur * S * 1.5);
+    g.putImageData(id, 0, 0);
+    if (rr.effects.vignette > 0) {
+      const grd = g.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.25, W / 2, H / 2, Math.hypot(W, H) / 2);
+      grd.addColorStop(0, 'rgba(0,0,0,0)'); grd.addColorStop(1, `rgba(0,0,0,${rr.effects.vignette / 100 * 0.85})`);
+      g.save(); g.globalCompositeOperation = 'source-atop'; g.fillStyle = grd; g.fillRect(0, 0, W, H); g.restore();
+    }
+  }
+  if (l.invert) {   // negative: white ↔ black, every tone in between mirrored (255 − value); transparency kept
+    const id = g.getImageData(0, 0, W, H); const d = id.data;
+    for (let i = 0; i < d.length; i += 4) { d[i] = 255 - d[i]; d[i + 1] = 255 - d[i + 1]; d[i + 2] = 255 - d[i + 2]; }
+    g.putImageData(id, 0, 0);
+  }
+  (l.blurs || []).forEach((s) => blurStroke(c, s));
+  if (l.mask) { g.save(); g.globalCompositeOperation = 'destination-in'; g.drawImage(maskCanvas(l.mask, W, H), 0, 0); g.restore(); }
+  return c;
+}
+/** Processed image layers are kept for a while, so moving a layer does not redo its effects. */
+const fxCache = new Map();
+function processed(l, src, W, H) {
+  if (l.type !== 'image') return processLayer(l, src, W, H);
+  const key = `${l.src}|${W}x${H}|${JSON.stringify([l.adjust, l.effects, l.invert, l.blurs, l.mask])}`;
+  if (fxCache.has(key)) { const v = fxCache.get(key); fxCache.delete(key); fxCache.set(key, v); return v; }
+  const c = processLayer(l, src, W, H);
+  fxCache.set(key, c); if (fxCache.size > 24) fxCache.delete(fxCache.keys().next().value);
+  return c;
+}
+/** Merge layers into one group (Merge Down): the group covers them all; each keeps its own settings inside it. */
+export function groupOf(items, W, H, name = 'Merged layer') {
+  const pts = items.flatMap((l) => layerCorners(l, W, H));
+  const x0 = Math.min(...pts.map((p) => p[0])) / W, y0 = Math.min(...pts.map((p) => p[1])) / H;
+  const x1 = Math.max(...pts.map((p) => p[0])) / W, y1 = Math.max(...pts.map((p) => p[1])) / H;
+  const box = { x: x0, y: y0, w: Math.max(1e-4, x1 - x0), h: Math.max(1e-4, y1 - y0) };
+  const children = items.map((l) => ({ ...l, x: (l.x - box.x) / box.w, y: (l.y - box.y) / box.h, w: l.w / box.w, h: l.h / box.h }));
+  return { type: 'group', name, ...box, rotate: 0, opacity: 100, children };
+}
+
+/** Draw layers (picture, image layers, pieces of the picture, merged groups) onto a W×H canvas. */
+function drawLayers(g, W, H, list, ctx) {
+  (list || []).forEach((l) => {
     if (l.hidden) return;
-    const src = l.type === 'clip' ? clips[i] : assets?.get(l.src);
+    const pw = Math.max(1, Math.round(Math.abs(l.w * W))), ph = Math.max(1, Math.round(Math.abs(l.h * H)));
+    let src = l.type === 'clip' ? ctx.clips.get(l) : l.type === 'base' ? ctx.base : l.type === 'group' ? groupCanvas(l, pw, ph, ctx) : ctx.assets?.get(l.src);
+    if (src && layerFx(l)) { const k = Math.min(1, 6000 / Math.max(pw, ph)); src = processed(l, src, pw * k, ph * k); }
     g.save();
     g.translate((l.x + l.w / 2) * W, (l.y + l.h / 2) * H);
     g.rotate((l.rotate || 0) * Math.PI / 180);
@@ -498,6 +662,12 @@ function drawLayers(g, W, H, r, assets, clips) {
     else { g.strokeStyle = 'rgba(176,147,90,.8)'; g.setLineDash([6, 4]); g.lineWidth = 2; g.strokeRect(-w / 2, -h / 2, w, h); }
     g.restore();
   });
+}
+function groupCanvas(l, pw, ph, ctx) {
+  const k = Math.min(1, 6000 / Math.max(pw, ph));
+  const c = canvas(pw * k, ph * k); const g = c.getContext('2d'); g.imageSmoothingQuality = 'high';
+  drawLayers(g, c.width, c.height, l.children, ctx);
+  return c;
 }
 
 /** The corners of a layer on the canvas, in pixels (it may be rotated). */
@@ -524,7 +694,7 @@ export function hitLayer(l, px, py, W, H) {
  *   origin  the original image when `source` is a reduced copy (sizes are in pixels of the original)
  *   stage   'all' (default), or 'geometry' to stop after rotate/crop (used by the crop tool)
  */
-export function render(source, r, { maxSide = 0, bgImage = null, stage = 'all', selected = -1, assets = null, origin = null } = {}) {
+export function render(source, r, { maxSide = 0, bgImage = null, stage = 'all', selected = -1, assets = null, origin = null, info = null } = {}) {
   // Sizes are worked out on the original (`origin`, when `source` is a smaller preview copy of it).
   const full = croppedSize(origin || source, r);
   const B = stage === 'geometry' ? full : baseSize(origin || source, r);
@@ -569,18 +739,18 @@ export function render(source, r, { maxSide = 0, bgImage = null, stage = 'all', 
   }
 
   // Picture tools, in order. A piece cut or copied to a layer is taken as the picture was at that moment.
-  const clips = [];
+  const clips = new Map();
   const layers = r.layers || [];
   const ops = r.ops || [];
-  const snap = (at) => layers.forEach((l, i) => {
-    if (l.type !== 'clip' || Math.min(l.at ?? ops.length, ops.length) !== at || clips[i]) return;
+  const snap = (at) => eachLayer(layers, (l) => {
+    if (l.type !== 'clip' || Math.min(l.at ?? ops.length, ops.length) !== at || clips.has(l)) return;
     const bb = shapeBox(l.shape);
     const x = Math.floor(bb.x * outW), y = Math.floor(bb.y * outH);
     const w = Math.max(1, Math.ceil(bb.w * outW)), h = Math.max(1, Math.ceil(bb.h * outH));
     const p = canvas(w, h); const pg = p.getContext('2d');
     pg.fillStyle = '#fff'; shapePath(pg, l.shape, outW, outH, x, y); pg.fill();
     pg.globalCompositeOperation = 'source-in'; pg.drawImage(c, -x, -y);
-    clips[i] = p;
+    clips.set(l, p);
   });
   ops.forEach((o, k) => {
     snap(k);
@@ -599,15 +769,20 @@ export function render(source, r, { maxSide = 0, bgImage = null, stage = 'all', 
   // The canvas: a larger (or smaller) page with the picture placed on it, then the layers.
   let out = c;
   const bo = (r.baseOpacity ?? 100) / 100;
-  if (r.canvas || layers.length || bo < 1) {
+  const pic = findBase(layers);
+  const plain = pic && layers.length === 1 && isDefaultBase(layers[0]);
+  if (info) info.clips = clips;
+  if (r.canvas || (layers.length && !plain) || (!pic && bo < 1)) {
     out = canvas(Math.round(C.w * f), Math.round(C.h * f));
     const og = out.getContext('2d');
     og.imageSmoothingQuality = 'high';
     if (r.canvas && r.canvas.bg && r.canvas.bg !== 'transparent') { og.fillStyle = r.canvas.bg; og.fillRect(0, 0, out.width, out.height); }
-    og.globalAlpha = bo;
-    og.drawImage(c, Math.round((r.canvas?.x || 0) * f), Math.round((r.canvas?.y || 0) * f));
-    og.globalAlpha = 1;
-    drawLayers(og, out.width, out.height, r, assets, clips);
+    if (!pic) {   // recipes from before Phase 6: the picture sits at canvas x, y under the layers
+      og.globalAlpha = bo;
+      og.drawImage(c, Math.round((r.canvas?.x || 0) * f), Math.round((r.canvas?.y || 0) * f));
+      og.globalAlpha = 1;
+    }
+    drawLayers(og, out.width, out.height, layers, { assets, clips, base: c });
   }
   const W = out.width, H = out.height; const go = out.getContext('2d');
   drawOverlays(go, W, H, r, { selected });

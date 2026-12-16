@@ -31,11 +31,12 @@ function frame() {
         <button type="button" class="ce-btn" data-act="cancel">Cancel</button>
         <button type="button" class="ce-btn" data-act="skip" title="Use the file exactly as it is">Use original</button>
         <button type="button" class="ce-btn" data-act="skip-all" hidden>Originals for the rest</button>
-        <button type="button" class="ce-btn primary" data-act="save">Save</button>
+        <button type="button" class="ce-btn primary" data-act="save" title="Apply every change and save the final image (the original is kept)">Apply &amp; save</button>
       </div>
     </header>
     <div class="ce-body"><aside class="ce-side" data-side></aside>
-      <div class="ce-main"><div class="ce-stage" data-stage></div><div class="ce-bar" data-bar></div></div></div>`;
+      <div class="ce-main"><div class="ce-stage" data-stage></div><div class="ce-bar" data-bar></div></div>
+      <aside class="ce-rside" data-rside aria-label="Layers"></aside></div>`;
   document.body.appendChild(d);
   return d;
 }
@@ -61,7 +62,7 @@ function writingTab(side, stage, bar, item, previewUrl) {
 export async function openMediaEditor(items, { section = '' } = {}) {
   await loadEditorCss();
   const d = frame();
-  const side = d.querySelector('[data-side]'); const stage = d.querySelector('[data-stage]'); const bar = d.querySelector('[data-bar]');
+  const side = d.querySelector('[data-side]'); const stage = d.querySelector('[data-stage]'); const bar = d.querySelector('[data-bar]'); const rside = d.querySelector('[data-rside]');
   const results = items.map(() => ({ edited: false }));
   const editable = (it) => (it.kind === 'image' && canMedia('image')) || (it.kind === 'video' && canMedia('video'));
   const queue = items.map((it, i) => i).filter((i) => editable(items[i]));
@@ -81,9 +82,10 @@ export async function openMediaEditor(items, { section = '' } = {}) {
       t.disabled = !(t.dataset.tab === it.kind || t.dataset.tab === 'writing');
       t.title = t.disabled ? `This file is ${it.kind === 'image' ? 'an image' : 'a video'}` : '';
     });
-    side.innerHTML = '<p class="ce-note" style="padding:1.1rem">Opening…</p>'; stage.innerHTML = ''; bar.innerHTML = '';
+    side.innerHTML = '<p class="ce-note" style="padding:1.1rem">Opening…</p>'; stage.innerHTML = ''; bar.innerHTML = ''; rside.innerHTML = '';
+    d.classList.remove('ce-has-r', 'ce-show-layers');
     const mod = it.kind === 'video' ? await import('./video.js') : await import('./image.js');
-    tool = await mod.mount({ d, side, stage, bar, item: it, section, key: autosaveKey(it) });
+    tool = await mod.mount({ d, side, rside, stage, bar, item: it, section, key: autosaveKey(it) });
   }
   async function showTab(name) {
     const it = items[queue[pos]];
