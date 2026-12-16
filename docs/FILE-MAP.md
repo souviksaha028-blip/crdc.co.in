@@ -90,6 +90,7 @@ What every visitor sees at crdc.co.in. Page body text/pictures come from the Adm
 | **141** | [`pages/student/student.html`](../pages/student/student.html) | One student and their published work | Code: #609 | 1.1 KB |
 | **142** | [`pages/guardian/guardian.html`](../pages/guardian/guardian.html) | Parent or guardian approves a student account (private, noindex) | Code: #609 | 1.3 KB |
 | **143** | [`pages/topic/topic.html`](../pages/topic/topic.html) | Category page for headings made in Site structure; Custom Material List | Code: #610 | 1.3 KB |
+| **144** | [`pages/conservation/conservation.html`](../pages/conservation/conservation.html) | Conservation and Restoration request form | Code: #607 | 1.3 KB |
 
 ## 2 · CUSTOMER PORTAL (200–299) — folder customer/
 
@@ -140,6 +141,7 @@ Staff only: crdc.co.in/admin/… Each page's code is in js/admin/ (700s), style 
 | **323** | [`admin/design.html`](../admin/design.html) | Homepage Design Studio admin page | Code: js/admin/design.js (#733) | 1.2 KB |
 | **324** | [`admin/consultants.html`](../admin/consultants.html) | Consultants admin page | Code: js/admin/consultants.js (#735) | 1.2 KB |
 | **325** | [`admin/structure.html`](../admin/structure.html) | Site structure admin page | Code: js/admin/structure.js (#736) | 1.2 KB |
+| **326** | [`admin/gallery.html`](../admin/gallery.html) | Gallery admin page | Code: js/admin/gallery.js (#737) | 1.2 KB |
 
 ## 4 · DESIGN / STYLE — CSS (400–499) — folder css/
 
@@ -247,6 +249,7 @@ One file per group of public pages.
 | **734** | [`js/admin/colorpicker.js`](../js/admin/colorpicker.js) | Full colour picker (HSB square, HEX/RGB/HSL, opacity, palettes, recent colours) | #733 | 11.5 KB |
 | **735** | [`js/admin/consultants.js`](../js/admin/consultants.js) | Consultants: profile, services they lead, staff account, daily limit, automatic assignment | #324 | 4.6 KB |
 | **736** | [`js/admin/structure.js`](../js/admin/structure.js) | Site structure: main headings, subheadings, menu, publish, reorder | #325 | 8 KB |
+| **737** | [`js/admin/gallery.js`](../js/admin/gallery.js) | Gallery manager: feature, hide, captions, order of collected pictures | #326 #1043 | 6 KB |
 
 ## 8 · PICTURES, LOGOS, FONTS, VIDEO (800–899) — folder assets/
 
@@ -387,6 +390,7 @@ Runs on Supabase, not on the website host. Change only if you know SQL/Deno.
 | **939** | [`database/mysql/teaching_seed.php`](../database/mysql/teaching_seed.php) | Starter teaching categories and services (children, students, hobby), added hidden once | Used by api/setup.php | 3.3 KB |
 | **940** | [`database/mysql/structure.sql`](../database/mysql/structure.sql) | Site structure table (site_categories) | api/setup.php | 2.6 KB |
 | **941** | [`database/mysql/structure_seed.php`](../database/mysql/structure_seed.php) | Starting site structure: four folders and other headings | api/setup.php | 3 KB |
+| **942** | [`database/mysql/gallery.sql`](../database/mysql/gallery.sql) | Gallery choices table (gallery_items): captions, hidden, featured, order | api/setup.php | 1 KB |
 
 ## 10 · TOOLS, GUIDES, SITE FILES (930–999)
 
@@ -459,6 +463,8 @@ Runs on Hostinger beside the pages and replaces Supabase. Secrets are never in t
 | **1040** | [`api/lib/Consult.php`](../api/lib/Consult.php) | API: consultant assignment (checks, emails, log), class and course scheduling | functions/v1/consult | 26.1 KB |
 | **1041** | [`api/lib/Structure.php`](../api/lib/Structure.php) | API: site structure (functions/v1/structure) | #940 #941 | 14 KB |
 | **1042** | [`api/lib/Stats.php`](../api/lib/Stats.php) | API: homepage statistics counted from the database (functions/v1/stats) + administrator adjustments | site_settings stats | 5 KB |
+| **1043** | [`api/lib/Gallery.php`](../api/lib/Gallery.php) | API: gallery collected from published content (functions/v1/gallery) | #942 | 10 KB |
+| **1044** | [`api/lib/Commission.php`](../api/lib/Commission.php) | API: commission portal: private project record, history, portfolio draft (functions/v1/commission) | requests.project | 10 KB |
 
 ## Uploading changes to GitHub
 

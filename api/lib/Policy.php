@@ -105,7 +105,10 @@ final class Policy
             // Clients see their own bookings (not CRDC's unfinished drafts); staff who only make custom bookings see theirs.
             'bookings' => self::or(Ctx::uid() ? ["`user_id` = ? AND `status` <> 'draft'", [Ctx::uid()]] : null, self::when(self::any('bookings.view', 'calendar.view')),
                 self::p('bookings.custom') && Ctx::uid() ? ["`kind` = 'custom' AND (`created_by` = ? OR `assigned_to` = ?)", [Ctx::uid(), Ctx::uid()]] : null),
-            'artworks', 'artwork_categories', 'artwork_series' => self::any('artworks.view', 'artworks.taxonomy') ? self::ALL : ["`status` = 'published'", []],
+            // A collaborator's artwork is public only while the collaborator is published and "artwork in the artwork section" is on.
+            'artworks' => self::any('artworks.view', 'artworks.taxonomy') ? self::ALL
+                : ["`status` = 'published' AND (`collaborator_id` IS NULL OR `collaborator_id` IN (SELECT c.id FROM collaborators c WHERE c.status = 'published' AND c.art_public = 1))", []],
+            'artwork_categories', 'artwork_series' => self::any('artworks.view', 'artworks.taxonomy') ? self::ALL : ["`status` = 'published'", []],
             'collaborators' => self::p('collaborators.view') ? self::ALL : ["`status` = 'published'", []],
             'professions' => self::p('collaborators.view') ? self::ALL : ['`merged_into` IS NULL', []],
             'orders' => self::or(self::own(), self::when(self::p('orders.view'))),

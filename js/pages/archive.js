@@ -5,7 +5,8 @@
    gallery, material encyclopedia and research library.
    ========================================================================== */
 import { $, $$, esc, url, thumb, qs, safeHTML, fmtDate, arrowLink, reveal, icon, bindLightbox } from '../components.js';
-import { listEntries, getEntry, SEED } from '../database.js';
+import { listEntries, getEntry, SEED, invoke } from '../database.js';
+import { isConfigured } from '../config.js';
 import { leafCard, discs } from './home.js';
 import { diaryCard, entryBody, entryDay, entryMedia, entryText, dayLabel } from '../journal-view.js';
 import { enhanceVideos } from '../editor/videoplay.js';
@@ -206,6 +207,29 @@ async function post() {
 
 /* ------------------------------------------------------------ gallery --- */
 async function gallery() {
+  if (!isConfigured()) return galleryPreview();
+  // The gallery collects the pictures of published artworks, exhibitions, commissions, collaborators and
+  // gallery posts (api/lib/Gallery.php): each picture once, in CRDC's order, with CRDC's captions.
+  const f = { category: '', artist: '', project: '' };
+  const want = location.hash.slice(1);
+  const first = await invoke('gallery', { action: 'list', limit: 200 });
+  const { facets } = first;
+  if (want && facets.categories.some((c) => c.key === want)) f.category = want;
+  const sel = (k, list, all) => (list.length > 1 ? `<select data-gf="${k}" aria-label="${esc(all)}"><option value="">${esc(all)}</option>${list.map((v) => `<option>${esc(v)}</option>`).join('')}</select>` : '');
+  view().innerHTML = `<section class="section is-ivory"><div class="wrap">
+    <div class="filters" role="toolbar" aria-label="Filter the gallery"><button class="chip ${f.category ? '' : 'is-active'}" data-cat="">All</button>${facets.categories.map((c) => `<button class="chip ${f.category === c.key ? 'is-active' : ''}" data-cat="${esc(c.key)}">${esc(c.label)}</button>`).join('')}
+      ${sel('artist', facets.artists, 'All artists')}${sel('project', facets.projects, 'All projects')}</div>
+    <div data-grid></div></div></section>`;
+  const draw = async () => {
+    const r = (f.category || f.artist || f.project) ? await invoke('gallery', { action: 'list', limit: 200, ...f }) : first;
+    $('[data-grid]').innerHTML = r.items.length ? galleryGrid(r.items.map((g) => ({ src: g.src, title: [g.title, g.artist].filter(Boolean).join(' — '), caption: g.caption })), 'gallery') : '<p class="empty">Nothing here yet.</p>';
+  };
+  $$('[data-cat]').forEach((b) => b.addEventListener('click', () => { $$('[data-cat]').forEach((x) => x.classList.toggle('is-active', x === b)); f.category = b.dataset.cat; draw(); history.replaceState(null, '', b.dataset.cat ? '#' + b.dataset.cat : location.pathname); }));
+  $$('[data-gf]').forEach((el) => el.addEventListener('change', () => { f[el.dataset.gf] = el.value; draw(); }));
+  await draw();
+}
+/* Preview mode (no database): the sample gallery posts. */
+async function galleryPreview() {
   const rows = await listEntries('gallery');
   const cats = SEED.GALLERY_CATEGORIES.filter(([k]) => rows.some((r) => r.category === k));
   view().innerHTML = `<section class="section is-ivory"><div class="wrap">

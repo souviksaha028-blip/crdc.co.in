@@ -432,7 +432,7 @@ CREATE TABLE IF NOT EXISTS requests (
   KEY requests_kind_idx (kind, status, created_at),
   KEY requests_email_idx (email, created_at),
   KEY requests_user_idx (user_id),
-  CONSTRAINT requests_kind_chk CHECK (kind IN ('commission', 'material', 'collaboration', 'research_submission', 'fellowship', 'enquiry', 'artwork_enquiry', 'interview')),
+  CONSTRAINT requests_kind_chk CHECK (kind IN ('commission', 'material', 'collaboration', 'research_submission', 'fellowship', 'enquiry', 'artwork_enquiry', 'interview', 'conservation')),
   CONSTRAINT requests_name_chk CHECK (CHAR_LENGTH(name) BETWEEN 1 AND 200),
   CONSTRAINT requests_email_chk CHECK (email REGEXP '^[^@[:space:]]+@[^@[:space:]]+[.][^@[:space:]]+$'),
   CONSTRAINT requests_status_chk CHECK (status IN ('new', 'reviewing', 'quoted', 'accepted', 'in_progress', 'completed', 'declined', 'closed')),

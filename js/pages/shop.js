@@ -7,7 +7,7 @@
    reserves the works so two collectors cannot buy the same piece.
    ========================================================================== */
 import { $, $$, esc, url, thumb, qs, money, safeHTML, arrowLink, reveal, notice, showError, setBusy, validate, updateCartCount, configNotice } from '../components.js';
-import { listArtworks, getArtwork, listArtworkCategories, getArtworkCategory, listArtworkSeries, getArtworkSeries, listEntries, artImages, artCover, artFlags } from '../database.js';
+import { listArtworks, getArtwork, listArtworkCategories, getArtworkCategory, listArtworkSeries, getArtworkSeries, listEntries, artImages, artCover, artFlags, listCollaborators, getCollaboratorById } from '../database.js';
 import { isConfigured } from '../config.js';
 import { currentProfile, loginUrl } from '../session.js';
 import { pay } from '../payment.js';
@@ -27,7 +27,7 @@ export const cart = {
 // refuses artwork payments too.) Set ONLINE_ART_SALES = true only if Razorpay
 // approves artwork sales on this account.
 const ONLINE_ART_SALES = false;
-const buyable = (a) => ONLINE_ART_SALES && a.price_mode === 'fixed' && a.availability === 'available' && !artFlags(a).sold && artFlags(a).showPrice && a.price_paise > 0;
+const buyable = (a) => ONLINE_ART_SALES && a.for_sale !== false && a.price_mode === 'fixed' && a.availability === 'available' && !artFlags(a).sold && artFlags(a).showPrice && a.price_paise > 0;
 
 /* ----------------------------------------------------------- listing ---- */
 /* Visitors browse ARTWORK CATEGORY → ARTWORK SERIES → INDIVIDUAL ARTWORKS:
@@ -39,14 +39,35 @@ const tile = (href, img, title, meta, text) => `<a class="work-card taxon-card" 
     <h3>${esc(title)}</h3>${meta ? `<div class="meta">${esc(meta)}</div>` : ''}${text ? `<p class="small muted mt-05">${esc(text.slice(0, 160))}${text.length > 160 ? '…' : ''}</p>` : ''}</a>`;
 const enquiryBand = `<section class="section is-parchment"><div class="wrap band"><h2>Looking for something made for you?</h2><div class="flex"><a class="btn" href="${url('commissions.html')}">Commission a work</a></div></div></section>`;
 
+/* Founder's artwork and collaborators' artwork are browsed separately (artworks.html?by=founder|collaborators). */
+const BY = [['', 'By category'], ['founder', 'Founder’s artwork'], ['collaborators', 'Collaborators’ artwork']];
+const byTabs = (cur, hasCollab) => `<div class="filters" role="tablist" aria-label="Whose artwork">${BY.filter(([k]) => k !== 'collaborators' || hasCollab || cur === k)
+  .map(([k, l]) => `<a class="chip ${k === cur ? 'is-active' : ''}" href="${url('artworks.html' + (k ? '?by=' + k : ''))}" ${k === cur ? 'aria-current="page"' : ''}>${esc(l)}</a>`).join('')}</div>`;
+
+async function byPage(by) {
+  const [works, people] = await Promise.all([listArtworks({ whose: by }), by === 'collaborators' ? listCollaborators() : Promise.resolve([])]);
+  const groups = by === 'collaborators'
+    ? people.map((p) => [p, works.filter((w) => w.collaborator_id === p.id)]).filter(([, l]) => l.length)
+    : [[null, works]].filter(([, l]) => l.length);
+  view().innerHTML = `<section class="section is-ivory"><div class="wrap">
+    ${byTabs(by, true)}
+    ${groups.map(([p, list]) => `<div class="section-head mt-2"><div><p class="eyebrow">${p ? 'Collaborator' : 'Founder'}</p><h2>${p ? `<a href="${url('collaborator.html?slug=' + encodeURIComponent(p.slug))}">${esc(p.name)}</a>` : 'Founder’s artwork'}</h2></div></div>
+      <div class="grid grid-3">${list.map(workCard).join('')}</div>`).join('') || '<p class="empty mt-2">No artworks here yet.</p>'}
+  </div></section>${enquiryBand}`;
+  reveal(view());
+}
+
 async function artworks() {
   if (qs('series')) return seriesPage(qs('series'));
   if (qs('category')) return categoryPage(qs('category'));
+  if (['founder', 'collaborators'].includes(qs('by'))) return byPage(qs('by'));
   const [cats, works] = await Promise.all([listArtworkCategories(), listArtworks()]);
+  const hasCollab = works.some((w) => w.collaborator_id);
   const coverOf = (c) => c.cover || artCover(works.find((w) => w.category_id === c.id && artCover(w)) || {});
   const shown = cats.filter((c) => c.cover || works.some((w) => w.category_id === c.id));
   view().innerHTML = `<section class="section is-ivory"><div class="wrap">
-    <div class="section-head"><div><p class="eyebrow">Artworks</p><h2>Browse by category.</h2></div></div>
+    ${byTabs('', hasCollab)}
+    <div class="section-head mt-2"><div><p class="eyebrow">Artworks</p><h2>Browse by category.</h2></div></div>
     <div class="grid grid-3 mt-2">${shown.map((c) => tile(`artworks.html?category=${encodeURIComponent(c.slug)}`, coverOf(c), c.title, `${works.filter((w) => w.category_id === c.id).length} works`, c.summary || strip(c.description))).join('') || '<p class="empty">No artworks published yet.</p>'}</div>
     <p class="small muted mt-3">All originals are accompanied by a signed certificate of authenticity.</p>
   </div></section>${enquiryBand}`;
@@ -128,18 +149,22 @@ async function artwork() {
   const [cats, series] = await Promise.all([listArtworkCategories(), a.series_id ? listArtworkSeries({ ids: [a.series_id] }) : Promise.resolve([])]);
   const cat = cats.find((c) => c.id === a.category_id) || cats.find((c) => c.slug === a.category);
   const ser = series[0] || null;
+  const maker = a.collaborator_id ? await getCollaboratorById(a.collaborator_id).catch(() => null) : null;
+  const forSale = a.for_sale !== false; const enquiries = a.enquiries !== false;
   const labels = [f.sold && ['Sold Out', 'sold'], f.available && !f.sold && ['Available', 'ok'], f.larger && ['Part of a Larger Work', 'info']].filter(Boolean);
   const priceBlock = f.sold ? '<p class="price-big"><span class="badge sold">Sold Out</span></p>'
+    : !forSale ? '<p class="price-big">Not for sale</p>'
     : f.showPrice && a.price_paise > 0 ? `<p class="price-big">${money(a.price_paise)}</p>`
     : '<p class="price-big">Price on enquiry</p>';
   const actions = [];
   if (buyable(a)) actions.push('<button class="btn" data-add>Add to cart</button><a class="btn ghost" href="' + url('cart.html') + '" data-view-cart hidden>View cart</a>');
   if (f.sold) actions.push('similar');
-  else {
+  else if (forSale) {
     if ((f.enquirePrice || !f.showPrice)) actions.push('price');
     else if (f.available && !buyable(a)) actions.push('acquire');
   }
   if (f.fullImage) actions.push('image');
+  if (!enquiries) actions.splice(0, actions.length, ...actions.filter((k) => !ENQUIRY[k]));
   const btn = (k) => (ENQUIRY[k] ? `<a class="btn ${actions.indexOf(k) > 0 ? 'ghost' : ''}" href="#enquire" data-enquire="${k}">${esc(ENQUIRY[k][0])}</a>` : k);
   const capOf = (im, i) => [VIEW_LABEL[im.view] || '', im.caption].filter(Boolean).join(' — ') || `View ${i + 2}`;
   const others = ser ? (await listArtworks({ seriesId: ser.id })).filter((x) => x.slug !== a.slug).slice(0, 3)
@@ -155,13 +180,13 @@ async function artwork() {
         <div class="art-info">
           <p class="eyebrow">${esc(ser?.title || cat?.title || 'Artwork')}</p>
           <h1>${esc(a.title)}</h1>
-          ${a.artist ? `<p class="muted">${esc(a.artist)}</p>` : ''}
+          ${maker ? `<p class="muted">By <a href="${url('collaborator.html?slug=' + encodeURIComponent(maker.slug))}">${esc(maker.name)}</a> · CRDC collaborator</p>` : a.artist ? `<p class="muted">${esc(a.artist)}</p>` : ''}
           ${labels.length ? `<div class="flex mt-05">${labels.map(([l, c]) => `<span class="badge ${c}">${esc(l)}</span>`).join('')}</div>` : ''}
           ${priceBlock}
           ${f.larger ? `<p class="small muted">This work is part of a larger work${ser ? `: <a href="${url('artworks.html?series=' + encodeURIComponent(ser.slug))}">${esc(ser.title)}</a>` : ''}.</p>` : ''}
           <div class="flex mt-1" data-actions>${actions.map(btn).join('')}</div>
           <dl class="specs mt-2">
-            ${[['Artist', a.artist], ['Year', a.year], ['Medium', a.medium], ['Materials', a.material], ['Dimensions', a.dimensions], ['Series', ser?.title || a.series], ['Edition', a.edition],
+            ${[['Artist', maker?.name || a.artist], ['Year', a.year], ['Medium', a.medium], ['Materials', a.material], ['Dimensions', a.dimensions], ['Series', ser?.title || a.series], ['Edition', a.edition],
                ['Authenticity', a.coa ? 'Signed certificate of authenticity' : ''], ['Shipping', !f.sold && a.shipping_info]].filter(([, v]) => v).map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}
           </dl>
           ${a.description ? `<div class="prose mt-2"><p>${esc(a.description)}</p></div>` : ''}
@@ -171,8 +196,8 @@ async function artwork() {
       ${a.story ? `<div class="wrap-narrow mt-3"><p class="eyebrow">The story of this work</p><div class="prose">${safeHTML(a.story)}</div></div>` : ''}
       ${a.provenance || a.notes ? `<div class="wrap-narrow mt-2">${a.provenance ? `<h3 class="h5">Provenance</h3><p>${esc(a.provenance)}</p>` : ''}${a.notes ? `<h3 class="h5 mt-1">Notes</h3><p>${esc(a.notes)}</p>` : ''}</div>` : ''}
     </div></section>
-    <section class="section is-parchment" id="enquire"><div class="wrap wrap-narrow">
-      <p class="eyebrow">Enquiry</p><h2>Ask about “${esc(a.title)}”.</h2><div data-form class="mt-2"></div></div></section>
+    ${enquiries ? `<section class="section is-parchment" id="enquire"><div class="wrap wrap-narrow">
+      <p class="eyebrow">Enquiry</p><h2>Ask about “${esc(a.title)}”.</h2><div data-form class="mt-2"></div></div></section>` : ''}
     ${others.length ? `<section class="section is-ivory"><div class="wrap"><div class="section-head"><div><p class="eyebrow">More works</p><h2>From the same body of work.</h2></div>${arrowLink(ser ? 'artworks.html?series=' + encodeURIComponent(ser.slug) : 'artworks.html', ser ? 'The whole series' : 'All artworks')}</div>
       <div class="grid grid-3">${others.map(workCard).join('')}</div></div></section>` : ''}`;
   const add = $('[data-add]');
@@ -181,6 +206,7 @@ async function artwork() {
     add.onclick = () => { cart.add(a.slug); sync(); }; sync();
   }
   const fm = $('[data-form]');
+  if (!fm) return;   // enquiries are closed for this collaborator's work
   const first = actions.find((k) => ENQUIRY[k]) || 'acquire';
   let kind = first;
   fm.innerHTML = formHTML([...contactFields(), { name: 'country', label: 'Country' }, { name: 'message', label: 'Message', type: 'textarea', full: true, rows: 5, value: ENQUIRY[first][1](a.title) }], { submit: 'Send enquiry' });

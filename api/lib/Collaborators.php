@@ -12,6 +12,9 @@ namespace Crdc;
  */
 final class Collaborators
 {
+    /** Per-collaborator artwork switches; only the administrator changes them (Access::checkInsert/checkUpdate). */
+    public const SWITCHES = ['art_sale', 'art_public', 'art_gallery', 'art_enquiries'];
+
     public const STATUS = ['active', 'ongoing', 'completed', 'paused', 'past'];
 
     private static function raise(string $msg, int $code = 400): never

@@ -19,7 +19,7 @@ import { $, $$, esc, url, thumb, icon, reveal, fmtDate } from './components.js';
 
 /** The homepage's own sections, in their order in index.html (folio numbers follow the order shown). */
 export const BUILTIN = [
-  ['opening', 'Opening (hero & slideshow)'], ['publications', 'Publications'], ['journal', 'Daily Journal'], ['students', 'Student Collaborations (slideshow)'],
+  ['opening', 'Opening (hero & slideshow)'], ['publications', 'Publications'], ['journal', 'Daily Journal'], ['collabworks', 'Collaborators’ Artwork'], ['students', 'Student Collaborations (slideshow)'],
   ['working', 'What we are working on'], ['papers', 'Newly launched research papers'], ['stats', 'CRDC in numbers'],
   ['intro', 'The institution'], ['vision', 'Founding vision'], ['about', 'About & philosophy'],
   ['works', 'Featured artworks'], ['lab', 'Research laboratory'], ['consultancy', 'Consultancy'],

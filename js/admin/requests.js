@@ -14,9 +14,9 @@ import { CONFIG } from '../config.js';
 import { STAGE_LABEL, stagesFor, isMade, paymentSummary, PART_LABEL } from '../fulfil.js';
 import { hsnInput, gstSelect, gstBreakup, STATES, UNITS, wireHsnPicker, cleanCode, GSTIN_RE, roundRupee } from '../hsn.js';
 import { ctx, area } from './shell.js';
-import { table, panel, signedUrlSafe } from './ui.js';
+import { table, panel, signedUrlSafe, formHTML, readForm } from './ui.js';
 
-const KINDS = [['', 'All'], ['commission', 'Commissions'], ['material', 'Materials'], ['collaboration', 'Collaborations'], ['fellowship', 'Fellowship'], ['research_submission', 'Research submissions'], ['artwork_enquiry', 'Artwork enquiries'], ['enquiry', 'Enquiries']];
+const KINDS = [['', 'All'], ['commission', 'Commissions'], ['material', 'Materials'], ['collaboration', 'Collaborations'], ['fellowship', 'Fellowship'], ['research_submission', 'Research submissions'], ['artwork_enquiry', 'Artwork enquiries'], ['conservation', 'Conservation & restoration'], ['enquiry', 'Enquiries']];
 const STATUSES = ['new', 'reviewing', 'quoted', 'accepted', 'in_progress', 'completed', 'declined', 'closed'];
 const LINE_CATS = ['Materials', 'Labour', 'Research & development', 'Testing', 'Complexity', 'Framing / finishing', 'Packing & delivery', 'Installation', 'Travel', 'Other'];
 let rows = []; const filter = { kind: new URLSearchParams(location.search).get('kind') || '', status: 'open', q: '' };
@@ -188,7 +188,8 @@ async function open(id) {
     ctx.db.from('request_updates').select('*').eq('request_id', id).order('created_at', { ascending: false }).then(must),
     getSetting('payment_details'),
   ]) : [[], [], {}];
-  const quotable = ['commission', 'material', 'collaboration', 'artwork_enquiry', 'enquiry'].includes(r.kind);
+  const quotable = ['commission', 'material', 'collaboration', 'artwork_enquiry', 'conservation', 'enquiry'].includes(r.kind);
+  const hasProject = ['commission', 'conservation'].includes(r.kind) && ctx.can('requests.view');
   const canQuote = quotable && (editable ? ctx.can('requests.quote_edit') : ctx.can('requests.quote_create'));
   const canSend = ctx.can('requests.quote_approve');
   if (canQuote) { taxCfg = await getSetting('tax'); wireHsnPicker(); }
@@ -203,6 +204,7 @@ async function open(id) {
         : `<p class="small mt-1">Status: ${statusBadge(r.status)}${r.admin_notes ? ` · ${esc(r.admin_notes)}` : ''}</p>`}
       ${quotes.filter((q) => q.status !== 'draft').map((q) => `<div class="quote"><strong>${esc(q.number)}</strong> ${statusBadge(q.status)} · ${money(q.total_paise)}${q.deposit_paise ? ` (deposit ${money(q.deposit_paise)})` : ''} · sent ${esc(q.sent_at ? fmtDate(q.sent_at, { dateStyle: 'medium' }) : '—')}
         ${['sent'].includes(q.status) && canSend ? `<button type="button" class="link small" data-q-cancel="${q.id}">Withdraw</button>` : ''}</div>`).join('')}
+      ${hasProject ? '<section class="project-record" data-project><hr class="matra"><p class="small muted">Loading the project record…</p></section>' : ''}
       ${active ? fulfilmentHTML(r, active, receipts, updates, defaults) : ''}
       ${canQuote ? `<hr class="matra">${editable ? quoteEditor(editable) : quotes.some((q) => ['sent', 'accepted', 'deposit_paid'].includes(q.status)) ? '<button type="button" class="btn small ghost" data-new-quote>Create a revised quotation</button>' : quoteEditor({})}` : ''}
       ${ctx.can('requests.delete') ? '<p class="mt-2"><button type="button" class="link small danger" data-r-del>Delete this request</button></p>' : ''}`,
@@ -214,6 +216,7 @@ async function open(id) {
       toast('Request updated.', 'success'); await load(); draw();
     },
   });
+  if (hasProject) { loadProject(d, r); wireRefUpload(d, r); }
   const qb = () => $('.quote-builder', d);
   if (qb()) calc(qb());
   d.addEventListener('input', (e) => { if (e.target.matches('.ql-det')) e.target.rows = Math.min(8, e.target.value.split('\n').length + (e.target.value ? 1 : 0) || 1); if (qb()) calc(qb()); });
@@ -241,6 +244,7 @@ async function open(id) {
       if (e.target.closest('[data-new-quote]')) { e.target.closest('[data-new-quote]').outerHTML = quoteEditor({}); calc(qb()); }
       if (e.target.closest('[data-save-draft]')) await saveQuote(false);
       if (e.target.closest('[data-send]')) await saveQuote(true);
+      if (hasProject) await projectClick(e, d, r);
       if (active) await fulfilmentClick(e, d, r, active);
       if (e.target.closest('[data-r-del]') && await confirmDialog('Delete this request?', `${r.code} and its quotations are removed for good. This cannot be undone.`, 'Delete')) {
         must(await ctx.db.from('requests').delete().eq('id', r.id).select('id')).length || (() => { throw new Error('This request could not be deleted'); })();
@@ -249,6 +253,95 @@ async function open(id) {
       const qc = e.target.closest('[data-q-cancel]');
       if (qc && await confirmDialog('Withdraw quotation?', 'The client will no longer be able to accept it.', 'Withdraw')) { must(await ctx.db.from('quotes').update({ status: 'cancelled' }).eq('id', qc.dataset.qCancel)); toast('Withdrawn.'); d.close(); d.remove(); open(r.id); }
     } catch (err) { showError(err, $('[data-sp-status]', d)); }
+  });
+}
+
+/* ------------------------------------------------- commission portal --
+   The private project record (staff only): client details, the project description, reference pictures
+   (private uploads), pictures of the finished work and the full history. A completed commission can be
+   turned into a DRAFT portfolio entry that carries only the finished pictures and a public description. */
+const FINISHED = [{ key: 'finished', label: 'Finished artwork pictures (Media Library, may become public)', type: 'images' }];
+const projectState = new WeakMap();
+
+async function loadProject(d, r) {
+  const box = $('[data-project]', d); if (!box) return;
+  try {
+    const res = await invoke('commission', { action: 'get', id: r.id });
+    projectState.set(d, res);
+    const p = res.project; const ro = res.can_save ? '' : 'disabled';
+    const pf = res.portfolio;
+    box.innerHTML = `<hr class="matra"><h3 class="mb-0">Project record</h3>
+      <p class="small muted">Private to CRDC staff. The client and website visitors never see this section.</p>
+      <div class="form-grid">
+        <div class="field"><label>Organisation / collection</label><input data-pj="organisation" value="${esc(p.client.organisation)}" maxlength="200" ${ro}></div>
+        <div class="field"><label>City</label><input data-pj="city" value="${esc(p.client.city)}" maxlength="120" ${ro}></div>
+        <div class="field full"><label>Address</label><textarea rows="2" data-pj="address" maxlength="1000" ${ro}>${esc(p.client.address)}</textarea></div>
+        <div class="field full"><label>Notes about the client</label><textarea rows="2" data-pj="notes" maxlength="5000" ${ro}>${esc(p.client.notes)}</textarea></div>
+        <div class="field full"><label>Project description</label><textarea rows="5" data-pj="description" maxlength="20000" ${ro}>${esc(p.description)}</textarea></div>
+      </div>
+      <h4 class="h5 mt-1">Reference pictures (private)</h4>
+      <ul class="plain small" data-pj-refs>${p.reference.map((f) => refItem(f, res.can_save)).join('') || '<li class="muted" data-none>None yet.</li>'}</ul>
+      ${res.can_save ? '<label class="btn small ghost">Add reference pictures<input type="file" accept="image/*,application/pdf" multiple hidden data-pj-addref></label>' : ''}
+      <div class="mt-1" data-pj-finished>${formHTML(FINISHED, { finished: p.finished })}</div>
+      ${res.can_save ? '<p class="mt-1"><button type="button" class="btn small" data-pj-save>Save project record</button></p>' : ''}
+      ${r.kind === 'commission' ? portfolioHTML(r, p, pf, res.can_publish) : ''}
+      <details class="mt-2"><summary class="strong">Project history (${res.history.length})</summary>
+        <ol class="plain small history-list">${res.history.map((h) => `<li><span class="muted">${esc(fmtDate(h.at, { dateStyle: 'medium', timeStyle: 'short' }))}</span> · ${esc(h.what)}${h.by ? ` <span class="muted">— ${esc(h.by)}</span>` : ''}</li>`).join('')}</ol></details>`;
+  } catch (err) { box.innerHTML = `<p class="notice small">${esc(err.message)}</p>`; }
+}
+const refItem = (f, edit) => `<li data-ref="${esc(f.path)}" data-name="${esc(f.name)}"><button type="button" class="link" data-file="${esc(f.path)}">${esc(f.name)}</button>${edit ? ' <button type="button" class="link small danger" data-pj-rmref>Remove</button>' : ''}</li>`;
+
+function portfolioHTML(r, p, pf, canPublish) {
+  const done = ['completed', 'closed'].includes(r.status) || r.stage === 'delivered';
+  if (pf && pf.status !== 'draft') return `<h4 class="h5 mt-2">Public portfolio</h4><p class="small">In the portfolio: <a href="content.html?c=commissions">${esc(pf.title)}</a> ${statusBadge(pf.status)}</p>`;
+  return `<h4 class="h5 mt-2">Public portfolio</h4>
+    <p class="small muted">Only the finished pictures and what you write below are copied. Never the client's name, contact details, price, reference pictures or notes. It stays a draft until it is published in Content → Commission Portfolio.</p>
+    ${pf ? `<p class="small">Draft: <a href="content.html?c=commissions">${esc(pf.title)}</a> ${statusBadge(pf.status)}</p>` : ''}
+    ${!done ? '<p class="small muted">Available once the commission is completed or delivered.</p>' : !canPublish ? '<p class="small muted">Adding to the portfolio needs the “Create content” permission.</p>' : `<div class="form-grid">
+      <div class="field full"><label>Title on the website</label><input data-pf="title" maxlength="200" value="${esc(pf?.title || r.subject || '')}"></div>
+      <div class="field full"><label>Public description</label><textarea rows="2" data-pf="summary" maxlength="1000"></textarea></div>
+      <div class="field"><label>Medium</label><input data-pf="medium" maxlength="200"></div><div class="field"><label>Size</label><input data-pf="size" maxlength="120"></div>
+      <div class="field"><label>Year</label><input data-pf="year" maxlength="10" value="${esc(String(r.created_at || '').slice(0, 4))}"></div>
+      <div class="field"><label>Credit (optional)</label><input data-pf="credit" maxlength="200" placeholder="e.g. Private collection, Kolkata"></div></div>
+      <button type="button" class="btn small ghost" data-pf-make>${pf ? 'Update portfolio draft' : 'Make portfolio draft'}</button>`}`;
+}
+
+async function projectClick(e, d, r) {
+  const box = $('[data-project]', d); if (!box) return;
+  const reload = () => loadProject(d, r);
+  const rm = e.target.closest('[data-pj-rmref]'); if (rm) { rm.closest('li').remove(); return; }
+  if (e.target.closest('[data-pj-save]')) {
+    const v = (k) => $(`[data-pj="${k}"]`, box).value;
+    const fin = readForm($('[data-pj-finished] [data-scope]', box), FINISHED).finished || [];
+    await invoke('commission', { action: 'save', id: r.id, description: v('description'),
+      client: { organisation: v('organisation'), city: v('city'), address: v('address'), notes: v('notes') },
+      reference: $$('[data-ref]', box).map((li) => ({ path: li.dataset.ref, name: li.dataset.name })),
+      finished: fin.map((f) => (typeof f === 'string' ? { src: f } : f)) });
+    toast('Project record saved.', 'success'); return reload();
+  }
+  if (e.target.closest('[data-pf-make]')) {
+    const v = (k) => $(`[data-pf="${k}"]`, box).value;
+    await invoke('commission', { action: 'portfolio', id: r.id, title: v('title'), summary: v('summary'), medium: v('medium'), size: v('size'), year: v('year'), credit: v('credit') });
+    toast('Portfolio draft ready. Publish it in Content → Commission Portfolio.', 'success'); return reload();
+  }
+}
+
+/** Reference pictures go to this request's private folder. */
+function wireRefUpload(d, r) {
+  d.addEventListener('change', async (e) => {
+    const inp = e.target.closest('[data-pj-addref]'); if (!inp) return;
+    const list = $('[data-pj-refs]', d);
+    try {
+      for (const f of [...inp.files]) {
+        if (f.size > CONFIG.MAX_UPLOAD_MB * 1048576) throw new Error(`${f.name} is larger than ${CONFIG.MAX_UPLOAD_MB} MB`);
+        const path = `requests/${r.id}/ref-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}-${f.name.toLowerCase().replace(/[^a-z0-9._-]+/g, '-').slice(-60)}`;
+        must(await ctx.db.storage.from(CONFIG.UPLOADS_BUCKET).upload(path, await f.arrayBuffer(), { contentType: f.type || 'application/octet-stream', upsert: false }));
+        $('[data-none]', list)?.remove();
+        list.insertAdjacentHTML('beforeend', refItem({ path, name: f.name }, true));
+      }
+      toast('Added. Save the project record to keep them.');
+    } catch (err) { showError(err, $('[data-sp-status]', d)); }
+    inp.value = '';
   });
 }
 

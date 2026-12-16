@@ -7,11 +7,11 @@ namespace Crdc;
 /** /functions/v1/<name>: the former Supabase Edge Functions, same requests and answers. */
 final class Functions
 {
-    private const KINDS = ['commission', 'material', 'collaboration', 'research_submission', 'fellowship', 'enquiry', 'artwork_enquiry', 'interview'];
+    private const KINDS = ['commission', 'material', 'collaboration', 'research_submission', 'fellowship', 'enquiry', 'artwork_enquiry', 'interview', 'conservation'];
     private const KIND_LABEL = [
         'commission' => 'commission request', 'material' => 'custom material request', 'collaboration' => 'collaboration application',
         'research_submission' => 'research submission', 'fellowship' => 'fellowship application', 'enquiry' => 'enquiry',
-        'artwork_enquiry' => 'artwork enquiry', 'interview' => 'interview request',
+        'artwork_enquiry' => 'artwork enquiry', 'interview' => 'interview request', 'conservation' => 'conservation and restoration request',
     ];
 
     public static function route(string $name, array $cfg): never
@@ -42,6 +42,8 @@ final class Functions
             'design' => Design::route($cfg),
             'structure' => Structure::route(),
             'stats' => Stats::route(),
+            'gallery' => Gallery::route(),
+            'commission' => Commission::route(),
             default => throw new HttpError(404, 'Function not found'),
         };
     }

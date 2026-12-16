@@ -153,6 +153,7 @@ export const artFlags = (a) => ({
 export const artPriceLabel = (a) => {
   const f = artFlags(a);
   if (f.sold) return '<span class="badge sold">Sold Out</span>';
+  if (a.for_sale === false) return 'Not for sale';   // a collaborator's work while their "sale" switch is off
   if (f.showPrice && a.price_paise > 0) return null;   // the caller formats the price
   if (f.enquirePrice || !f.showPrice) return 'Enquire for price';
   return '';
@@ -200,6 +201,7 @@ export async function listArtworks(opts = {}) {
     if (opts.seriesId !== undefined) rows = rows.filter((a) => (a.series_id ?? null) === opts.seriesId);
     if (opts.ids) rows = rows.filter((a) => opts.ids.includes(a.id));
     if (opts.featured) rows = rows.filter((a) => a.featured);
+    if (opts.whose === 'collaborators') rows = [];   // preview mode has only the founder's work
     rows.sort(byOrder);
     return opts.limit ? rows.slice(0, opts.limit) : rows;
   }
@@ -210,6 +212,8 @@ export async function listArtworks(opts = {}) {
   if (opts.seriesId === null) q = q.is('series_id', null); else if (opts.seriesId) q = q.eq('series_id', opts.seriesId);
   if (opts.ids) q = q.in('id', opts.ids);
   if (opts.featured) q = q.eq('featured', true);
+  // Founder's artwork (no collaborator) or collaborators' artwork (only those whose "public" switch is on reach visitors).
+  if (opts.whose === 'founder') q = q.is('collaborator_id', null); else if (opts.whose === 'collaborators') q = q.not('collaborator_id', 'is', null);
   if (opts.limit) q = q.limit(opts.limit);
   return must(await q);
 }
@@ -235,6 +239,11 @@ export async function listCollaborators(opts = {}) {
   if (opts.featured) q = q.eq('featured', true);
   if (opts.limit) q = q.limit(opts.limit);
   return must(await q);
+}
+export async function getCollaboratorById(id) {
+  if (!isConfigured() || !id) return null;
+  const db = await supabase();
+  return must(await db.from('collaborators').select('id,slug,name').eq('id', id).maybeSingle());
 }
 export async function getCollaborator(slug) {
   if (!isConfigured()) return null;

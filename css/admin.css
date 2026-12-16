@@ -551,3 +551,15 @@ dialog.side-panel.wide .sp-body { overflow-x: hidden; }
 .structure-move button:disabled { opacity: .3; cursor: default; }
 @media (max-width: 640px) { .structure-row { grid-template-columns: auto 1fr; } .structure-row .acts { grid-column: 1 / -1; justify-content: flex-start; } }
 .stat-counts { border-collapse: collapse; columns: 2; } .stat-counts td { padding: .15rem 1.2rem .15rem 0; } .stat-counts td.num { text-align: right; }
+
+/* Gallery manager (js/admin/gallery.js) */
+.gal-admin { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 1rem; }
+.gal-card { margin: 0; border: 1px solid var(--line, rgba(0,0,0,.12)); background: var(--paper, #fff); padding: .5rem; display: flex; flex-direction: column; gap: .35rem; }
+.gal-card[draggable="true"] { cursor: grab; }
+.gal-card img { width: 100%; height: 160px; object-fit: cover; display: block; }
+.gal-card.is-hidden img { opacity: .35; }
+.gal-card textarea { width: 100%; font-size: .82rem; }
+.gal-card .flex { gap: .6rem; flex-wrap: wrap; align-items: center; }
+.project-record .history-list li { padding: .2rem 0; border-bottom: 1px dotted var(--line, rgba(0,0,0,.12)); }
+.gal-filters select { width: auto; min-width: 12rem; flex: 0 1 auto; }
+.gal-card textarea { min-height: 0; height: 3.4em; resize: vertical; }

@@ -38,6 +38,14 @@ async function students() {
   showSection('students', posts.length > 0, 'No student work is published yet.');
 }
 
+/** Collaborators' Artwork: published artworks by collaborators whose "public" switch is on (the server filters). */
+async function collabWorks() {
+  const box = $('[data-collabworks]'); if (!box) return;
+  const works = await listArtworks({ whose: 'collaborators', limit: 6 }).catch(() => []);
+  box.innerHTML = works.map(workCard).join('');
+  showSection('collabworks', works.length > 0, 'Publish an artwork linked to a collaborator to show it here.');
+}
+
 /** CRDC in numbers: counted by the server from the database (Settings → Homepage statistics). */
 async function stats() {
   const box = $('[data-stats]'); if (!box) return;
@@ -170,6 +178,7 @@ export async function render() {
     <div class="pillar reveal" style="--d:${i * 0.08}s"><span class="num">0${i + 1}</span><h3>${esc(p.title)}</h3><p>${esc(p.text)}</p></div>`).join('');
 
   students().catch((e) => console.warn('[crdc] students', e.message));
+  collabWorks().catch((e) => console.warn('[crdc] collaborators artwork', e.message));
   stats().catch((e) => console.warn('[crdc] stats', e.message));
 
   const [concepts, works, categories, journal, gallery, pubs, materials, research, papers] = await Promise.all([

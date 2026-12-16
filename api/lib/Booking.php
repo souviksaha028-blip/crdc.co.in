@@ -592,7 +592,7 @@ final class Booking
             if (count($ids) !== count($artworkIds)) self::raise('One or more artworks are no longer available for purchase');
             $in = implode(',', array_fill(0, count($ids), '?'));
             $arts = array_map(fn($r) => Db::out('artworks', $r), Db::all("SELECT * FROM artworks WHERE id IN ($in) ORDER BY title FOR UPDATE", $ids));
-            $ok = array_filter($arts, fn($a) => $a['status'] === 'published' && $a['price_mode'] === 'fixed' && $a['availability'] === 'available');
+            $ok = array_filter($arts, fn($a) => $a['status'] === 'published' && $a['price_mode'] === 'fixed' && $a['availability'] === 'available' && Artworks::maySell($a));
             if (count($ok) !== count($ids)) self::raise('One or more artworks are no longer available for purchase');
             $items = [];
             $sub = 0;

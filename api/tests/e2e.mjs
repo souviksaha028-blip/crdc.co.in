@@ -1825,6 +1825,127 @@ await step('site structure: staff add drafts only; publishing, reordering and pu
   ok(await structure(boss, { action: 'delete', id: cmtyId }));
 });
 
+// ---------------------------------------------------------------------- Phase 3: artwork, gallery, commission portal --
+const gal = (c, body) => c.functions.invoke('gallery', { body });
+const cms = (c, body) => c.functions.invoke('commission', { body });
+const send = (c, kind, data, extra = {}) => c.functions.invoke('submit-form', { body: { type: 'request', kind, name: 'Visitor', email: 'v3@example.com', data, captcha_token: 'good-token', ...extra } });
+let kavya, kavyaArt;
+await step('artwork switches: founder\'s and collaborators\' artwork; public, sale and enquiries are the administrator\'s', async () => {
+  kavya = ok(await boss.from('collaborators').insert({ slug: 'kavya', name: 'Kavya Rao', profession: 'Painter', status: 'published' }).select().single());
+  assert.deepEqual([kavya.art_public, kavya.art_sale, kavya.art_gallery, kavya.art_enquiries].map(Boolean), [true, false, true, true], 'safe defaults: not for sale');
+  kavyaArt = ok(await boss.from('artworks').insert({ slug: 'river-study', title: 'River Study', collaborator_id: kavya.id, images: [{ src: 'media/edited/2026-12/river.jpg', caption: 'River' }],
+    price_paise: 200000, show_price: true, price_mode: 'fixed', availability: 'available', status: 'published' }).select().single());
+  assert.match(await msgOf(await boss.from('artworks').insert({ slug: 'nobody', title: 'Nobody', collaborator_id: crypto.randomUUID() })), /collaborator/i);
+  // visitors: the work is public but not for sale, so no price and no purchase
+  const seen = ok(await anon.from('artworks').select('*').eq('slug', 'river-study').single());
+  assert.equal(seen.for_sale, false); assert.equal(seen.enquiries, true);
+  assert.equal(seen.show_price, false); assert.equal(seen.price_paise, null, 'the price stays on the server');
+  assert.equal(seen.availability, 'not_for_sale');
+  const founders = ok(await anon.from('artworks').select('slug').is('collaborator_id', null));
+  assert.ok(founders.length > 0 && !founders.some((a) => a.slug === 'river-study'), 'founder\'s artwork is separate');
+  assert.deepEqual(ok(await anon.from('artworks').select('slug').not('collaborator_id', 'is', null)).map((a) => a.slug), ['river-study']);
+  const buy = await alice.functions.invoke('payments-create', { body: { purpose: 'order', artwork_ids: [kavyaArt.id], shipping_address: { name: 'Alice', line1: '1 Road', city: 'Kolkata', postcode: '700001' } } });
+  assert.ok(buy.error, 'sale switch off: the server refuses an order');
+  // enquiries: open, then closed by the administrator
+  ok(await send(anon, 'artwork_enquiry', { artwork: 'river-study', message: 'Is it available?' }));
+  ok(await boss.from('collaborators').update({ art_enquiries: false }).eq('id', kavya.id));
+  assert.match(await msgOf(await send(anon, 'artwork_enquiry', { artwork: 'river-study', message: 'Again?' })), /not open/);
+  assert.equal(ok(await anon.from('artworks').select('*').eq('slug', 'river-study').single()).enquiries, false);
+  // public off: the work leaves the website (staff still see it)
+  ok(await boss.from('collaborators').update({ art_public: false }).eq('id', kavya.id));
+  assert.equal(ok(await anon.from('artworks').select('id').eq('slug', 'river-study')).length, 0, 'hidden from visitors');
+  assert.equal(ok(await boss.from('artworks').select('id').eq('slug', 'river-study')).length, 1, 'kept for CRDC');
+  // only the administrator sets the switches, also through drafts
+  ok(await manage(boss, { action: 'update', user_id: emmaId, permissions: ['collaborators.view', 'collaborators.edit', 'collaborators.create', 'content.view', 'requests.view'] }));
+  assert.match(await msgOf(await drafts(emma, { action: 'save', kind: 'collaborators', target_id: kavya.id, data: { art_sale: true } })), /administrator/);
+  assert.match(await msgOf(await drafts(emma, { action: 'save', kind: 'collaborators', op: 'create', data: { slug: 'zed', name: 'Zed', art_public: false } })), /administrator/);
+  ok(await boss.from('collaborators').update({ art_public: true, art_enquiries: true }).eq('id', kavya.id));
+});
+
+let exhId, galKeys;
+await step('gallery: pictures collected from published content, once each; hiding, featuring, captions and order are the administrator\'s', async () => {
+  const exh = ok(await boss.from('entries').insert({ collection: 'exhibitions', slug: 'river-show', title: 'River Show', status: 'published', cover: 'media/edited/2026-12/river.jpg',
+    gallery: [{ src: 'media/edited/2026-12/install.jpg', caption: 'Installation view' }], data: { date: '2026-11-01', end_date: '2026-11-20', location: 'Kolkata', artists: ['Kavya Rao', 'Souvik Saha'], history: '<p>First shown in Delhi.</p>' }, tags: [] }).select().single());
+  exhId = exh.id;
+  ok(await boss.from('entries').insert({ collection: 'exhibitions', slug: 'draft-show', title: 'Draft', status: 'draft', cover: 'media/edited/2026-12/secret.jpg', gallery: [], data: {}, tags: [] }));
+  let r = ok(await gal(anon, { action: 'list' }));
+  const srcs = r.items.map((i) => i.src);
+  assert.equal(srcs.filter((s) => s === 'media/edited/2026-12/river.jpg').length, 1, 'a picture used twice is shown once');
+  assert.ok(srcs.includes('media/edited/2026-12/install.jpg'), 'exhibition pictures are collected');
+  assert.ok(!srcs.includes('media/edited/2026-12/secret.jpg'), 'drafts are not');
+  assert.ok(!srcs.includes('media/edited/2026-12/back.jpg'), 'private artwork photographs are not');
+  assert.ok(r.facets.artists.includes('Kavya Rao') && r.facets.categories.some((c) => c.key === 'exhibition'));
+  const only = ok(await gal(anon, { action: 'list', category: 'exhibition' })).items;
+  assert.ok(only.length >= 1 && only.every((i) => i.category === 'exhibition'), 'filter by category');
+  assert.ok(ok(await gal(anon, { action: 'list', artist: 'Kavya Rao' })).items.every((i) => i.artist === 'Kavya Rao'), 'filter by artist');
+  // the collaborator's gallery switch
+  ok(await boss.from('collaborators').update({ art_gallery: false }).eq('id', kavya.id));
+  assert.ok(!ok(await gal(anon, { action: 'list' })).items.some((i) => i.category === 'artwork' && i.artist === 'Kavya Rao'), 'gallery switch off');
+  ok(await boss.from('collaborators').update({ art_gallery: true }).eq('id', kavya.id));
+  // who may manage it
+  assert.ok((await gal(anon, { action: 'admin_list' })).error, 'visitors');
+  assert.ok((await gal(alice, { action: 'admin_list' })).error, 'customers');
+  const staffView = ok(await gal(emma, { action: 'admin_list' }));
+  assert.equal(staffView.can_edit, false, 'staff with content.view only look');
+  const install = staffView.items.find((i) => i.src === 'media/edited/2026-12/install.jpg');
+  assert.match(await msgOf(await gal(emma, { action: 'update', key: install.key, hidden: true })), /administrator/);
+  // hide, feature with a caption, reorder
+  ok(await gal(boss, { action: 'update', key: install.key, hidden: true }));
+  assert.ok(!ok(await gal(anon, { action: 'list' })).items.some((i) => i.key === install.key), 'hidden from visitors');
+  assert.equal(ok(await gal(boss, { action: 'admin_list' })).items.find((i) => i.key === install.key).hidden, true, 'still listed for CRDC');
+  ok(await gal(boss, { action: 'update', key: install.key, hidden: false }));
+  const all = ok(await gal(boss, { action: 'admin_list' })).items;
+  const last = all[all.length - 1];
+  ok(await gal(boss, { action: 'update', key: last.key, featured: true, caption: 'Chosen by CRDC' }));
+  r = ok(await gal(anon, { action: 'list' }));
+  assert.equal(r.items[0].key, last.key, 'featured first'); assert.equal(r.items[0].caption, 'Chosen by CRDC');
+  ok(await gal(boss, { action: 'update', key: last.key, featured: false, caption: '' }));
+  galKeys = all.map((i) => i.key).reverse();
+  ok(await gal(boss, { action: 'order', ids: galKeys }));
+  assert.deepEqual(ok(await gal(anon, { action: 'list' })).items.map((i) => i.key), galKeys, 'CRDC\'s order');
+  assert.ok(Number(await mysql("SELECT COUNT(*) FROM audit_log WHERE action LIKE 'gallery.%'")) >= 4, 'logged');
+  // the pictures are not copied: one record per address
+  assert.equal(await mysql("SELECT COUNT(*) FROM gallery_items WHERE src = 'media/edited/2026-12/river.jpg'"), '1');
+});
+
+await step('conservation requests and the commission portal: private project record, history, portfolio with public parts only', async () => {
+  ok(await send(anon, 'conservation', { artwork_type: 'Painting on canvas', condition: 'Flaking paint at the edges', urgency: 'Within a few weeks', services: ['Cleaning', 'Consolidation'] }));
+  const cons = ok(await boss.from('requests').select('id, kind, subject').eq('kind', 'conservation'));
+  assert.equal(cons.length, 1);
+  ok(await alice.functions.invoke('submit-form', { body: { type: 'request', kind: 'commission', name: 'Alice', email: 'alice@example.com', subject: 'Relief for our hall', data: { type: 'relief', description: 'A marble relief' }, captcha_token: 'good-token' } }));
+  const req = ok(await boss.from('requests').select('*').eq('kind', 'commission').eq('email', 'alice@example.com').order('created_at', { ascending: false }).limit(1).single());
+  assert.equal(req.project, null);
+  // clients cannot write or read the project record
+  assert.ok((await alice.from('requests').insert({ kind: 'enquiry', name: 'A', email: 'alice@example.com', data: {}, project: { description: 'x' } })).error || await mysql("SELECT COUNT(*) FROM requests WHERE project IS NOT NULL") === '0', 'not on insert');
+  assert.ok((await cms(alice, { action: 'get', id: req.id })).error, 'clients never open the project record');
+  // staff with view only read; saving needs requests.status
+  assert.match(await msgOf(await cms(emma, { action: 'save', id: req.id, description: 'x' })), /permission/);
+  const bad = await cms(boss, { action: 'save', id: req.id, reference: [{ path: `${aliceId}/x.jpg`, name: 'x' }] });
+  assert.match(await msgOf(bad), /private folder/);
+  ok(await cms(boss, { action: 'save', id: req.id, description: 'A relief for the entrance hall, 120 × 80 cm.', client: { organisation: 'Hall Trust', city: 'Kolkata', notes: 'Prefers calls after 6' },
+    reference: [{ path: `requests/${req.id}/ref-a.jpg`, name: 'ref-a.jpg' }], finished: [{ src: 'media/edited/2026-12/done.jpg', caption: 'Finished relief' }, { src: 'media/edited/2026-12/detail.jpg' }] }));
+  assert.equal(ok(await alice.from('requests').select('project').eq('id', req.id).single()).project, null, 'the client\'s own request does not show it');
+  const view = ok(await cms(emma, { action: 'get', id: req.id }));
+  assert.equal(view.project.client.organisation, 'Hall Trust'); assert.equal(view.can_save, false);
+  assert.ok(view.history.some((h) => h.what === 'Request received') && view.history.some((h) => /commission\.save/.test(h.what)), 'full history');
+  // the portfolio: only completed work, as a draft, with nothing private in it
+  assert.match(await msgOf(await cms(boss, { action: 'portfolio', id: req.id, title: 'Hall Relief' })), /completed/);
+  ok(await boss.from('requests').update({ status: 'completed' }).eq('id', req.id));
+  const { id: entryId } = ok(await cms(boss, { action: 'portfolio', id: req.id, title: 'Hall Relief', summary: 'Marble relief for an entrance hall.', medium: 'Marble', year: '2026' }));
+  const e = ok(await boss.from('entries').select('*').eq('id', entryId).single());
+  assert.equal(e.collection, 'commissions'); assert.equal(e.status, 'draft');
+  assert.equal(e.cover, 'media/edited/2026-12/done.jpg'); assert.equal(e.gallery.length, 1);
+  const text = JSON.stringify(e);
+  for (const secret of ['Hall Trust', 'alice@example.com', 'Alice', 'calls after 6', 'ref-a.jpg']) assert.ok(!text.includes(secret), `no ${secret}`);
+  assert.equal(ok(await anon.from('entries').select('id').eq('collection', 'commissions')).length, 0, 'drafts stay private');
+  assert.ok(!ok(await gal(anon, { action: 'list' })).items.some((i) => i.src === 'media/edited/2026-12/done.jpg'));
+  ok(await boss.from('entries').update({ status: 'published' }).eq('id', entryId));
+  assert.equal(ok(await anon.from('entries').select('slug').eq('collection', 'commissions')).length, 1, 'published: in the public portfolio');
+  assert.ok(ok(await gal(anon, { action: 'list', category: 'commission' })).items.some((i) => i.src === 'media/edited/2026-12/done.jpg'), 'and in the gallery');
+  assert.match(await msgOf(await cms(boss, { action: 'portfolio', id: req.id, title: 'Again' })), /already in the portfolio/);
+  ok(await manage(boss, { action: 'update', user_id: emmaId, permissions: ['content.view'] }));
+});
+
 await step('administrator: full access, sees bank details, old section permissions still understood', async () => {
   const tax = ok(await boss.from('site_settings').select('value').eq('key', 'tax').single()).value;
   assert.equal(tax.account_no, '123456789012');

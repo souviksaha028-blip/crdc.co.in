@@ -65,6 +65,13 @@ final class Hooks
                 if (strlen(json_encode($row['data'] ?? [])) > 20000) self::raise('Submission is too large');
                 if (is_array($row['attachments'] ?? null) && count($row['attachments']) > 10) self::raise('Too many attachments');
                 if (!Ctx::isStaff()) { $row['status'] = 'new'; $row['admin_notes'] = null; }
+                if (!Ctx::$service) unset($row['project']);   // saved only through functions/v1/commission
+                // A collaborator's artwork takes enquiries only when the administrator allows it.
+                if (($row['kind'] ?? '') === 'artwork_enquiry') {
+                    $d = is_array($row['data'] ?? null) ? $row['data'] : (array) ($row['data'] ?? []);
+                    $a = is_string($d['artwork'] ?? null) ? Db::one('SELECT collaborator_id FROM artworks WHERE slug = ?', [$d['artwork']]) : null;
+                    if ($a && !Artworks::mayEnquire($a)) self::raise('Enquiries are not open for this artwork');
+                }
                 break;
             case 'quotes':
                 $row = Quotes::calc($row);

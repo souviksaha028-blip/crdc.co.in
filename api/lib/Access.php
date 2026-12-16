@@ -430,6 +430,7 @@ final class Access
             case 'collaborators':
                 if (($row['status'] ?? 'draft') === 'published' || !empty($row['featured'])) self::deny('Only the administrator publishes or features. Submit it for approval.');
                 if (!Ctx::can('collaborators.create')) self::deny('You do not have permission to add collaborators');
+                if (array_intersect(Collaborators::SWITCHES, self::filled($table, $row))) self::deny('Only the administrator sets the artwork switches (sale, public, gallery, enquiries)');
                 if (array_intersect(['photo', 'photos', 'videos', 'works'], self::filled($table, $row)) && !Ctx::can('collaborators.media')) self::deny('You do not have permission to add photographs or videos');
                 break;
             case 'artwork_categories':
@@ -469,6 +470,7 @@ final class Access
                 break;
             case 'collaborators':
                 if (array_intersect(['status', 'featured', 'sort'], $ch)) self::deny('Only the administrator publishes, features or reorders collaborators. Submit it for approval.');
+                if (array_intersect(Collaborators::SWITCHES, $ch)) self::deny('Only the administrator sets the artwork switches (sale, public, gallery, enquiries)');
                 if (array_intersect(['photo', 'photos', 'videos', 'works'], $ch) && !Ctx::can('collaborators.media')) self::deny('You do not have permission to change photographs or videos');
                 if (array_diff($ch, ['photo', 'photos', 'videos', 'works', 'profession_id']) && !Ctx::can('collaborators.edit')) self::deny('You do not have permission to edit collaborators');
                 break;
@@ -554,6 +556,7 @@ final class Access
         }
         return match ($table) {
             'quotes' => in_array($col, ['bank_details', 'payment_link', 'tax'], true),
+            'requests' => $col === 'project' && !Ctx::can('requests.view'),   // the commission portal's private record
             'invoices' => $col === 'tax',
             'site_settings' => $col === 'value',
             'payments' => $col === 'raw',
@@ -574,6 +577,9 @@ final class Access
         if (Ctx::$service || Ctx::isAdmin()) return $row;
         $owner = Ctx::uid() !== null && ($row['user_id'] ?? null) === Ctx::uid();
         switch ($table) {
+            case 'requests':
+                if (array_key_exists('project', $row) && !Ctx::can('requests.view')) $row['project'] = null;
+                break;
             case 'quotes':
                 if ($owner) break;   // the client sees where to pay on their own quotation
                 if (array_key_exists('bank_details', $row)) $row['bank_details'] = null;

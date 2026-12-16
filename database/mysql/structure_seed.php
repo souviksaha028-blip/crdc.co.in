@@ -16,9 +16,11 @@ return [
     ]],
     ['folder' => 'art', 'slug' => 'art', 'title' => 'Art', 'children' => [
         ['artwork', 'Artwork', 'page', 'artworks.html', null, 'artworks.html', 'Founder and collaborators'],
-        ['gallery', 'Gallery', 'page', 'gallery.html', 'gallery', 'content.html?c=gallery', 'Works, process, sketchbooks'],
+        ['gallery', 'Gallery', 'page', 'gallery.html', 'gallery', 'gallery.html', 'Artworks, exhibitions, projects'],
         ['exhibition', 'Exhibition', 'page', 'exhibitions.html', 'exhibitions', 'content.html?c=exhibitions', 'Exhibition archive'],
         ['commission', 'Commission', 'page', 'commissions.html', null, 'requests.html?kind=commission', 'Request a commissioned work'],
+        ['commission-portfolio', 'Commission Portfolio', 'page', 'commissions.html#portfolio', 'commissions', 'content.html?c=commissions', 'Commissions completed for clients'],
+        ['conservation-restoration', 'Conservation and Restoration', 'page', 'conservation.html', null, 'requests.html?kind=conservation', 'Request care for an artwork'],
     ]],
     ['folder' => 'research', 'slug' => 'research', 'title' => 'Research', 'children' => [
         ['material-laboratory', 'Material Laboratory', 'page', 'research.html', 'research', 'research.html', 'Projects, experiments, findings'],

@@ -20,7 +20,7 @@ const TABS = [['people', 'Collaborators'], ['professions', 'Profession categorie
 const STATUS = [['draft', 'Draft'], ['published', 'Published'], ['archived', 'Archived']];
 export const COLLAB_STATUS = [['active', 'Active'], ['ongoing', 'Ongoing'], ['completed', 'Completed'], ['paused', 'Paused'], ['past', 'Past collaborator']];
 const MEDIA = ['photo', 'photos', 'videos', 'works'];
-const ADMIN_ONLY = ['status', 'featured', 'sort'];
+const ADMIN_ONLY = ['status', 'featured', 'sort', 'art_sale', 'art_public', 'art_gallery', 'art_enquiries'];
 
 let professions = [];
 const loadProfessions = async () => { professions = (await invoke('professions', { action: 'list' })).professions || []; };
@@ -50,6 +50,11 @@ const fields = () => [
   { key: 'photos', label: 'Photographs', type: 'images', gallery: 'feature', hint: 'Public photographs appear on the story page; “Feature on homepage” ones can appear in Our Collaborators.' },
   { key: 'videos', label: 'Videos', type: 'repeater', item: 'video', fields: [{ key: 'src', label: 'Video', type: 'video', full: true }, { key: 'caption', label: 'Caption', full: true }] },
   { key: 'works', label: 'Selected work', type: 'images' },
+  { section: 'Their artwork on the website (administrator only)' },
+  { key: 'art_public', label: 'Show their artworks in the Artwork section', type: 'checkbox' },
+  { key: 'art_sale', label: 'Offer their artworks for sale', type: 'checkbox' },
+  { key: 'art_enquiries', label: 'Accept enquiries about their artworks', type: 'checkbox' },
+  { key: 'art_gallery', label: 'Include their pictures in the CRDC Gallery', type: 'checkbox' },
   { section: 'Publishing' },
   { key: 'status', label: 'Status', type: 'select', required: true, options: STATUS },
   { key: 'featured', label: 'Feature in “Our Collaborators” on the homepage', type: 'checkbox' }, { key: 'sort', label: 'Order', type: 'number' },
@@ -69,7 +74,7 @@ async function peopleTab(el) {
     canEdit: ctx.isAdmin() || ['create', 'edit', 'media'].some((a) => ctx.can(`collaborators.${a}`)),
     canCreate: ctx.can('collaborators.create'), canDelete: ctx.can('collaborators.delete'),
     order: [['sort', true], ['name', true]],
-    defaults: { status: 'draft', collab_status: 'active', social: [], photos: [], videos: [], works: [], featured: false, sort: 0 },
+    defaults: { status: 'draft', collab_status: 'active', social: [], photos: [], videos: [], works: [], featured: false, sort: 0, ...(ctx.isAdmin() ? { art_public: true, art_sale: false, art_enquiries: true, art_gallery: true } : {}) },
     toolbar: `<label class="small">Profession <select data-prof-filter><option value="">All</option>${professions.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select></label>`,
     columns: [
       { label: 'Collaborator', html: (r) => `${r.photo ? `<img class="tthumb" src="${esc(url(r.photo))}" alt="">` : ''}${esc(r.name)}<div class="small muted">${esc([r.organisation, r.location].filter(Boolean).join(', '))}</div>` },

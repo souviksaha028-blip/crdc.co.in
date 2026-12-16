@@ -25,7 +25,7 @@ const PRICE = ['price_paise', 'show_price', 'shipping_paise', 'hsn', 'gst_rate']
 const DETAILS = ['shipping_info', 'medium', 'dimensions', 'material', 'edition', 'coa', 'year', 'provenance', ...FLAGS.map(([k]) => k)];
 const ADMIN_ONLY = ['status', 'featured', 'sort'];
 
-let cats = []; let series = []; let research = []; let allWorks = [];
+let cats = []; let series = []; let research = []; let allWorks = []; let collabs = [];
 async function loadLookups() {
   [cats, series] = await Promise.all([
     ctx.db.from('artwork_categories').select('id,title,slug,status').order('sort').then(must),
@@ -33,7 +33,9 @@ async function loadLookups() {
   ]);
   research = await ctx.db.from('entries').select('slug,title').eq('collection', 'research').order('created_at', { ascending: false }).limit(300).then(must).catch(() => []);
   allWorks = await ctx.db.from('artworks').select('id,title').order('title').limit(1000).then(must).catch(() => []);
+  collabs = await ctx.db.from('collaborators').select('id,name,status').order('name').limit(1000).then(must).catch(() => []);
 }
+const collabName = (id) => collabs.find((c) => c.id === id)?.name || '';
 const catTitle = (id) => cats.find((c) => c.id === id)?.title || '';
 const seriesOptions = () => series.map((s) => [s.id, `${s.title}${s.category_id ? ` — ${catTitle(s.category_id)}` : ''}`]);
 
@@ -41,6 +43,7 @@ const seriesOptions = () => series.map((s) => [s.id, `${s.title}${s.category_id 
 const artworkFields = () => [
   { section: 'Artwork information' },
   { key: 'title', label: 'Artwork title', required: true, full: true }, { key: 'slug', label: 'URL slug', type: 'slug', required: true },
+  { key: 'collaborator_id', label: 'Whose artwork', type: 'select', options: collabs.map((c) => [c.id, `${c.name}${c.status === 'published' ? '' : ' (not published)'}`]), hint: '— = the founder’s artwork. A collaborator’s artwork follows their switches (sale, public, gallery, enquiries) in Collaboration Management.' },
   { key: 'artist', label: 'Artist name' }, { key: 'year', label: 'Year', type: 'number' },
   { key: 'category_id', label: 'Artwork category', type: 'select', options: cats.map((c) => [c.id, c.title]), hint: 'Categories are managed in the Categories tab.' },
   { key: 'series_id', label: 'Artwork series', type: 'select', options: seriesOptions(), hint: 'Choosing a series also sets its category.' },
@@ -77,15 +80,19 @@ const readOnly = (f) => ({ ...f, type: 'readonly', money: f.type === 'money' });
 export const flagBadges = (r) => `<div class="status-flags">${FLAGS.filter(([k]) => r[k]).map(([, l]) => `<span class="badge ${l === 'Sold Out' ? 'danger' : 'info'}">${esc(l)}</span>`).join('') || '<span class="muted small">—</span>'}</div>`;
 const cover = (r) => (r.images || []).find((i) => i.cover) || (r.images || [])[0];
 
+const WHOSE = [['', 'All artwork'], ['founder', 'Founder’s artwork'], ['collab', 'Collaborators’ artwork']];
 async function artworksTab(el) {
+  const whose = new URLSearchParams(location.search).get('whose') || '';
+  el.insertAdjacentHTML('beforebegin', `<div class="filters mb-1">${WHOSE.map(([k, l]) => `<a class="chip ${k === whose ? 'is-active' : ''}" href="?tab=artworks${k ? '&whose=' + k : ''}">${esc(l)}</a>`).join('')}</div>`);
   await crud({
     el, table: 'artworks', noun: 'artwork', drafts: true,
+    query: (q) => (whose === 'founder' ? q.is('collaborator_id', null) : whose === 'collab' ? q.not('collaborator_id', 'is', null) : q),
     fields: (rec) => artworkFields().map((f) => (f.section || artworkMay(f.key, !rec.id) ? f : readOnly(f))),
     canEdit: ctx.isAdmin() || ['edit', 'details', 'images', 'price', 'create'].some((a) => ctx.can(`artworks.${a}`)),
     canCreate: ctx.can('artworks.create'), canDelete: ctx.can('artworks.delete'), order: [['sort', true], ['created_at', false]],
     defaults: { status: 'draft', show_price: false, st_available: true, coa: true, images: [], shipping_paise: 0, sort: 0 },
     columns: [
-      { label: 'Artwork', html: (r) => `${cover(r) ? `<img class="tthumb" src="${esc(url(cover(r).src || cover(r)))}" alt="">` : ''}${esc(r.title)}<div class="small muted">${esc([r.artist, r.year].filter(Boolean).join(', '))}</div>` },
+      { label: 'Artwork', html: (r) => `${cover(r) ? `<img class="tthumb" src="${esc(url(cover(r).src || cover(r)))}" alt="">` : ''}${esc(r.title)}<div class="small muted">${esc([r.collaborator_id ? collabName(r.collaborator_id) || r.artist : r.artist, r.year].filter(Boolean).join(', '))}${r.collaborator_id ? ' · <span class="badge info">Collaborator</span>' : ''}</div>` },
       { label: 'Category / series', html: (r) => `${esc(catTitle(r.category_id) || '—')}<div class="small muted">${esc(r.series || '')}</div>` },
       { label: 'Price', html: (r) => (r.price_paise ? `${money(r.price_paise)}<div class="small muted">${r.show_price ? 'shown' : 'hidden'}</div>` : '<span class="muted">—</span>') },
       { label: 'Status', html: flagBadges }, { label: 'Publishing', html: (r) => statusBadge(r.status) },

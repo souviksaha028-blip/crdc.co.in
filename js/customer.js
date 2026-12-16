@@ -187,7 +187,7 @@ async function orders() {
 }
 
 /* ------------------------------------------------------------ requests -- */
-const KIND = { commission: 'Commission', material: 'Custom material', collaboration: 'Collaboration', research_submission: 'Research submission', fellowship: 'Fellowship', enquiry: 'Enquiry', artwork_enquiry: 'Artwork enquiry', interview: 'Interview' };
+const KIND = { commission: 'Commission', material: 'Custom material', collaboration: 'Collaboration', research_submission: 'Research submission', fellowship: 'Fellowship', enquiry: 'Enquiry', artwork_enquiry: 'Artwork enquiry', interview: 'Interview', conservation: 'Conservation & restoration' };
 async function requests() {
   layout('customer-requests', 'Commissions, purchases & quotations', '<p class="muted">Loading…</p>');
   await db.rpc('claim_requests');

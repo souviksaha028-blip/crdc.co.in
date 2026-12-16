@@ -26,6 +26,7 @@ export const NAV = [
   ['admin-consultants', 'consultants.html', 'Consultants', 'consultants'],
   ['admin-requests', 'requests.html', 'Requests & quotes', 'requests'],
   ['admin-artworks', 'artworks.html', 'Artwork Management', 'artworks'],
+  ['admin-gallery', 'gallery.html', 'Gallery', 'content'],
   ['admin-collaborators', 'collaborators.html', 'Collaboration Management', 'collaborators'],
   ['admin-students', 'students.html', 'Student Community', 'students'],
   ['admin-orders', 'orders.html', 'Orders', 'orders'],
@@ -47,6 +48,7 @@ const MODULE = {
   'admin-journal': './journal.js', 'admin-media': './media.js', 'admin-custom-booking': './custombooking.js',
   'admin-collaborators': './collaborators.js', 'admin-students': './students.js', 'admin-bills': './bills.js',
   'admin-design': './design.js', 'admin-consultants': './consultants.js', 'admin-structure': './structure.js',
+  'admin-gallery': './gallery.js',
 };
 
 /* The left menu: the four content folders (Research, Art, Institution, Learn) and any main heading the

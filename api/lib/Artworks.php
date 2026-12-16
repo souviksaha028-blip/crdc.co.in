@@ -13,6 +13,12 @@ namespace Crdc;
  *    and nobody but staff may filter or sort on it, so it cannot be guessed either).
  *  - Supporting photographs: images = [{src, caption, view, public, cover, media_id}]. Photographs not
  *    marked public are removed for visitors.
+ *  - Founder's or collaborator's artwork: collaborator_id empty = the founder's. For a collaborator's artwork the
+ *    administrator's switches on that collaborator decide, for visitors and on every server path:
+ *      art_public    the artwork appears at all (Policy::readRule hides it otherwise)
+ *      art_sale      it may be offered for sale (else: no price, not available, no checkout)
+ *      art_enquiries visitors may enquire about it (else: no enquiry options; submit-form refuses)
+ *      art_gallery   its pictures may appear in the CRDC gallery (Gallery::sync)
  */
 final class Artworks
 {
@@ -78,6 +84,11 @@ final class Artworks
     public static function beforeWrite(?array $old, array $row): array
     {
         if (array_key_exists('images', $row)) $row['images'] = self::images($row['images']);
+        if (array_key_exists('collaborator_id', $row)) {
+            $c = $row['collaborator_id'];
+            if ($c === '' || $c === null) $row['collaborator_id'] = null;
+            elseif (!Db::isUuid((string) $c) || !Db::value('SELECT 1 FROM collaborators WHERE id = ?', [$c])) self::raise('That collaborator does not exist');
+        }
         $row = self::taxonomy($old, $row);
         $row = self::syncStatus($old, $row);
         $price = $row['price_paise'] ?? null;
@@ -184,11 +195,39 @@ final class Artworks
         return $row;
     }
 
+    // ------------------------------------------------- collaborator switches --
+    private static array $switches = [];
+    /** The administrator's four switches for one collaborator (all off when the collaborator is not published). */
+    public static function switches(?string $collaboratorId): array
+    {
+        if (!$collaboratorId) return ['sale' => true, 'public' => true, 'gallery' => true, 'enquiries' => true];   // the founder's artwork
+        if (!isset(self::$switches[$collaboratorId])) {
+            $c = Db::one('SELECT status, art_sale, art_public, art_gallery, art_enquiries FROM collaborators WHERE id = ?', [$collaboratorId]);
+            $live = $c && $c['status'] === 'published';
+            self::$switches[$collaboratorId] = ['sale' => $live && (bool) $c['art_sale'], 'public' => $live && (bool) $c['art_public'],
+                'gallery' => $live && (bool) $c['art_gallery'], 'enquiries' => $live && (bool) $c['art_enquiries']];
+        }
+        return self::$switches[$collaboratorId];
+    }
+
+    /** May this artwork be bought (orders) / enquired about (forms)? Checked on the server whatever the page shows. */
+    public static function maySell(array $a): bool { return self::switches($a['collaborator_id'] ?? null)['sale']; }
+    public static function mayEnquire(array $a): bool { return self::switches($a['collaborator_id'] ?? null)['enquiries']; }
+
     // ---------------------------------------------------------- reading --
     /** What a visitor may see of an artwork row. */
     public static function redact(array $row): array
     {
         if (self::insider()) return $row;
+        if (!empty($row['collaborator_id'])) {
+            $sw = self::switches((string) $row['collaborator_id']);
+            if (!$sw['sale']) {
+                $row['show_price'] = false;
+                foreach (['st_available' => false, 'availability' => 'not_for_sale', 'price_mode' => 'contact', 'st_enquiry_price' => false] as $k => $v) if (array_key_exists($k, $row)) $row[$k] = $v;
+            }
+            if (!$sw['enquiries']) foreach (['st_enquiry_image', 'st_enquiry_price'] as $k) if (array_key_exists($k, $row)) $row[$k] = false;
+            $row['for_sale'] = $sw['sale']; $row['enquiries'] = $sw['enquiries'];
+        }
         if (array_key_exists('show_price', $row) ? !$row['show_price'] : true) {
             foreach (['price_paise', 'gst_rate', 'hsn'] as $k) if (array_key_exists($k, $row)) $row[$k] = null;
         }

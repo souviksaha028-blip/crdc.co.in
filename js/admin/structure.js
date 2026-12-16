@@ -18,7 +18,7 @@ const PAGES = [
   'about.html', 'founder.html', 'founding-story.html', 'timeline.html', 'contact.html', 'collaborators.html', 'collaborations.html',
   'artworks.html', 'gallery.html', 'exhibitions.html', 'commissions.html', 'research.html', 'encyclopedia.html', 'interviews.html',
   'publications.html', 'concepts.html', 'library.html', 'materials.html', 'consultancy.html', 'consultancy.html?area=consultancy',
-  'consultancy.html?area=teaching', 'education.html', 'fellowship.html', 'faq.html', 'journal.html', 'students.html', 'privacy.html',
+  'consultancy.html?area=teaching', 'conservation.html', 'education.html', 'fellowship.html', 'faq.html', 'journal.html', 'students.html', 'privacy.html',
 ];
 const FOLDER_NOTE = {
   research: 'Material laboratory, encyclopedia, interviews, publications, concepts, library and the custom material list.',

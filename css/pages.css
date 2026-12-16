@@ -297,3 +297,12 @@ dialog.modal.modal-wide { max-width: min(1200px, calc(100vw - 2rem)); }
 .spec-list dd { margin: 0; }
 .spec-list dd.full { grid-column: 1 / -1; }
 @media (max-width: 760px) { .material { grid-template-columns: 1fr; } }
+
+/* Exhibition archive (js/pages/institution.js) */
+.exh { display: grid; grid-template-columns: minmax(0, 340px) minmax(0, 1fr); gap: clamp(1.6rem, 4vw, 4rem); padding: 2.4rem 0; border-bottom: 1px solid var(--line); }
+.exh h2 { margin: 0 0 .4rem; }
+.exh-pics { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: .5rem; }
+.exh-pics .tile img { width: 100%; height: 100px; object-fit: cover; display: block; }
+@media (max-width: 720px) { .exh { grid-template-columns: 1fr; } }
+/* Commission portfolio (js/pages/forms.js) */
+.portfolio-pics .frame img { width: 100%; height: auto; display: block; }

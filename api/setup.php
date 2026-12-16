@@ -336,6 +336,52 @@ try {
         }
         $pdo->exec("INSERT INTO counters (name, value) VALUES ('upgrade:home-order-2', 1)");
     }
+    // Phase 3: founder's and collaborators' artwork, the four switches per collaborator, conservation requests, the gallery.
+    $added3 = $addCols('collaborators', [
+        'art_sale' => 'TINYINT(1) NOT NULL DEFAULT 0',        // may their artworks be offered for sale
+        'art_public' => 'TINYINT(1) NOT NULL DEFAULT 1',      // may their artworks appear in the artwork section
+        'art_gallery' => 'TINYINT(1) NOT NULL DEFAULT 1',     // may their pictures appear in the CRDC gallery
+        'art_enquiries' => 'TINYINT(1) NOT NULL DEFAULT 1',   // may visitors send enquiries about their artworks
+    ]);
+    $added3 += $addCols('artworks', ['collaborator_id' => 'CHAR(36) NULL']);   // empty: the founder's artwork
+    $added3 += $addCols('requests', ['project' => 'JSON NULL']);   // the commission portal's private project record (staff only)
+    $addIndex('artworks', 'artworks_collaborator_idx', '(collaborator_id, status, sort)');
+    $fk = $pdo->query("SELECT COUNT(*) FROM information_schema.TABLE_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE() AND TABLE_NAME = 'artworks' AND CONSTRAINT_NAME = 'artworks_collaborator_fk'")->fetchColumn();
+    if (!(int) $fk) {
+        $pdo->exec('UPDATE artworks SET collaborator_id = NULL WHERE collaborator_id IS NOT NULL AND collaborator_id NOT IN (SELECT id FROM collaborators)');
+        $pdo->exec('ALTER TABLE artworks ADD CONSTRAINT artworks_collaborator_fk FOREIGN KEY (collaborator_id) REFERENCES collaborators(id) ON DELETE SET NULL');
+    }
+    // Conservation and restoration requests: a new kind of request (the check is replaced, never loosened otherwise).
+    $kinds = "'commission', 'material', 'collaboration', 'research_submission', 'fellowship', 'enquiry', 'artwork_enquiry', 'interview', 'conservation'";
+    $clause = (string) $pdo->query("SELECT CHECK_CLAUSE FROM information_schema.CHECK_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE() AND CONSTRAINT_NAME = 'requests_kind_chk'")->fetchColumn();
+    if (!str_contains($clause, 'conservation')) {
+        if ($clause !== '') $pdo->exec('ALTER TABLE requests DROP CONSTRAINT requests_kind_chk');
+        $pdo->exec("ALTER TABLE requests ADD CONSTRAINT requests_kind_chk CHECK (kind IN ($kinds))");
+        $added3++;
+    }
+    $hadGallery = (int) $pdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'gallery_items'")->fetchColumn();
+    $pdo->exec((string) file_get_contents(dirname(__DIR__) . '/database/mysql/gallery.sql'));
+    if ($added3 || !$hadGallery) $say("database upgraded: founder's and collaborators' artwork, conservation requests, gallery, commission projects");
+    // Once: Art → Gallery opens the new Gallery manager; the homepage design gets "Collaborators' Artwork" after the journal.
+    if (!(int) $pdo->query("SELECT COUNT(*) FROM counters WHERE name = 'upgrade:phase3'")->fetchColumn()) {
+        $pdo->exec("UPDATE site_categories SET admin_href = 'gallery.html' WHERE slug = 'gallery' AND builtin = 1");
+        $raw = $pdo->query("SELECT value FROM site_settings WHERE `key` = 'design:home'")->fetchColumn();
+        $d = is_string($raw) ? json_decode($raw, true) : null;
+        if (is_array($d) && !empty($d['sections']) && is_array($d['sections'])) {
+            $has = false; $out = [];
+            foreach ($d['sections'] as $sec) if (is_array($sec) && ($sec['key'] ?? '') === 'collabworks') $has = true;
+            if (!$has) {
+                foreach ($d['sections'] as $sec) {
+                    $out[] = $sec;
+                    if (is_array($sec) && ($sec['type'] ?? '') === 'builtin' && ($sec['key'] ?? '') === 'journal')
+                        $out[] = ['id' => 'collabworks', 'type' => 'builtin', 'key' => 'collabworks', 'hidden' => false, 'locked' => false, 'content' => (object) [], 'style' => (object) []];
+                }
+                $d['sections'] = $out;
+                $pdo->prepare("UPDATE site_settings SET value = ? WHERE `key` = 'design:home'")->execute([json_encode($d, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)]);
+            }
+        }
+        $pdo->exec("INSERT INTO counters (name, value) VALUES ('upgrade:phase3', 1)");
+    }
     // Once: the teaching categories and their services, hidden and without prices until the administrator sets them.
     // Also run again after the starter content (--seed), which empties the services table.
     $teaching = function () use ($pdo, $say): void {

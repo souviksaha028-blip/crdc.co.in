@@ -40,9 +40,23 @@ export const COLLECTIONS = {
     { key: 'data.year', label: 'Year' }, { key: 'data.publisher', label: 'Publisher' }, { key: 'data.isbn', label: 'ISBN / DOI' },
     { key: 'data.file', label: 'PDF / document', type: 'file' }, { key: 'cover', label: 'Cover', type: 'image' },
     { key: 'summary', label: 'Summary', type: 'textarea', full: true }, { key: 'body', label: 'Description', type: 'richtext' }] },
-  exhibitions: { label: 'Exhibitions', view: () => 'exhibitions.html', fields: [
-    { key: 'data.date', label: 'Date', type: 'date' }, { key: 'data.type', label: 'Type', type: 'select', options: ['Solo exhibition', 'Group exhibition', 'Annual exhibition', 'Workshop', 'Camp', 'Fair', 'Online'] },
-    { key: 'data.venue', label: 'Venue', full: true }, { key: 'summary', label: 'Summary', type: 'textarea', full: true }, { key: 'body', label: 'Notes', type: 'richtext' }, { key: 'gallery', label: 'Installation views', type: 'images' }] },
+  exhibitions: { label: 'Exhibitions', view: (e) => `exhibitions.html#${e.slug}`, fields: [
+    { key: 'data.date', label: 'Opening date', type: 'date' }, { key: 'data.end_date', label: 'Closing date', type: 'date' },
+    { key: 'data.type', label: 'Type', type: 'select', options: ['Solo exhibition', 'Group exhibition', 'Annual exhibition', 'Workshop', 'Camp', 'Fair', 'Online'] },
+    { key: 'data.venue', label: 'Venue' }, { key: 'data.location', label: 'Location (city, country)' },
+    { key: 'cover', label: 'Main image', type: 'image', full: true },
+    { key: 'summary', label: 'Summary', type: 'textarea', full: true }, { key: 'body', label: 'Description', type: 'richtext' },
+    { key: 'data.artists', label: 'Participating artists', type: 'lines', hint: 'One name per line.' },
+    { key: 'data.history', label: 'Exhibition history', type: 'richtext', hint: 'Earlier showings, travel, press, catalogue — anything that belongs to the record.' },
+    { key: 'gallery', label: 'Images and installation views', type: 'images' }] },
+  commissions: { label: 'Commission Portfolio', view: (e) => `commissions.html?p=${e.slug}#portfolio`, fields: [
+    { section: 'Public portfolio: never put the client’s name, contact details or price here unless they agreed to it.' },
+    { key: 'category', label: 'Kind of work', type: 'select', options: ['Portrait', 'Painting', 'Marble relief', 'Sculpture', 'Installation', 'Mural', 'Other'] },
+    { key: 'data.year', label: 'Year' }, { key: 'data.medium', label: 'Medium' }, { key: 'data.size', label: 'Size' },
+    { key: 'data.credit', label: 'Credit', placeholder: 'e.g. Private collection, Kolkata', full: true },
+    { key: 'summary', label: 'Public description', type: 'textarea', rows: 2, full: true },
+    { key: 'cover', label: 'Main picture of the finished work', type: 'image', full: true }, { key: 'body', label: 'About the project', type: 'richtext' },
+    { key: 'gallery', label: 'More pictures of the finished work', type: 'images' }] },
   timeline: { label: 'Timeline', view: () => 'timeline.html', fields: [
     { key: 'data.year', label: 'Year', required: true }, { key: 'summary', label: 'Summary', type: 'textarea', full: true }, { key: 'body', label: 'More', type: 'richtext' }] },
   encyclopedia: { label: 'Encyclopedia', view: (e) => `encyclopedia.html#${e.slug}`, fields: [
