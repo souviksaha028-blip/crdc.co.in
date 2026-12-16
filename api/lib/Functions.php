@@ -219,10 +219,10 @@ final class Functions
     private static function adminRefund(): never
     {
         $user = Ctx::requireUser();
+        if (!Ctx::isAdmin()) throw new HttpError(403, 'Only the administrator can issue refunds');   // before any lookup: says nothing about which payments exist
         $b = Http::json();
         $p = Db::isUuid($b['payment_id'] ?? null) ? Db::find('payments', 'id', $b['payment_id']) : null;
         if (!$p) throw new HttpError(404, 'Payment not found');
-        if (!Ctx::isAdmin()) throw new HttpError(403, 'Only the administrator can issue refunds');
         if (!in_array($p['status'], ['paid', 'refund_pending'], true)) throw new HttpError(400, 'Only paid payments can be refunded');
         $amount = !empty($b['amount_paise']) ? min((int) $b['amount_paise'], (int) $p['amount_paise']) : null;
         Razorpay::refundPayment((string) $p['razorpay_payment_id'], $amount);

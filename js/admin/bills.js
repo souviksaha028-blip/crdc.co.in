@@ -82,6 +82,7 @@ const lineRow = (i, gst) => `<tr class="bl-line">
   <td><input class="bl-qty" type="number" min="0" step="any" value="${esc(i.qty ?? 1)}" aria-label="Quantity"></td>
   <td><input class="bl-unit" list="bl-units" value="${esc(i.unit || '')}" maxlength="20" aria-label="Unit"></td>
   <td><input class="bl-rate" inputmode="decimal" value="${esc(rupees(i.rate_paise))}" placeholder="0.00" aria-label="Rate in rupees"></td>
+  <td><input class="bl-disc" type="number" min="0" max="100" step="any" value="${esc(i.discount_percent ? i.discount_percent : '')}" placeholder="0" aria-label="Line discount in percent"></td>
   ${gst ? `<td><select class="bl-gst" aria-label="GST rate"><option value="">—</option>${S.rates.map((r) => `<option value="${r}" ${i.gst_rate != null && Number(i.gst_rate) === r ? 'selected' : ''}>${r}%</option>`).join('')}</select></td>` : ''}
   <td class="r bl-amt">—</td><td><button type="button" data-rm aria-label="Remove line" title="Remove line">✕</button></td></tr>`;
 
@@ -115,7 +116,7 @@ function editor(b, reload) {
       ${gst ? `<div class="field"><label for="pm">Prices</label><select id="pm" name="price_mode"><option value="exclusive" ${b.price_mode !== 'inclusive' ? 'selected' : ''}>GST added on top of the rates</option><option value="inclusive" ${b.price_mode === 'inclusive' ? 'selected' : ''}>Rates already include GST</option></select></div>` : ''}
     </div>
     <h3 class="form-heading">Lines</h3>
-    <div class="table-wrap"><table class="data bl-table"><thead><tr><th>Description</th><th>HSN / SAC</th><th>Qty</th><th>Unit</th><th>Rate (₹)</th>${gst ? '<th class="bl-g">GST</th>' : ''}<th class="r bl-a">Amount</th><th></th></tr></thead>
+    <div class="table-wrap"><table class="data bl-table"><thead><tr><th>Description</th><th>HSN / SAC</th><th>Qty</th><th>Unit</th><th>Rate (₹)</th><th title="Discount on this line">Disc. %</th>${gst ? '<th class="bl-g">GST</th>' : ''}<th class="r bl-a">Amount</th><th></th></tr></thead>
       <tbody data-lines>${(b.items?.length ? b.items : [{ qty: 1 }]).map((i) => lineRow(i, gst)).join('')}</tbody></table></div>
     <datalist id="bl-units">${UNITS.map((u) => `<option value="${esc(u)}">`).join('')}</datalist>
     <button type="button" class="btn small ghost mt-1" data-add>Add line</button>
@@ -144,14 +145,16 @@ function editor(b, reload) {
       items: $$('.bl-line', dd).map((tr) => ({
         label: $('.bl-label', tr).value.trim(), details: $('.bl-details', tr).value.trim(), hsn: $('.bl-hsn', tr).value.trim(),
         qty: Number($('.bl-qty', tr).value) || 0, unit: $('.bl-unit', tr).value.trim(), rate_paise: paise($('.bl-rate', tr).value),
+        discount_percent: Math.min(100, Math.max(0, Number($('.bl-disc', tr).value) || 0)),
         gst_rate: gst && $('.bl-gst', tr).value !== '' ? Number($('.bl-gst', tr).value) : null,
       })).filter((i) => i.label || i.rate_paise || i.hsn),
     };
   };
   const recalc = () => {
     const x = collect(d);
-    const items = x.items.map((i) => ({ ...i, amount_paise: Math.round(i.qty * i.rate_paise) }));
-    $$('.bl-line', d).forEach((tr) => { const q = Number($('.bl-qty', tr).value) || 0; const r = paise($('.bl-rate', tr).value); $('.bl-amt', tr).textContent = r ? money(Math.round(q * r)) : '—'; });
+    const lineAmt = (q, r, dp) => { const g = Math.round(q * r); return g - Math.round(g * (dp || 0) / 100); };   // as Bills.php
+    const items = x.items.map((i) => ({ ...i, amount_paise: lineAmt(i.qty, i.rate_paise, i.discount_percent) }));
+    $$('.bl-line', d).forEach((tr) => { const q = Number($('.bl-qty', tr).value) || 0; const r = paise($('.bl-rate', tr).value); $('.bl-amt', tr).textContent = r ? money(lineAmt(q, r, Number($('.bl-disc', tr).value) || 0)) : '—'; });
     const g = gstBreakup({ items, discount_paise: x.discount_paise, mode: gst ? x.price_mode : 'none', supplyState: x.place_of_supply, homeState: S.state || '' });
     const total = Math.round(g.total / 100) * 100;
     const inter = gst && x.place_of_supply && S.state && x.place_of_supply !== S.state;

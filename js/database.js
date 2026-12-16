@@ -261,6 +261,30 @@ export async function availableSlots(serviceId, date) {
   return must(await db.rpc('get_available_slots', { p_service: serviceId, p_date: date }));
 }
 
+/** The next scheduled class sessions that can be booked (homepage block): one per class, soonest first. */
+export async function listUpcomingClasses(limit = 4) {
+  if (!isConfigured()) return [];
+  const db = await supabase();
+  const sessions = must(await db.from('class_sessions').select('id,series_id,service_id,starts_at').eq('status', 'scheduled').gt('starts_at', new Date().toISOString()).order('starts_at').limit(60));
+  if (!sessions.length) return [];
+  const [series, services] = await Promise.all([
+    db.from('class_series').select('id,title,status,booking').in('id', [...new Set(sessions.map((s) => s.series_id))]).then(must),
+    db.from('services').select('id,slug,title,image,is_active').in('id', [...new Set(sessions.map((s) => s.service_id))]).then(must),
+  ]);
+  const out = []; const seen = new Set();
+  for (const s of sessions) {
+    const x = series.find((r) => r.id === s.series_id); const v = services.find((r) => r.id === s.service_id);
+    if (!x || !v || x.status !== 'open' || !v.is_active || seen.has(x.id)) continue;
+    seen.add(x.id);
+    const slots = await availableSlots(v.id, new Date(s.starts_at).toLocaleDateString('en-CA', { timeZone: CONFIG.STUDIO_TIMEZONE || 'Asia/Kolkata' })).catch(() => []);
+    const me = slots.find((z) => z.session_id === s.id);
+    if (x.booking === 'series' && !me) continue;   // only a course's first session is bookable
+    out.push({ slug: v.slug, title: x.title || v.title, image: v.image, starts_at: s.starts_at, date: new Date(s.starts_at).toLocaleDateString('en-CA', { timeZone: CONFIG.STUDIO_TIMEZONE || 'Asia/Kolkata' }), seats_left: me ? me.seats_left : 0 });
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
 /* -------------------------------------------------------------- courses -- */
 export async function listCourses() {
   if (!isConfigured()) return SEED.COURSES.map(withId);

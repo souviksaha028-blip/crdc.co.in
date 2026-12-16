@@ -297,14 +297,16 @@ export function billDocHTML({ seller = {}, site = {}, sup = null, logo = '', tit
     <div><p class="tb-label">Place of supply</p><p>${placeOfSupply ? esc(stateLabel(placeOfSupply)) : '—'}${taxLine ? `<br>${taxLine}` : ''}${gst ? '<br>Reverse charge: No' : ''}</p></div>
   </section>`;
 
-  const th = `<tr><th class="c-n">#</th><th>Particulars</th>${codes ? '<th>HSN/SAC</th>' : ''}<th class="r">Qty</th><th class="r">Rate</th>${gst ? '<th class="r">Taxable value</th><th class="r">GST</th><th class="r">GST amt</th>' : ''}<th class="r">Amount</th></tr>`;
+  const disc = b.lines.some((l) => Number(l.discount_percent) > 0);   // a per-line discount column only when used
+  const th = `<tr><th class="c-n">#</th><th>Particulars</th>${codes ? '<th>HSN/SAC</th>' : ''}<th class="r">Qty</th><th class="r">Rate</th>${disc ? '<th class="r">Disc.</th>' : ''}${gst ? '<th class="r">Taxable value</th><th class="r">GST</th><th class="r">GST amt</th>' : ''}<th class="r">Amount</th></tr>`;
   const rows = b.lines.map((l, n) => {
     const qty = Number(l.qty) > 0 ? Number(l.qty) : 1;
-    const rate = mode === 'inclusive' ? Math.round(l.taxable / qty) : (l.rate_paise ?? Math.round(l.gross / qty));
+    const dp = Number(l.discount_percent) || 0;
+    const rate = mode === 'inclusive' ? Math.round(l.taxable / qty / (dp < 100 ? 1 - dp / 100 : 1)) : (l.rate_paise ?? Math.round(l.gross / qty));
     const label = l.label || l.title || l.description || '';
     return `<tr><td class="c-n">${n + 1}</td><td class="c-p"><span class="tb-item">${esc(label)}</span>${l.details ? `<span class="tb-det">${nl(l.details)}</span>` : ''}</td>
       ${codes ? `<td>${esc(l.hsn || '—')}</td>` : ''}<td class="r">${esc(String(+qty.toFixed(3)))}${l.unit ? `<br><span class="tb-muted">${esc(l.unit)}</span>` : ''}</td>
-      <td class="r">${amt(rate)}</td>${gst ? `<td class="r">${amt(l.taxable)}</td><td class="r">${l.rate != null ? pct(l.rate) : '—'}</td><td class="r">${amt(l.tax)}</td>` : ''}
+      <td class="r">${amt(rate)}</td>${disc ? `<td class="r">${dp ? pct(dp) : '—'}</td>` : ''}${gst ? `<td class="r">${amt(l.taxable)}</td><td class="r">${l.rate != null ? pct(l.rate) : '—'}</td><td class="r">${amt(l.tax)}</td>` : ''}
       <td class="r">${amt(gst ? l.taxable + l.tax : l.gross)}</td></tr>`;
   }).join('');
   const table = `<div class="tb-wrap"><table class="tb-items"><thead>${th}</thead><tbody>${rows}</tbody></table></div>`;

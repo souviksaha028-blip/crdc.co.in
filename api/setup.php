@@ -311,14 +311,16 @@ try {
     $addIndex('bookings', 'bookings_series_idx', '(series_id)');
     if (!$hadConsult || $addedC) $say('database upgraded: booking availability, consultants, classes and course sessions');
     // Once: the teaching categories and their services, hidden and without prices until the administrator sets them.
-    if (!(int) $pdo->query("SELECT COUNT(*) FROM counters WHERE name = 'upgrade:teaching-services'")->fetchColumn()) {
+    // Also run again after the starter content (--seed), which empties the services table.
+    $teaching = function () use ($pdo, $say): void {
         $n = 0;
         foreach (require dirname(__DIR__) . '/database/mysql/teaching_seed.php' as $cat) {
             $has = $pdo->prepare('SELECT COUNT(*) FROM service_categories WHERE slug = ?');
             $has->execute([$cat['slug']]);
-            if ((int) $has->fetchColumn()) continue;
-            $pdo->prepare('INSERT INTO service_categories (id, slug, title, summary, is_active, sort, area) VALUES (UUID(), ?, ?, ?, 0, ?, ?)')
-                ->execute([$cat['slug'], $cat['title'], $cat['summary'], $cat['sort'], $cat['area']]);
+            if (!(int) $has->fetchColumn()) {
+                $pdo->prepare('INSERT INTO service_categories (id, slug, title, summary, is_active, sort, area) VALUES (UUID(), ?, ?, ?, 0, ?, ?)')
+                    ->execute([$cat['slug'], $cat['title'], $cat['summary'], $cat['sort'], $cat['area']]);
+            }
             foreach ($cat['services'] as $i => $s) {
                 $slug = $cat['slug'] . '-' . trim((string) preg_replace('/[^a-z0-9]+/', '-', strtolower($s['title'])), '-');
                 $dup = $pdo->prepare('SELECT COUNT(*) FROM services WHERE slug = ?');
@@ -332,9 +334,10 @@ try {
             }
         }
         $pdo->exec("UPDATE service_categories SET area = 'consultancy' WHERE area IS NULL OR area = ''");
-        $pdo->exec("INSERT INTO counters (name, value) VALUES ('upgrade:teaching-services', 1)");
+        $pdo->exec("INSERT IGNORE INTO counters (name, value) VALUES ('upgrade:teaching-services', 1)");
         if ($n) $say("teaching services: $n hidden services added (set prices, then make them visible)");
-    }
+    };
+    if (!(int) $pdo->query("SELECT COUNT(*) FROM counters WHERE name = 'upgrade:teaching-services'")->fetchColumn()) $teaching();
     // Once: staff who managed bookings and the calendar may also see consultants and assign them.
     if (!(int) $pdo->query("SELECT COUNT(*) FROM counters WHERE name = 'upgrade:consultant-perms'")->fetchColumn()) {
         $n = 0;
@@ -400,12 +403,14 @@ try {
         $pdo->exec("INSERT INTO counters (name, value) VALUES ('upgrade:journal-nav', 1)");
     }
     if (in_array('--seed', $argv ?? [], true)) {
-        $services = (int) $pdo->query('SELECT COUNT(*) FROM services')->fetchColumn();
+        // The hidden teaching services added above (upgrade:teaching-services) do not count as content.
+        $services = (int) $pdo->query("SELECT COUNT(*) FROM services s LEFT JOIN service_categories c ON c.slug = s.category WHERE COALESCE(c.area, 'consultancy') = 'consultancy'")->fetchColumn();
         $users = (int) $pdo->query('SELECT COUNT(*) FROM users')->fetchColumn();
         if ($services === 0 && $users === 0) {
             $pdo->exec((string) file_get_contents(dirname(__DIR__) . '/database/mysql/seed.sql'));
             $say('starter content loaded: ' . (int) $pdo->query('SELECT COUNT(*) FROM services')->fetchColumn() . ' services');
             $convertArtworks();   // the starter artworks are written the older way
+            $teaching();          // the starter content emptied the services table
         } else {
             $say('starter content skipped: the database already has content');
         }

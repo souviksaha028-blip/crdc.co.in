@@ -195,11 +195,13 @@ final class Bills
             $label = $str($it['label'] ?? '', 300);
             $qty = round((float) ($it['qty'] ?? 1), 3);
             $rate = (int) round((float) ($it['rate_paise'] ?? 0));
+            $dp = round((float) ($it['discount_percent'] ?? 0), 2);
             $hsn = preg_replace('/\s+/', '', (string) ($it['hsn'] ?? ''));
             if ($label === '' && $rate === 0 && $hsn === '') continue;   // an empty row
             if ($label === '') self::raise("Line $line needs a description");
             if ($qty <= 0 || $qty > 1000000) self::raise("Line $line: the quantity must be more than 0");
             if ($rate < 0 || $rate > 100000000000) self::raise("Line $line: the rate is not valid");
+            if ($dp < 0 || $dp > 100) self::raise("Line $line: the discount must be between 0 and 100%");
             if ($hsn !== '' && !preg_match('/^[0-9]{4,8}$/', $hsn)) self::raise("Line $line: the HSN / SAC code must be 4 to 8 digits");
             $g = null;
             if ($gst) {
@@ -209,7 +211,10 @@ final class Bills
                 else $g = (float) $gr;
             }
             $items[] = ['label' => $label, 'details' => $str($it['details'] ?? '', 2000), 'hsn' => $hsn, 'qty' => $qty, 'unit' => $str($it['unit'] ?? '', 20),
-                'rate_paise' => $rate, 'gst_rate' => $g, 'amount_paise' => (int) round($qty * $rate)];
+                'rate_paise' => $rate, 'gst_rate' => $g];
+            // A line discount (percent) lowers the line amount; a bill-level discount is then shared over the lines.
+            $gross = (int) round($qty * $rate);
+            $items[array_key_last($items)] += ['discount_percent' => $dp, 'gross_paise' => $gross, 'amount_paise' => $gross - (int) round($gross * $dp / 100)];
         }
 
         // Same arithmetic as js/hsn.js gstBreakup: discount shared in proportion, half-up rounding, CGST = floor(half).

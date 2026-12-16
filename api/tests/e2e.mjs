@@ -1602,6 +1602,107 @@ await step('classes: seats, ages, deposit or full payment; courses are booked fr
   assert.equal(ok(await consult(boss, { action: 'sessions', service_id: course.id })).series[0].taken, 1);
 });
 
+// ------------------------------------------------- integration and QA (phase 8) --
+let maxC, vicC, maxId;
+
+await step('permission matrix: Full access in every category still leaves every administrator-only action locked', async () => {
+  const cat = ok(await manage(boss, { action: 'catalog' }));
+  const all = cat.flatMap((c) => c.actions.map((a) => a.key));
+  const views = cat.flatMap((c) => c.actions.filter((a) => a.level === 'view').map((a) => a.key));
+  assert.ok(cat.some((c) => c.label === 'Booking Availability') && cat.some((c) => c.label === 'Consultant Assignment') && cat.some((c) => c.label === 'Consultancy & Teaching Services'));
+  maxId = ok(await manage(boss, { action: 'create', email: 'max@example.com', full_name: 'Max', staff_type: 'employee', password: 'max initial 123', permissions: all })).person.id;
+  ok(await manage(boss, { action: 'create', email: 'vic@example.com', full_name: 'Vic', staff_type: 'employee', password: 'vic initial 123', permissions: views }));
+  maxC = client(); vicC = client();
+  await staffSignIn(maxC, 'max@example.com', 'max initial 123'); await staffSignIn(vicC, 'vic@example.com', 'vic initial 123');
+  const mine = ok(await maxC.functions.invoke('my-access', { body: {} }));
+  assert.equal(mine.is_admin, false);
+  for (const t of ['content.publish', 'artworks.publish', 'research.publish']) assert.ok(!mine.permissions.includes(t), `${t} is never given to staff`);
+  // Administrator-only, whatever the categories say
+  await denied(settings(maxC, { max_advance_days: 365 }), 'the booking window');
+  await denied(settings(maxC, { auto_assign: false }), 'automatic assignment');
+  await denied(settings(maxC, { release_mode: 'custom', release_until: ist(200) }), 'the release rule');
+  await denied(maxC.from('consultants').insert({ name: 'Sneaky' }), 'adding consultants');
+  assert.equal(st(await maxC.functions.invoke('review', { body: { action: 'approve', id: '00000000-0000-4000-8000-000000000000' } })), 403, 'approving and publishing');
+  assert.equal(st(await maxC.functions.invoke('staff-manage', { body: { action: 'create', email: 'evil@example.com', full_name: 'E', staff_type: 'employee', permissions: [] } })), 403, 'adding staff');
+  assert.equal(st(await maxC.functions.invoke('admin-refund', { body: { payment_id: '00000000-0000-4000-8000-000000000000' } })), 403, 'refunds');
+  assert.equal(st(await bill(maxC, { action: 'codes_import', rows: [] })), 403, 'tax code imports');
+  assert.equal(st(await maxC.functions.invoke('students', { body: { action: 'set_mode', student_id: samId, mode: 'direct' } })), 403, 'student publishing mode');
+  assert.equal(st(await maxC.functions.invoke('students', { body: { action: 'suspend', student_id: samId, reason: 'x' } })), 403, 'suspending students');
+  assert.equal(st(await profs(maxC, { action: 'merge', from_id: '00000000-0000-4000-8000-000000000000', into_id: '00000000-0000-4000-8000-000000000001' })), 403, 'merging professions');
+  assert.equal(st(await maxC.functions.invoke('design', { body: { action: 'limit', limit: 999 } })), 403, 'the AI limit');
+  const bk = ok(await maxC.from('bookings').select('id,payment_status').eq('id', bookingId).single());
+  await denied(maxC.from('bookings').update({ payment_status: bk.payment_status === 'refunded' ? 'paid' : 'refunded' }).eq('id', bk.id).select(), 'payment status');
+  await denied(maxC.from('bookings').update({ amount_paise: 1 }).eq('id', bk.id).select(), 'the amount paid');
+  const tax = ok(await maxC.from('site_settings').select('value').eq('key', 'tax').single()).value;
+  assert.ok(!tax.account_no, 'bank details stay hidden from staff');
+  assert.equal(ok(await boss.from('bookings').select('payment_status').eq('id', bk.id).single()).payment_status, bk.payment_status);
+});
+
+await step('permission matrix: View only reads but cannot change anything in the new categories', async () => {
+  assert.ok(ok(await consult(vicC, { action: 'overview' })).consultants.length >= 3, 'can see consultants');
+  ok(await bill(vicC, { action: 'list' }));
+  await denied(vicC.from('availability_exceptions').insert({ date: ist(30), kind: 'holiday' }), 'no holidays');
+  await denied(vicC.from('availability_rules').insert({ weekday: 1, start_time: '08:00', end_time: '09:00' }), 'no hours');
+  assert.equal(st(await consult(vicC, { action: 'assign', booking_id: globalThis.p7Bookings?.[0] || bookingId, consultant_id: uma.id })), 403, 'no assignment');
+  assert.equal(st(await consult(vicC, { action: 'series_save', service_id: kids.id, recurrence: 'once', first_date: ist(20), time: '10:00', capacity: 3 })), 403, 'no class scheduling');
+  assert.equal(st(await bill(vicC, { action: 'save', kind: 'non_gst', customer: { name: 'X' } })), 403, 'no bills');
+  assert.equal(st(await vicC.functions.invoke('drafts', { body: { action: 'save', kind: 'services', op: 'create', data: { slug: 'v', title: 'V' } } })) >= 400, true, 'no service drafts');
+  const before = ok(await boss.from('services').select('price_paise').eq('id', p7.id).single()).price_paise;
+  const r = await vicC.from('services').update({ price_paise: 1 }).eq('id', p7.id).select();
+  assert.ok(r.error || !r.data.length);
+  assert.equal(ok(await boss.from('services').select('price_paise').eq('id', p7.id).single()).price_paise, before, 'prices unchanged');
+  // No access at all: visitors and customers
+  for (const c of [anon, alice]) {
+    assert.ok([401, 403].includes(st(await consult(c, { action: 'overview' }))));
+    assert.ok([401, 403].includes(st(await consult(c, { action: 'sessions' }))));
+    assert.ok([401, 403].includes(st(await bill(c, { action: 'list' }))));
+  }
+});
+
+await step('security: clients and students cannot change what they pay, who leads, or other people’s data through the API', async () => {
+  const mine = ok(await alice.from('bookings').select('id,amount_paise,consultant_id,user_id').limit(50));
+  assert.ok(mine.length && mine.every((b) => b.user_id === aliceId), 'clients only see their own bookings');
+  const b0 = mine[0];
+  for (const ch of [{ amount_paise: 1 }, { consultant_id: uma.id }, { status: 'confirmed', payment_status: 'paid' }, { seats: 50 }]) {
+    const r = await alice.from('bookings').update(ch).eq('id', b0.id).select();
+    assert.ok(r.error || !r.data.length, JSON.stringify(ch));
+  }
+  const after = ok(await boss.from('bookings').select('amount_paise,consultant_id').eq('id', b0.id).single());
+  assert.equal(after.amount_paise, b0.amount_paise); assert.equal(after.consultant_id, b0.consultant_id);
+  await denied(alice.from('availability_exceptions').insert({ date: ist(3), kind: 'blocked' }), 'clients cannot block dates');
+  await denied(alice.from('class_sessions').insert({ id: crypto.randomUUID(), series_id: crypto.randomUUID(), service_id: kids.id, seq: 1, starts_at: new Date().toISOString(), ends_at: new Date().toISOString() }), 'or add sessions');
+  // Students: no direct writes to posts, and nobody sees another student's unpublished work
+  await denied(sam.from('student_posts').insert({ id: crypto.randomUUID(), student_id: samId, slug: 'x', title: 'X', status: 'published' }), 'students publish only through the checks');
+  assert.ok((await sam.from('student_posts').select('id')).error && (await anon.from('student_posts').select('id')).error, 'student posts are not in the data API at all');
+  const pub = ok(await anon.functions.invoke('students', { body: { action: 'public_list', limit: 50 } })).posts || [];
+  assert.ok(pub.every((x) => !x.status || x.status === 'published'), 'only published work is listed');
+  // Hidden prices never leave the server
+  const hidden = ok(await anon.from('artworks').select('price_paise,show_price').eq('show_price', false));
+  assert.ok(hidden.every((a) => a.price_paise == null), 'hidden artwork prices are removed');
+});
+
+await step('security: the booking window holds for classes too, and the last seat is sold once', async () => {
+  // A class session beyond the window cannot be booked, even with its id
+  const far = ok(await consult(boss, { action: 'series_save', service_id: kids.id, recurrence: 'once', first_date: ist(40), time: '10:00', capacity: 4 }));
+  const farId = ok(await consult(boss, { action: 'sessions', service_id: kids.id })).series.find((x) => x.id === far.series.id).sessions[0].id;
+  assert.match(await msgOf(await hold(alice, { service_id: kids.id, session_id: farId, participant: { name: 'Tara', age: 8 } })), /open soon/i);
+  // Two clients race for the only seat
+  const solo = ok(await boss.from('services').insert({ slug: 'p8-solo', title: 'One-seat workshop', duration_min: 60, price_paise: 20000, modes: ['in_person'], format: 'class', group_mode: 'group', capacity: 1 }).select().single());
+  ok(await consult(boss, { action: 'series_save', service_id: solo.id, recurrence: 'once', first_date: ist(6), time: '09:00', capacity: 1 }));
+  const [sess] = ok(await anon.rpc('get_available_slots', { p_service: solo.id, p_date: ist(6) }));
+  const res = await Promise.all([hold(alice, { service_id: solo.id, session_id: sess.session_id }), hold(bob, { service_id: solo.id, session_id: sess.session_id })]);
+  assert.equal(res.filter((r) => !r.error).length, 1, 'exactly one hold wins');
+  assert.equal(ok(await anon.rpc('get_available_slots', { p_service: solo.id, p_date: ist(6) }))[0].seats_left, 0);
+});
+
+await step('bills: a discount on one line is applied before tax and shown on that line', async () => {
+  const b = ok(await bill(boss, { action: 'save', kind: 'non_gst', customer: { name: 'Line Discount' },
+    items: [{ label: 'Workshop', qty: 2, rate_paise: 50000, discount_percent: 10 }, { label: 'Materials', qty: 1, rate_paise: 20000 }] })).bill;
+  assert.equal(b.items[0].amount_paise, 90000); assert.equal(b.items[0].discount_percent, 10); assert.equal(b.items[0].gross_paise, 100000);
+  assert.equal(b.total_paise, 110000);
+  await denied(bill(boss, { action: 'save', id: b.id, kind: 'non_gst', customer: { name: 'X' }, items: [{ label: 'A', qty: 1, rate_paise: 100, discount_percent: 150 }] }), 'at most 100%');
+});
+
 await step('administrator: full access, sees bank details, old section permissions still understood', async () => {
   const tax = ok(await boss.from('site_settings').select('value').eq('key', 'tax').single()).value;
   assert.equal(tax.account_no, '123456789012');

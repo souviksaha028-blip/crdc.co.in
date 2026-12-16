@@ -28,7 +28,7 @@ final class Design
     /** The homepage sections that exist in index.html, in their original order. */
     public const BUILTIN = ['opening', 'intro', 'vision', 'about', 'works', 'lab', 'consultancy', 'journal', 'gallery', 'collab', 'commission', 'publications', 'contact'];
     public const TYPES = ['builtin', 'text', 'image', 'video', 'feed', 'spacer'];
-    public const FEEDS = ['artworks', 'artwork_category', 'artwork_series', 'artwork_categories', 'collaborators', 'students', 'journal', 'services', 'workshops', 'research', 'exhibitions'];
+    public const FEEDS = ['artworks', 'artwork_category', 'artwork_series', 'artwork_categories', 'collaborators', 'students', 'journal', 'services', 'workshops', 'research', 'exhibitions', 'classes', 'teaching'];
     private const SURFACES = ['marble', 'ivory', 'parchment', 'dark', 'lapis'];
     private const FONTS = ['serif', 'sans', 'matra'];
     public const THEME_COLORS = ['bg', 'heading', 'text', 'muted', 'accent', 'button_bg', 'button_text', 'button_hover_bg', 'button_hover_text', 'border', 'link_hover',

@@ -25,7 +25,7 @@ export const BUILTIN = [
 export const FEEDS = [
   ['artworks', 'Featured artworks'], ['artwork_category', 'One artwork category', 'category'], ['artwork_series', 'One artwork series', 'series'],
   ['artwork_categories', 'All artwork categories'], ['collaborators', 'Collaborator stories'], ['students', 'Student Collaboration'],
-  ['journal', 'Daily Journal'], ['services', 'Consultancy services'], ['workshops', 'Workshops & courses'], ['research', 'Research'], ['exhibitions', 'Exhibitions & events'],
+  ['journal', 'Daily Journal'], ['services', 'Consultancy services'], ['teaching', 'Art classes (teaching services)'], ['classes', 'Upcoming classes & workshops'], ['workshops', 'Workshops & courses'], ['research', 'Research'], ['exhibitions', 'Exhibitions & events'],
 ];
 export const TYPES = { text: 'Text & buttons', image: 'Picture', video: 'Video', feed: 'Live content', spacer: 'Spacer' };
 export const SURFACES = [['', 'As designed'], ['marble', 'Marble (light)'], ['ivory', 'Ivory'], ['parchment', 'Parchment'], ['dark', 'Midnight (dark)'], ['lapis', 'Lapis (blue)']];
@@ -232,6 +232,13 @@ async function loadFeed(c) {
     }
     case 'services':
       return (await db.listServiceCategories()).slice(0, n).map((x) => tile(`consultancy.html#${x.slug}`, x.image, x.title, x.summary));
+    case 'teaching': {
+      const cats = (await db.listServiceCategories()).filter((x) => x.area && x.area !== 'consultancy' && x.area !== 'other');
+      return cats.slice(0, n).map((x) => tile(`consultancy.html#${x.slug}`, x.image, x.title, x.summary));
+    }
+    case 'classes':
+      return (await db.listUpcomingClasses(n)).map((x) => tile(`booking.html?service=${encodeURIComponent(x.slug)}&date=${x.date}`, x.image, x.title,
+        [fmtDate(x.starts_at, { weekday: 'short', day: 'numeric', month: 'short' }), x.seats_left > 0 ? `${x.seats_left} seats left` : 'Full'].join(' · ')));
     case 'workshops':
       return (await db.listCourses()).slice(0, n).map((x) => tile(`education.html#${x.slug}`, x.image, x.title, [x.category, x.starts_on ? fmtDate(x.starts_on) : ''].filter(Boolean).join(' · ')));
     case 'research': case 'exhibitions': {
