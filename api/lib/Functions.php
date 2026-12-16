@@ -8,7 +8,7 @@ namespace Crdc;
 final class Functions
 {
     private const KINDS = ['commission', 'material', 'collaboration', 'research_submission', 'fellowship', 'enquiry', 'artwork_enquiry', 'interview', 'conservation'];
-    private const KIND_LABEL = [
+    public const KIND_LABEL = [
         'commission' => 'commission request', 'material' => 'custom material request', 'collaboration' => 'collaboration application',
         'research_submission' => 'research submission', 'fellowship' => 'fellowship application', 'enquiry' => 'enquiry',
         'artwork_enquiry' => 'artwork enquiry', 'interview' => 'interview request', 'conservation' => 'conservation and restoration request',
@@ -47,6 +47,9 @@ final class Functions
             'cities' => Cities::route(),
             'completion' => Completion::route(),
             'invoice' => Invoice::route(),
+            'paylinks' => PayLinks::staff(),
+            'pay-link' => PayLinks::client(),
+            'email-log' => Notify::log(),
             default => throw new HttpError(404, 'Function not found'),
         };
     }
@@ -248,7 +251,10 @@ final class Functions
         }
         if ($p['purpose'] === 'order') Db::run("UPDATE orders SET status = 'refunded' WHERE id = ?", [$p['ref_id']]);
         Payments::audit($user['id'], 'payment.refund', $p['purpose'], $p['ref_id'], ['amount' => $amount ?? $p['amount_paise']]);
-        $email = Db::value('SELECT email FROM profiles WHERE id = ?', [$p['user_id']]);
+        if ($p['purpose'] === 'link') Db::run("UPDATE payment_links SET approval = IF(approval = 'awaiting', 'rejected', approval) WHERE id = ?", [$p['ref_id']]);
+        $email = $p['user_id'] ? Db::value('SELECT email FROM profiles WHERE id = ?', [$p['user_id']]) : null;
+        if (!$email && $p['purpose'] === 'link') $email = Db::value('SELECT customer_email FROM payment_links WHERE id = ?', [$p['ref_id']]);
+        Mail::about('payment.refund', 'payments', $p['id']);
         if ($email) Mail::send((string) $email, 'Your refund has been issued', '<p>A refund of <strong>' . Mail::rupees($amount ?? (int) $p['amount_paise'])
             . '</strong> has been issued to your original payment method. Banks usually take 5–7 working days to show it.</p>');
         Http::send(['status' => 'refunded']);
@@ -292,7 +298,8 @@ final class Functions
 
         Ctx::asService(function () use ($type, $id, $need, $R, $admin) {
             switch ($type) {
-                case 'request':   // anyone; only once, and only for a fresh submission
+                case 'request':
+                    Mail::about('request', 'requests', $id);   // anyone; only once, and only for a fresh submission
                     $r = $id ? Db::find('requests', 'id', $id) : null;
                     if (!$r) throw new HttpError(404, 'Not found');
                     if (!empty($r['data']['notified']) || time() - strtotime($r['created_at']) > 15 * 60) Http::send(['skipped' => true]);
@@ -310,6 +317,7 @@ final class Functions
                     }
                     break;
                 case 'quote':
+                    Mail::about('quote', 'quotes', $id);
                     Ctx::$service = false; $need('requests.quote_approve'); Ctx::$service = true;
                     $q = $id ? Db::find('quotes', 'id', $id) : null;
                     if (!$q) throw new HttpError(404, 'Not found');
@@ -323,6 +331,7 @@ final class Functions
                     if ($q['user_id']) Hooks::notify($q['user_id'], 'New quotation', $q['number'] . ' · ' . $R($q['total_paise'], $q['currency']), 'customer/requests.html');
                     break;
                 case 'booking_update':
+                    Mail::about('booking.update', 'bookings', $id);
                     Ctx::$service = false; $need('bookings.edit', 'bookings.approve', 'bookings.cancel'); Ctx::$service = true;
                     $bk = $id ? Db::find('bookings', 'id', $id) : null;
                     if (!$bk) throw new HttpError(404, 'Not found');
@@ -335,6 +344,7 @@ final class Functions
                     Hooks::notify($bk['user_id'], 'Booking update', $bk['code'] . ': ' . $bk['status'], 'customer/bookings.html');
                     break;
                 case 'booking_rescheduled':
+                    Mail::about('booking.rescheduled', 'bookings', $id);
                     Ctx::$service = false; $user = Ctx::requireUser(); $staff = Ctx::can('bookings.reschedule'); Ctx::$service = true;
                     $bk = $id ? Db::find('bookings', 'id', $id) : null;
                     if (!$bk || ($bk['user_id'] !== $user['id'] && !$staff) || !$bk['rescheduled_from']) throw new HttpError(404, 'Not found');
@@ -342,6 +352,7 @@ final class Functions
                     if ($admin) Mail::send($admin, 'Rescheduled ' . $bk['code'], Mail::rows([['Client', $bk['customer_email']], ['New time', Mail::istTime($bk['starts_at'])], ['Previous', Mail::istTime($bk['rescheduled_from'])]]));
                     break;
                 case 'order_update':
+                    Mail::about('order.update', 'orders', $id);
                     Ctx::$service = false; $need('orders.process', 'orders.status', 'orders.delivery', 'orders.cancel'); Ctx::$service = true;
                     $o = $id ? Db::find('orders', 'id', $id) : null;
                     if (!$o) throw new HttpError(404, 'Not found');
@@ -364,7 +375,10 @@ final class Functions
         $b = Http::json();
         // forms_captcha => false only on a test site without a Turnstile key
         if (($cfg['forms_captcha'] ?? true) && !Turnstile::verify($cfg, (string) ($b['captcha_token'] ?? ''))) {
-            throw new HttpError(($b['captcha_token'] ?? '') === '' ? 400 : 403, ($b['captcha_token'] ?? '') === '' ? 'Please complete the security check.' : 'The security check failed or expired. Please try again.');
+            if (($b['captcha_token'] ?? '') === '') throw new HttpError(400, 'Please complete the security check.', 'captcha_required');
+            Activity::log(['action' => 'form.captcha_failed', 'section' => 'requests', 'entity' => 'submit-form', 'outcome' => 'denied',
+                'detail' => ['type' => (string) ($b['type'] ?? ''), 'kind' => (string) ($b['kind'] ?? ''), 'cloudflare' => Turnstile::$lastErrors]]);
+            throw new HttpError(403, Turnstile::message(), 'captcha_failed');
         }
         $type = (string) ($b['type'] ?? '');
         if ($type === 'newsletter') {

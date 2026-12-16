@@ -143,6 +143,7 @@ final class Staff
         $site = rtrim((string) $cfg['site_url'], '/');
         if ($needsPassword) { Auth::sendStaffInvite($cfg, $userId, $email, true); return; }
         $role = $type === 'collaborator' ? 'a collaborator' : 'an employee';
+        Mail::about('staff.account');
         Mail::send($email, 'Your CRDC administration account', '<p>Dear ' . Mail::esc($name) . ',</p><p>The CRDC administrator has added you as ' . $role
             . '. Sign in with this email address (' . Mail::esc($email) . ')'
             . ($initialPassword ? ' and the initial password the administrator gives you. You will be asked to choose your own password the first time you sign in.' : ' and your existing CRDC password.')

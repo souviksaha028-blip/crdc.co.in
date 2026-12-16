@@ -151,7 +151,9 @@ function fulfilmentHTML(r, q, receipts, updates, defaults) {
     </div>
     ${ctx.isAdmin() ? '<p class="small muted">Do not use the Razorpay consultation account\'s payment links here: that account is registered for consultations only.</p>'
       : '<p class="small muted">The client is shown the administrator\'s bank and payment details (Settings → Bank & payment details). Only the administrator can see or change them.</p>'}
-    <button type="button" class="btn small" data-pd-send ${q.status === 'paid' ? 'disabled' : ''}>Send payment details</button>` : '<p class="small muted">Requesting payment needs the “Approve quotes” permission.</p>'}
+    <button type="button" class="btn small" data-pd-send ${q.status === 'paid' ? 'disabled' : ''}>Send payment details</button>
+    ${(ctx.isAdmin() || ctx.can('paylinks.create')) && q.status !== 'paid' ? `<p class="small muted mt-1">Or let the client pay online: CRDC emails a private Razorpay payment link for what is due now. The payment is verified on the server and updates this quotation by itself (Payment links).</p>
+      <button type="button" class="btn small ghost" data-pl-gen>Generate payment link</button>` : ''}` : '<p class="small muted">Requesting payment needs the “Approve quotes” permission.</p>'}
 
     <h4 class="h5 mt-2">2. Receipts from the client</h4>
     ${mine.length ? `<table class="data small"><tbody>${mine.map((p) => `<tr>
@@ -347,6 +349,11 @@ function wireRefUpload(d, r) {
 
 async function fulfilmentClick(e, d, r, q) {
   const reopen = async () => { d.close(); d.remove(); await load(); draw(); open(r.id); };
+  if (e.target.closest('[data-pl-gen]')) {
+    if (!(await confirmDialog('Generate a payment link?', `CRDC emails ${r.email} a private link to pay what is due now on ${q.number} through Razorpay. Make sure your Razorpay account is approved for this kind of service.`, 'Generate and email'))) return;
+    const res = await invoke('paylinks', { action: 'quote_link', quote_id: q.id, send: true, message: $('[data-pd-note]', d)?.value.trim() || '' });
+    toast(`Payment link ${res.link.code} emailed to the client.`, 'success'); return reopen();
+  }
   if (e.target.closest('[data-pd-send]')) {
     const admin = ctx.isAdmin();
     const link = admin ? $('[data-pd-link]', d).value.trim() : ''; const bank = admin ? $('[data-pd-bank]', d).value.trim() : '';

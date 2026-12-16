@@ -12,7 +12,7 @@ final class Hooks
 {
     private const CODES = [
         'bookings' => ['code', 'CRDC-B'], 'orders' => ['code', 'CRDC-O'], 'requests' => ['code', 'CRDC-R'],
-        'quotes' => ['number', 'CRDC-Q'], 'course_registrations' => ['code', 'CRDC-E'],
+        'quotes' => ['number', 'CRDC-Q'], 'course_registrations' => ['code', 'CRDC-E'], 'payment_links' => ['code', 'CRDC-L'],
     ];
 
     private const JSON_DEFAULTS = [
@@ -102,9 +102,7 @@ final class Hooks
                 if (!$r) self::raise('Request not found');
                 $row['created_by'] = Ctx::uid();
                 if (($row['stage'] ?? null) === null) $row['stage'] = $r['stage'];
-                if ($r['user_id']) {
-                    self::notify($r['user_id'], 'New progress update', $r['code'] . ': ' . (trim((string) ($row['title'] ?? '')) !== '' ? $row['title'] : 'the studio shared an update.'), 'customer/requests.html');
-                }
+                Notify::requestClient($r, 'request.update', 'New progress update', trim((string) ($row['title'] ?? '')) !== '' ? (string) $row['title'] : 'The studio shared an update on your request.');
                 break;
             case 'invoices':
                 $row = Quotes::invoiceTax($row);
@@ -202,9 +200,13 @@ final class Hooks
                 if (($new['stage'] ?? null) !== ($old['stage'] ?? null)) {
                     $new['stage_changed_at'] = Db::isoOut(Db::now());
                     if ($new['stage'] === 'delivered') $new['status'] = 'completed';
-                    if ($new['user_id'] && in_array($new['stage'], ['in_progress', 'drying', 'packaging', 'out_for_delivery', 'delivered'], true)) {
-                        self::notify($new['user_id'], self::stageLabel($new['stage']), $new['code'] . ' · ' . ($new['subject'] ?? ''), 'customer/requests.html');
+                    if (in_array($new['stage'], ['in_progress', 'drying', 'packaging', 'out_for_delivery', 'delivered'], true)) {
+                        // The client hears by email too, signed in or not (master plan 4: commission status changes).
+                        Notify::requestClient($new, 'request.stage', self::stageLabel($new['stage']), 'Your ' . (Functions::KIND_LABEL[$new['kind']] ?? 'request') . ' is now at this stage: ' . self::stageLabel($new['stage']) . '.');
                     }
+                } elseif (($new['status'] ?? null) !== ($old['status'] ?? null) && in_array($new['status'], ['declined', 'completed'], true)) {
+                    Notify::requestClient($new, 'request.' . $new['status'], $new['status'] === 'declined' ? 'Update on your request' : 'Your request is complete',
+                        $new['status'] === 'declined' ? 'Thank you for writing to CRDC. Unfortunately we cannot take on this request. You are welcome to write to us again.' : 'Thank you. Your request with CRDC is now complete.');
                 }
                 break;
             case 'quotes':

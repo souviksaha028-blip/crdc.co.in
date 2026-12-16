@@ -82,6 +82,12 @@ final class Access
             'receipts' => 'Confirm or reject payment receipts from clients',
             'delete' => 'Delete requests',
         ], 'Work'],
+        'paylinks' => ['Payment Links', 'Private payment links for quotations, commissions, custom material orders and other services. The client pays through Razorpay; a payment counts only once the server has verified it.', [
+            'view' => 'View payment links and their payments',
+            'create' => 'Create payment links (the client is not emailed until it is sent)',
+            'send' => 'Send, resend, extend and cancel payment links',
+            'approve' => 'Approve or reject paid requests (the client is told)',
+        ], 'Work'],
         'artworks' => ['Artwork Management', 'Artworks, artwork categories and series, supporting photographs, status and prices.', [
             'view' => 'View artworks, categories and series, including drafts and hidden prices',
             'create' => 'Add new artworks (as a draft for approval)',

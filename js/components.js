@@ -32,7 +32,7 @@ const PUBLIC_PAGES = new Set([
   'contact', 'education', 'encyclopedia', 'exhibitions', 'faq', 'fellowship',
   'founder', 'founding-story', 'gallery', 'interviews', 'journal', 'library',
   'materials', 'payment-process', 'post', 'privacy', 'publications', 'research',
-  'research-project', 'service', 'timeline', 'students', 'student', 'student-work', 'guardian',
+  'research-project', 'service', 'timeline', 'students', 'student', 'student-work', 'guardian', 'pay',
 ]);
 const BARE_PAGE = /^([a-z0-9-]+)\.html(?:[?#]|$)/i;
 const isPublicPage = (p) => PUBLIC_PAGES.has(BARE_PAGE.exec(p)?.[1]);

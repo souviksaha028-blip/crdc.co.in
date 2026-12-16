@@ -138,6 +138,7 @@ final class Completion
             Activity::log(['action' => 'booking.teacher_completed', 'section' => 'bookings', 'entity' => 'bookings', 'entity_id' => $b['id'], 'detail' => ['by' => $mine ? 'teacher' : 'staff']]);
             Ctx::asService(function () use ($b, $days) {
                 if ($b['user_id']) Hooks::notify($b['user_id'], 'Did your class take place?', ($b['service_title'] ?: $b['title']) . ' · ' . $b['code'] . ': please confirm.', 'customer/bookings.html#' . $b['code']);
+                Mail::about('class.completed', 'bookings', $b['id']);
                 Mail::send($b['customer_email'], 'Please confirm your session took place — ' . $b['code'], '<p>Dear ' . Mail::esc($b['customer_name']) . ',</p><p>Your teacher has confirmed that this session was completed. Please let us know whether it took place as planned.</p>'
                     . Mail::rows([['Booking', $b['code']], ['Service', $b['service_title'] ?: $b['title']], ['Date', Mail::istTime($b['starts_at'] ? Db::isoOut((string) $b['starts_at']) : null)]])
                     . '<p>If we do not hear from you within ' . $days . ' days, the session will be marked as completed automatically.</p>'
@@ -166,6 +167,7 @@ final class Completion
             Activity::log(['action' => $happened ? 'booking.student_confirmed' : 'booking.student_disputed', 'section' => 'bookings', 'entity' => 'bookings', 'entity_id' => $b['id']]);
             Ctx::asService(function () use ($b, $happened, $note) {
                 $admin = Mail::adminEmail();
+                Mail::about('class.disputed', 'bookings', $b['id']);
                 if (!$happened && $admin) Mail::send($admin, 'Session questioned by the client: ' . $b['code'], '<p>The client says this session did not take place as planned.</p>'
                     . Mail::rows([['Booking', $b['code']], ['Service', $b['service_title'] ?: $b['title']], ['Client', $b['customer_name'] . ' <' . $b['customer_email'] . '>'], ['What they said', $note]]));
                 $c = $b['consultant_id'] ? Consult::consultant($b['consultant_id']) : null;
@@ -192,6 +194,7 @@ final class Completion
         Ctx::asService(function () use ($new, $approved) {
             $svc = $new['service_title'] ?: (string) ($new['title'] ?? '');
             if ($new['user_id']) Hooks::notify($new['user_id'], $approved ? 'Booking approved' : 'Booking not approved', $svc . ' · ' . $new['code'], 'customer/bookings.html');
+            Mail::about('booking.decided', 'bookings', $new['id']);
             Mail::send($new['customer_email'], ($approved ? 'Your booking is approved — ' : 'Your booking could not be approved — ') . $new['code'],
                 '<p>Dear ' . Mail::esc($new['customer_name']) . ',</p><p>' . ($approved
                     ? 'CRDC has approved your booking. ' . ($new['consultant_id'] ? 'Your teacher is assigned.' : 'We will let you know who will lead it.')

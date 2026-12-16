@@ -17,6 +17,7 @@ export const NAV = [
   ['admin-dashboard', 'dashboard.html', 'Dashboard', null],
   ['admin-approvals', 'approvals.html', 'Pending approvals', 'admin'],
   ['admin-activity', 'activity.html', 'Activity log', 'admin'],
+  ['admin-emails', 'emails.html', 'Email log', 'admin'],
   ['admin-content', 'content.html', 'Content & posts', 'content'],
   ['admin-journal', 'journal.html', 'Daily Journal', 'journal'],
   ['admin-research', 'research.html', 'Research', 'research'],
@@ -26,6 +27,7 @@ export const NAV = [
   ['admin-calendar', 'calendar.html', 'Booking Availability', 'calendar'],
   ['admin-consultants', 'consultants.html', 'Consultants', 'consultants'],
   ['admin-requests', 'requests.html', 'Requests & quotes', 'requests'],
+  ['admin-paylinks', 'paylinks.html', 'Payment links', 'paylinks'],
   ['admin-artworks', 'artworks.html', 'Artwork Management', 'artworks'],
   ['admin-gallery', 'gallery.html', 'Gallery', 'content'],
   ['admin-collaborators', 'collaborators.html', 'Collaboration Management', 'collaborators'],
@@ -49,15 +51,15 @@ const MODULE = {
   'admin-journal': './journal.js', 'admin-media': './media.js', 'admin-custom-booking': './custombooking.js',
   'admin-collaborators': './collaborators.js', 'admin-students': './students.js', 'admin-bills': './bills.js',
   'admin-design': './design.js', 'admin-consultants': './consultants.js', 'admin-structure': './structure.js',
-  'admin-gallery': './gallery.js', 'admin-classes': './classes.js',
+  'admin-gallery': './gallery.js', 'admin-classes': './classes.js', 'admin-paylinks': './paylinks.js', 'admin-emails': './emails.js',
 };
 
 /* The left menu: the four content folders (Research, Art, Institution, Learn) and any main heading the
    administrator added come from Site structure; the rest are fixed groups. A link shows only if this
    person may open the screen behind it. */
 const FIXED = [
-  ['', ['admin-dashboard', 'admin-approvals', 'admin-activity']],
-  ['Bookings & clients', ['admin-classes', 'admin-bookings', 'admin-calendar', 'admin-consultants', 'admin-requests', 'admin-orders', 'admin-bills', 'admin-customers', 'admin-students']],
+  ['', ['admin-dashboard', 'admin-approvals', 'admin-activity', 'admin-emails']],
+  ['Bookings & clients', ['admin-classes', 'admin-bookings', 'admin-calendar', 'admin-consultants', 'admin-requests', 'admin-paylinks', 'admin-orders', 'admin-bills', 'admin-customers', 'admin-students']],
   ['Website', ['admin-design', 'admin-structure', 'admin-media', 'admin-settings', 'admin-account']],
 ];
 /** Which permission category opens an admin address such as "content.html?c=faqs". */

@@ -32,7 +32,7 @@ for spec in "crdc-api-test-mariadb mariadb 33091" "crdc-api-test-mysql mysql 330
   'mail' => ['driver' => 'smtp', 'from' => 'CRDC <no-reply@example.com>', 'smtp' => ['host' => '127.0.0.1', 'port' => 33025, 'secure' => 'none', 'user' => '', 'pass' => '']],
   'admin_email' => 'studio@example.com',
   'razorpay' => ['key_id' => 'rzp_test_fake', 'key_secret' => 'ks-test', 'webhook_secret' => 'wh-test'],
-  'online_payment_purposes' => ['booking', 'course'],
+  'online_payment_purposes' => ['booking', 'course', 'link', 'quote'],
   'storage_dir' => '$W/storage',
   'test_state_file' => '$W/razorpay.json',
   'ai' => ['api_key' => 'sk-test', 'image_model' => 'gpt-image-2', 'monthly_limit' => 3],

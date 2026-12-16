@@ -439,6 +439,17 @@ try {
         foreach ([['Hobby Classes', 20, 'hobby-art', 'Hobby Art Classes'], ['Teaching for Kids', 21, 'children-art', 'Children’s Art Classes'], ['Teaching for School Students', 22, 'student-art', 'Student Art Teaching']] as $r) $ren->execute($r);
         $pdo->exec("INSERT INTO counters (name, value) VALUES ('upgrade:phase4', 1)");
     }
+    // Phase 5: payment links for quotations, commissions, materials and other services; the email log.
+    $hadLinks = (int) $pdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'payment_links'")->fetchColumn();
+    $pdo->exec((string) file_get_contents(dirname(__DIR__) . '/database/mysql/paylinks.sql'));
+    $added5 = 0;
+    $clause = (string) $pdo->query("SELECT CHECK_CLAUSE FROM information_schema.CHECK_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE() AND CONSTRAINT_NAME = 'payments_purpose_chk'")->fetchColumn();
+    if (!str_contains($clause, 'link')) {   // a payment on a 'link' (payment_links) is a new purpose; the check is replaced, never loosened otherwise
+        if ($clause !== '') $pdo->exec('ALTER TABLE payments DROP CONSTRAINT payments_purpose_chk');
+        $pdo->exec("ALTER TABLE payments ADD CONSTRAINT payments_purpose_chk CHECK (purpose IN ('booking', 'order', 'quote', 'course', 'link'))");
+        $added5++;
+    }
+    if ($added5 || !$hadLinks) $say('database upgraded: payment links and the email log');
     // Once: staff who managed bookings and the calendar may also see consultants and assign them.
     if (!(int) $pdo->query("SELECT COUNT(*) FROM counters WHERE name = 'upgrade:consultant-perms'")->fetchColumn()) {
         $n = 0;

@@ -15,7 +15,7 @@ declare(strict_types=1);
 
 namespace Crdc;
 
-foreach (['Http', 'Db', 'Jwt', 'Mail', 'Auth', 'Access', 'Policy', 'Quotes', 'Hooks', 'Booking', 'Rest', 'Rpc', 'Razorpay', 'Payments', 'Functions', 'Storage', 'Passkey', 'Staff', 'Activity', 'Review', 'CustomBooking', 'Media', 'Artworks', 'Collaborators', 'Students', 'Bills', 'Ai', 'Design', 'Consult', 'Structure', 'Stats', 'Gallery', 'Commission', 'Cities', 'Completion', 'Pdf', 'Invoice'] as $f) {
+foreach (['Http', 'Db', 'Jwt', 'Mail', 'Auth', 'Access', 'Policy', 'Quotes', 'Hooks', 'Booking', 'Rest', 'Rpc', 'Razorpay', 'Payments', 'Functions', 'Storage', 'Passkey', 'Staff', 'Activity', 'Review', 'CustomBooking', 'Media', 'Artworks', 'Collaborators', 'Students', 'Bills', 'Ai', 'Design', 'Consult', 'Structure', 'Stats', 'Gallery', 'Commission', 'Cities', 'Completion', 'Pdf', 'Invoice', 'PayLinks', 'Notify'] as $f) {
     require_once __DIR__ . '/lib/' . $f . '.php';
 }
 
@@ -49,7 +49,7 @@ function errorBody(string $area, HttpError $e): array
         'storage' => ['statusCode' => (string) $e->status, 'error' => $e->errCode ?? 'Error', 'message' => $msg],
         'functions' => array_filter([
             'error' => preg_replace('/^SLOT_UNAVAILABLE:\s*/', '', $msg),
-            'code' => str_starts_with($msg, 'SLOT_UNAVAILABLE') ? 'SLOT_UNAVAILABLE' : (str_starts_with((string) $e->errCode, 'MEDIA_') ? $e->errCode : null),
+            'code' => str_starts_with($msg, 'SLOT_UNAVAILABLE') ? 'SLOT_UNAVAILABLE' : (str_starts_with((string) $e->errCode, 'MEDIA_') || str_starts_with((string) $e->errCode, 'captcha_') ? $e->errCode : null),
             'details' => str_starts_with((string) $e->errCode, 'MEDIA_') ? ($e->extra['details'] ?? []) : null,
         ], fn ($v) => $v !== null),
         default => ['error' => $msg],
@@ -73,6 +73,7 @@ function handle(?array $cfg = null): Response
         Razorpay::init($cfg);
         Storage::init($cfg);
         CustomBooking::init($cfg);
+        PayLinks::init($cfg);
         Auth::identify($cfg);
 
         match ($area) {

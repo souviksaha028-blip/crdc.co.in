@@ -158,6 +158,8 @@ final class Review
         foreach (Db::all("SELECT id FROM profiles WHERE role = 'admin' AND is_active = 1") as $a) {
             Ctx::asService(fn() => Hooks::notify($a['id'], 'Waiting for your approval: ' . ($out['title'] ?? 'a change'), "$who submitted a change for approval.", 'admin/approvals.html#' . $out['id']));
         }
+        Notify::admin('review.submitted', 'Waiting for your approval: ' . ($out['title'] ?? 'a change'), [['Submitted by', $who], ['Section', $out['section']], ['Note', $out['author_comment'] ?? '']],
+            'admin/approvals.html#' . $out['id'], 'content_revisions', $out['id']);
         return $out;
     }
 
@@ -262,7 +264,7 @@ final class Review
         });
         Activity::log(['action' => 'review.approve', 'section' => $out['section'], 'entity' => $out['kind'], 'entity_id' => $out['target_id'] ?? $out['id'],
             'status' => 'approved', 'detail' => ['revision' => $out['id'], 'title' => $out['title'], 'op' => $out['op'], 'author' => $out['author_id'], 'version' => $out['published_version_id']]]);
-        Ctx::asService(fn() => Hooks::notify($out['author_id'], 'Approved and published: ' . ($out['title'] ?? 'your change'), $out['admin_feedback'], 'admin/dashboard.html'));
+        Ctx::asService(fn() => Notify::user($out['author_id'], 'review.approved', 'Approved and published: ' . ($out['title'] ?? 'your change'), $out['admin_feedback'], 'admin/dashboard.html', 'content_revisions', $out['id']));
         return $out;
     }
 
@@ -280,7 +282,7 @@ final class Review
         Activity::log(['action' => $action, 'section' => $out['section'], 'entity' => $out['kind'], 'entity_id' => $out['target_id'] ?? $out['id'],
             'status' => $status, 'detail' => ['revision' => $out['id'], 'title' => $out['title'], 'feedback' => $fb, 'author' => $out['author_id']]]);
         $title = $status === 'rejected' ? 'Not approved: ' : 'Corrections requested: ';
-        Ctx::asService(fn() => Hooks::notify($out['author_id'], $title . ($out['title'] ?? 'your change'), $fb, 'admin/dashboard.html'));
+        Ctx::asService(fn() => Notify::user($out['author_id'], 'review.' . $status, $title . ($out['title'] ?? 'your change'), $fb, 'admin/dashboard.html', 'content_revisions', $out['id']));
         return $out;
     }
 

@@ -3,7 +3,7 @@
 //
 // hPanel → Advanced → Cron Jobs, every 5 minutes:
 //   /usr/bin/php /home/<user>/domains/<domain>/public_html/api/cron.php
-// Releases expired payment holds, completes classes the client did not confirm in time,
+// Releases expired payment holds, expires old payment links, completes classes the client did not confirm in time,
 // and removes old sign-in attempts and ended sessions.
 declare(strict_types=1);
 
@@ -23,6 +23,7 @@ try {
     Mail::init($cfg);
     Storage::init($cfg);
     CustomBooking::init($cfg);
+    PayLinks::init($cfg);
     Ctx::asService(function () {
         Db::tx(fn () => Booking::expireStaleHolds());
         Db::run('DELETE FROM login_attempts WHERE created_at < UTC_TIMESTAMP(6) - INTERVAL 1 DAY');
@@ -31,6 +32,9 @@ try {
         // Classes the teacher marked completed and the client did not answer within the set days (30).
         $n = Completion::autoComplete();
         if ($n) echo "auto-completed $n booking(s)", PHP_EOL;
+        // Payment links past their date stop accepting payments.
+        $n = PayLinks::expire();
+        if ($n) echo "expired $n payment link(s)", PHP_EOL;
     });
     // Video edits waiting for the server (Creative Editor), one at a time, for at most ~4 minutes.
     $jobs = Media::runJobs(240);

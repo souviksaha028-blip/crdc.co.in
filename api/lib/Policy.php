@@ -78,7 +78,7 @@ final class Policy
     private static function byPurpose(): ?array
     {
         $p = [];
-        foreach (['order' => 'orders.view', 'booking' => 'bookings.view', 'quote' => 'requests.view', 'course' => 'courses.manage'] as $purpose => $perm) {
+        foreach (['order' => 'orders.view', 'booking' => 'bookings.view', 'quote' => 'requests.view', 'course' => 'courses.manage', 'link' => 'paylinks.view'] as $purpose => $perm) {
             if (self::p($perm)) $p[] = $purpose;
         }
         if (!$p) return null;

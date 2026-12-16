@@ -361,16 +361,25 @@ export async function signedUrl(path, seconds = 600) {
 }
 
 /** Submit a form (commission, material, collaboration, enquiry...).
- *  captcha_token: from captchaToken(form) when bot protection is on. */
-export async function submitRequest(kind, { name, email, phone, subject, data, files, captcha_token }) {
+ *  captcha_token: from captchaToken(form) when bot protection is on, or captcha: () => captchaToken(form) to ask after the uploads. */
+export async function submitRequest(kind, { name, email, phone, subject, data, files, captcha_token, captcha }) {
   if (!isConfigured()) throw new NotConfiguredError('Sending this form');
   const db = await supabase();
   const { data: { user } } = await db.auth.getUser();
   const attachments = await uploadFiles(files);
+  // captcha: a function that asks Cloudflare for a token. It runs only now, after the (possibly slow) uploads of
+  // reference pictures, so the single-use token is fresh when the server checks it.
+  if (captcha) captcha_token = await captcha();
   let id;
   if (captcha_token !== undefined) {
     // Bot protection on: the server checks the token before storing anything.
-    ({ id } = await invoke('submit-form', { type: 'request', captcha_token, kind, name, email, phone, subject, data, attachments }));
+    const send = (t) => invoke('submit-form', { type: 'request', captcha_token: t, kind, name, email, phone, subject, data, attachments });
+    try { ({ id } = await send(captcha_token)); }
+    catch (err) {
+      // A token that expired or was already used (Cloudflare "timeout-or-duplicate"): nothing was stored, so ask once more.
+      if (!captcha || err.errorCode !== 'captcha_failed' || !/timeout-or-duplicate/.test(err.message)) throw err;
+      ({ id } = await send(await captcha()));
+    }
   } else {
     // Insert without reading back: visitors may create requests but not read them (RLS).
     id = crypto.randomUUID();

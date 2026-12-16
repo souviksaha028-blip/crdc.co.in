@@ -315,6 +315,7 @@ final class Auth
     {
         $site = rtrim($cfg['site_url'], '/');
         if (!$needsPassword) {
+            Mail::about('staff.access');
             Mail::send($email, 'You now have CRDC staff access', '<p>An administrator has given you access to the CRDC administration area.</p>'
                 . Mail::button($site . '/admin/login.html', 'Open staff sign in') . '<p>Sign in with your usual password and the code we email you.</p>');
             return;
@@ -324,6 +325,7 @@ final class Auth
             Db::uuid(), $userId, 'reset_password', hash('sha256', $token), Db::utc(new \DateTimeImmutable('+72 hours')),
         ]);
         $link = $site . '/api/auth/v1/verify?' . http_build_query(['token' => $token, 'type' => 'recovery', 'redirect_to' => $site . '/customer/reset.html']);
+        Mail::about('staff.invite');
         Mail::send($email, 'Set up your CRDC staff account', '<p>An administrator has added you as CRDC staff. Choose a password to finish setting up your account. The link works for 3 days.</p>'
             . Mail::button($link, 'Choose my password') . '<p>Afterwards, sign in at ' . htmlspecialchars($site) . '/admin/login.html with your password and the code we email you.</p>');
     }
@@ -342,9 +344,11 @@ final class Auth
         $type = $purpose === 'confirm_email' ? 'signup' : 'recovery';
         $link = rtrim($cfg['site_url'], '/') . '/api/auth/v1/verify?' . http_build_query(['token' => $token, 'type' => $type, 'redirect_to' => $redirect]);
         if ($purpose === 'confirm_email') {
+            Mail::about('account.confirm');
             Mail::send($email, 'Confirm your CRDC account', '<p>Thank you for creating a CRDC account. Please confirm your email address to finish.</p>'
                 . Mail::button($link, 'Confirm email') . '<p>If you did not sign up, you can ignore this email.</p>');
         } else {
+            Mail::about('account.reset');
             Mail::send($email, 'Reset your CRDC password', '<p>We received a request to reset your password. The link works for one hour.</p>'
                 . Mail::button($link, 'Choose a new password') . '<p>If you did not ask for this, you can ignore this email.</p>');
         }
@@ -435,6 +439,7 @@ final class Auth
         Db::run('INSERT INTO auth_tokens (id, user_id, purpose, token_hash, expires_at) VALUES (?, ?, ?, ?, ?)', [
             Db::uuid(), $userId, 'login_otp', self::otpHash($cfg, $email, $code, $afterPassword), Db::utc(new \DateTimeImmutable('+' . self::OTP_MINUTES . ' minutes')),
         ]);
+        Mail::about('account.code');
         Mail::send($email, 'Your CRDC sign-in code: ' . $code,
             '<p>' . ($afterPassword ? 'Your password was entered correctly. Use this code to finish signing in to CRDC.' : 'Use this code to sign in to CRDC.')
             . ' It works once, for ' . self::OTP_MINUTES . ' minutes.</p>'

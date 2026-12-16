@@ -47,7 +47,8 @@ Net::$fake = function (string $method, string $url, array $headers, ?string $bod
     }
     if (str_contains($url, 'turnstile')) {
         parse_str((string) $body, $form);
-        return ['status' => 200, 'body' => json_encode(['success' => ($form['response'] ?? '') === 'good-token'])];
+        $r = (string) ($form['response'] ?? '');
+        return ['status' => 200, 'body' => json_encode($r === 'good-token' ? ['success' => true] : ['success' => false, 'error-codes' => [$r === 'used-token' ? 'timeout-or-duplicate' : 'invalid-input-response']])];
     }
     if ($method === 'POST' && str_ends_with($url, '/orders')) {
         $id = 'order_' . bin2hex(random_bytes(7));

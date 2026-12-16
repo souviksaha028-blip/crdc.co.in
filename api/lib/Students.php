@@ -328,6 +328,7 @@ final class Students
         $email = Db::value('SELECT email FROM users WHERE id = ?', [$s['user_id']]);
         if ($email) {
             $ok = $out['status'] === 'approved';
+            Mail::about('student.guardian');
             Mail::send($email, $ok ? 'Your CRDC student studio is open' : 'Your guardian did not approve your CRDC student account',
                 $ok ? '<p>Your parent or guardian approved your account. You can now use MY STUDIO.</p>' . Mail::button(Mail::siteUrl('customer/studio.html'), 'Open MY STUDIO')
                     : '<p>Your parent or guardian did not approve your student account, so it stays closed. If this was a mistake, send a new request from MY STUDIO.</p>');
@@ -342,6 +343,7 @@ final class Students
         Db::run("INSERT INTO student_codes (id, user_id, purpose, code_hash, email, expires_at) VALUES (?, ?, 'guardian', ?, ?, UTC_TIMESTAMP(6) + INTERVAL 14 DAY)",
             [Db::uuid(), $s['user_id'], self::hash($token), $s['guardian_email']]);
         $link = Mail::siteUrl('pages/guardian/guardian.html') . '#t=' . rawurlencode($token);
+        Mail::about('student.guardian');
         Mail::send($s['guardian_email'], 'Please approve ' . $s['display_name'] . '’s CRDC student account',
             '<p>Dear ' . Mail::esc($s['guardian_name'] ?: 'parent or guardian') . ',</p>'
             . '<p><strong>' . Mail::esc($s['display_name']) . '</strong> (' . Mail::esc($studentEmail) . ') asked to open a student account at CRDC, an institution for visual art, material research and conservation. '
@@ -376,6 +378,7 @@ final class Students
         Db::run("UPDATE student_codes SET status = 'replaced' WHERE user_id = ? AND purpose = 'email' AND status = 'pending'", [Ctx::uid()]);
         Db::run("INSERT INTO student_codes (id, user_id, purpose, code_hash, email, expires_at) VALUES (?, ?, 'email', ?, ?, UTC_TIMESTAMP(6) + INTERVAL 30 MINUTE)",
             [Db::uuid(), Ctx::uid(), self::hash(Ctx::uid() . '|' . $code), $u['email']]);
+        Mail::about('student.code');
         Mail::send($u['email'], 'Your CRDC student verification code: ' . $code,
             '<p>Enter this code in MY STUDIO to confirm your email address:</p><p style="font-size:30px;letter-spacing:.3em;font-family:Georgia,serif">' . $code . '</p><p>It works for 30 minutes.</p>');
         return ['sent' => true];
@@ -778,6 +781,7 @@ final class Students
             'hold' => 'was put on hold', 'archive' => 'was archived', 'restore' => 'is back on the website'][$decision];
         Ctx::asService(fn() => Hooks::notify($p['student_id'], '“' . $p['title'] . '” ' . $label, $fb, 'customer/studio.html'));
         $email = Db::value('SELECT email FROM users WHERE id = ?', [$p['student_id']]);
+        Mail::about('student.post');
         if ($email) Mail::send($email, 'Your work “' . $p['title'] . '” ' . $label,
             '<p>Your work <strong>' . Mail::esc($p['title']) . '</strong> ' . Mail::esc($label) . '.</p>' . ($fb ? '<p><em>' . nl2br(Mail::esc($fb)) . '</em></p>' : '')
             . Mail::button(Mail::siteUrl('customer/studio.html'), 'Open MY STUDIO'));

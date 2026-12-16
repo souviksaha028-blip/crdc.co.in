@@ -173,6 +173,7 @@ final class CustomBooking
         [$bk, $changes] = $out;
         // The client already has the link: tell them what changed (they also see it when they open it).
         if ($changes && filter_var($b['notify_client'] ?? true, FILTER_VALIDATE_BOOLEAN) && ($url = self::linkUrl($bk))) {
+            Mail::about('custom.updated', 'bookings', $bk['id']);
             Mail::send($bk['customer_email'], 'Your CRDC booking has been updated', '<p>Dear ' . Mail::esc($bk['customer_name']) . ',</p><p>CRDC has updated the details of your booking <strong>'
                 . Mail::esc($bk['title']) . '</strong>. Please review the changes before you confirm.</p>' . Mail::rows([['What changed', implode(', ', $changes)]]) . Mail::button($url, 'Review your booking'));
         }
@@ -342,6 +343,7 @@ final class CustomBooking
         if (!in_array($bk['status'], self::LINK_OPEN, true)) self::bad('This booking has no active link');
         $url = self::linkUrl($bk);
         $P = fn($v) => Mail::rupees((int) $v, $bk['currency']);
+        Mail::about('custom.link', 'bookings', $bk['id']);
         $ok = Mail::send($bk['customer_email'], 'Your booking with CRDC — ' . $bk['title'], '<p>Dear ' . Mail::esc($bk['customer_name']) . ',</p>'
             . ($message !== '' ? '<p>' . nl2br(Mail::esc(mb_substr($message, 0, 2000))) . '</p>' : '<p>CRDC has prepared a booking for you. Please review the details and confirm.</p>')
             . Mail::rows([['Booking', $bk['title']], ['Date & time (IST)', Mail::istTime($bk['starts_at'])], ['Duration', $bk['duration_min'] . ' minutes'],
@@ -401,6 +403,7 @@ final class CustomBooking
             return $row;
         });
         if (in_array($bk['status'], ['cancelled'], true) && !empty($bk['link_sent_at'])) {
+            Mail::about('custom.cancelled', 'bookings', $bk['id']);
             Mail::send($bk['customer_email'], 'Booking cancelled — ' . $bk['title'], '<p>Dear ' . Mail::esc($bk['customer_name']) . ',</p><p>CRDC has cancelled this booking.'
                 . ((int) $bk['paid_paise'] > 0 ? ' The amount you paid will be refunded to your original payment method.' : '') . '</p>' . Mail::rows([['Booking', $bk['title']], ['Reason', $reason]]));
         }
@@ -550,6 +553,7 @@ final class CustomBooking
             return $row;
         });
         self::tellStaff($bk, 'Change requested: ' . $bk['title'], $bk['customer_name'] . ': ' . mb_substr($msg, 0, 300));
+        Mail::about('custom.changes', 'bookings', $bk['id']);
         if (Mail::adminEmail()) Mail::send(Mail::adminEmail(), 'Client asked for changes — ' . $bk['title'], Mail::rows([['Client', $bk['customer_name'] . ' <' . $bk['customer_email'] . '>'], ['Booking', $bk['title']], ['When', Mail::istTime($bk['starts_at'])], ['Request', $msg]])
             . Mail::button(Mail::siteUrl('admin/bookings.html?custom=' . $bk['id']), 'Open the booking'));
         return self::publicView($bk, (int) $bk['version']);
@@ -658,6 +662,7 @@ final class CustomBooking
         $full = in_array($bk['status'], ['confirmed', 'completed'], true);
         $balance = max(0, (int) $bk['amount_paise'] - (int) $bk['paid_paise']);
         $url = self::linkUrl($bk);
+        Mail::about('custom.paid', 'bookings', $bk['id']);
         Mail::send($bk['customer_email'], $full ? 'Your booking is confirmed — ' . $bk['code'] : 'Advance received — ' . $bk['title'],
             '<p>Dear ' . Mail::esc($bk['customer_name']) . ',</p><p>' . ($full ? 'Thank you. Your booking with CRDC is confirmed.' : 'Thank you. Your advance payment is received and your time is reserved. The balance is due as agreed.') . '</p>'
             . Mail::rows([['Booking reference', $bk['code']], ['Booking', $bk['title']], ['Date & time (IST)', Mail::istTime($bk['starts_at'])], ['Duration', $bk['duration_min'] . ' minutes'],

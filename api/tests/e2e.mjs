@@ -184,6 +184,10 @@ await step('admin refund goes through Razorpay and marks the payment refunded', 
 await step('enquiry form: bot check required, then saved and visible to staff only', async () => {
   const bad = await anon.functions.invoke('submit-form', { body: { type: 'request', kind: 'enquiry', name: 'Visitor', email: 'v@example.com', data: { message: 'Hello' }, captcha_token: 'bad-token' } });
   assert.ok(bad.error, 'a failed bot check must be refused');
+  const used = await anon.functions.invoke('submit-form', { body: { type: 'request', kind: 'commission', name: 'Visitor', email: 'v@example.com', data: { message: 'Hello' }, captcha_token: 'used-token' } });
+  const uj = await used.error.context.json();
+  assert.equal(uj.code, 'captcha_failed'); assert.match(uj.error, /timeout-or-duplicate/, 'Cloudflare\'s reason is shown, so the page can ask once more');
+  assert.equal(await mysql("SELECT COUNT(*) FROM audit_log WHERE action = 'form.captcha_failed'"), '2', 'and recorded for the administrator');
   ok(await anon.functions.invoke('submit-form', { body: { type: 'request', kind: 'enquiry', name: 'Visitor', email: 'v@example.com', data: { message: 'Hello' }, captcha_token: 'good-token' } }));
   const staff = ok(await admin.from('requests').select('kind, code'));
   assert.equal(staff.length, 1);
@@ -364,7 +368,7 @@ await step('administrator: creates an employee and a collaborator with an initia
 
   await denied(manage(alice, { action: 'list' }), 'a customer cannot open roles & permissions');
   const cat = ok(await manage(boss, { action: 'catalog' }));
-  assert.deepEqual(cat.slice(0, 8).map((c) => c.label), ['Content & Posts', 'Daily Journal', 'Research', 'Bookings', 'Booking Availability', 'Consultant Assignment', 'Requests & Quotes', 'Artwork Management']);
+  assert.deepEqual(cat.slice(0, 9).map((c) => c.label), ['Content & Posts', 'Daily Journal', 'Research', 'Bookings', 'Booking Availability', 'Consultant Assignment', 'Requests & Quotes', 'Payment Links', 'Artwork Management']);
 
   await denied(manage(boss, { action: 'create', email: 'emma@example.com', full_name: 'Emma', staff_type: 'employee', password: EMMA_PW, password_confirm: 'different 123' }), 'passwords must match');
   await denied(manage(boss, { action: 'create', email: 'emma@example.com', full_name: 'Emma', staff_type: 'employee', password: 'short' }), 'weak passwords are refused');
@@ -2091,6 +2095,123 @@ await step('no answer from the client: completed automatically after the set day
   assert.equal(await mysql(`SELECT status FROM bookings WHERE id = '${made[1]}'`), 'confirmed', 'a reported problem waits for CRDC');
   assert.equal(ok(await wf(bob, { action: 'record', booking_id: made[0] })).booking.stage.label, 'Completed (confirmed automatically)');
   ok(await settings(boss, { auto_complete_days: 30, approval_all: false }));
+});
+
+// ---------------------------------- payment links and the email log (master plan phase 5) --
+const plinks = (c, body) => c.functions.invoke('paylinks', { body });
+const plink = (body) => anon.functions.invoke('pay-link', { body });
+const tokenIn = (msg) => (msg?.HTML || '').match(/#t=([A-Za-z0-9_-]{40,64})/)?.[1];
+const sigOf = (o, p) => crypto.createHmac('sha256', KEY_SECRET).update(`${o}|${p}`).digest('hex');
+let carolLink, carolToken;
+
+await step('payment links: permissions, private link by email, server-verified payment, invoice, approval', async () => {
+  ok(await manage(boss, { action: 'update', user_id: ninaId, permissions: [] }));
+  await denied(plinks(nina, { action: 'list' }), 'no Payment Links permission: nothing');
+  await denied(plinks(alice, { action: 'list' }), 'customers never');
+  ok(await manage(boss, { action: 'update', user_id: ninaId, permissions: ['paylinks.view'] }));
+  assert.ok(Array.isArray(ok(await plinks(nina, { action: 'list' })).links), 'view only: the list');
+  await denied(plinks(nina, { action: 'create', kind: 'commission', customer_name: 'X', customer_email: 'x@example.com', title: 'X', amount_paise: 10000 }), 'but no new links');
+  assert.match(await msgOf(await plinks(boss, { action: 'create', kind: 'commission', customer_name: 'Carol', customer_email: 'not-an-email', title: 'T', amount_paise: 10000 })), /email/);
+  assert.match(await msgOf(await plinks(boss, { action: 'create', kind: 'commission', customer_name: 'Carol', customer_email: 'carol@example.com', title: 'T', amount_paise: 50 })), /at least/);
+  const r = ok(await plinks(boss, { action: 'create', kind: 'commission', customer_name: 'Carol', customer_email: 'carol@example.com', customer_phone: '+91 90000 00000',
+    title: 'Commission: river at dusk, oil on canvas — advance', description: 'Advance to begin the commission.', amount_paise: 250000, send: true, message: 'As discussed.' }));
+  carolLink = r.link;
+  assert.equal(r.sent, true); assert.match(carolLink.code, /^CRDC-L-/); assert.equal(carolLink.status, 'pending'); assert.ok(carolLink.link.includes('pages/pay/pay.html#t='));
+  const mail = await mailTo('carol@example.com', /Payment request from CRDC/);
+  carolToken = tokenIn(mail);
+  assert.ok(carolToken, 'the email carries the private link');
+  // The public page: only what the client needs
+  const v = ok(await plink({ action: 'view', token: carolToken })).link;
+  assert.equal(v.amount_paise, 250000); assert.equal(v.status, 'pending'); assert.equal(v.payments_online, true);
+  assert.equal(v.id, undefined, 'no ids'); assert.equal(v.customer_email, undefined, 'no email address');
+  assert.equal((await plink({ action: 'view', token: 'x'.repeat(43) })).error?.context?.status, 404, 'a wrong token finds nothing');
+  // Pay: a forged signature fails, the real one is checked with Razorpay on the server
+  const c = ok(await plink({ action: 'pay', token: carolToken })).checkout;
+  assert.equal(c.amount, 250000); assert.equal(c.prefill.email, 'carol@example.com');
+  const pay = 'pay_' + c.order_id.slice(6);
+  assert.ok((await plink({ action: 'verify', token: carolToken, razorpay_order_id: c.order_id, razorpay_payment_id: pay, razorpay_signature: 'f'.repeat(64) })).error, 'forged signature');
+  assert.equal(ok(await plink({ action: 'view', token: carolToken })).link.status, 'pending', 'returning to the site is not a payment');
+  const c2 = ok(await plink({ action: 'pay', token: carolToken })).checkout;
+  const pay2 = 'pay_' + c2.order_id.slice(6);
+  const done = ok(await plink({ action: 'verify', token: carolToken, razorpay_order_id: c2.order_id, razorpay_payment_id: pay2, razorpay_signature: sigOf(c2.order_id, pay2) }));
+  assert.equal(done.status, 'paid'); assert.equal(done.link.status, 'paid'); assert.equal(done.link.approval, 'awaiting');
+  assert.match(await msgOf(await plink({ action: 'pay', token: carolToken })), /already paid/);
+  const row = ok(await plinks(boss, { action: 'get', id: carolLink.id })).link;
+  assert.equal(row.payment.reference, pay2); assert.ok(row.paid_at); assert.ok(row.invoice?.number, 'invoice made'); assert.equal(row.link, null, 'a paid link is no longer shown');
+  assert.equal(await mysql(`SELECT purpose FROM payments WHERE razorpay_order_id = '${c2.order_id}'`), 'link');
+  assert.equal(await mysql(`SELECT JSON_UNQUOTE(JSON_EXTRACT(billed_to, '$.email')) FROM invoices WHERE id = '${row.invoice.id}'`), 'carol@example.com');
+  // Emails: the client's confirmation, the invoice with its PDF, the administrator's notice
+  assert.ok(await codeless('carol@example.com', /Payment received – awaiting administrative approval/));
+  const inv = await mailTo('carol@example.com', /^Invoice CRDC\//);
+  assert.ok(inv?.Attachments?.some((a) => a.ContentType === 'application/pdf'), 'invoice PDF attached');
+  assert.ok(await codeless('studio@example.com', /approval needed/));
+  // Approval: needs paylinks.approve; a rejection needs a reason for the client
+  ok(await manage(boss, { action: 'update', user_id: ninaId, permissions: ['paylinks.view', 'paylinks.create', 'paylinks.send'] }));
+  await denied(plinks(nina, { action: 'decide', id: carolLink.id, decision: 'approved' }), 'no approve permission');
+  assert.equal(ok(await plinks(nina, { action: 'list' })).can.approve, false);
+  assert.match(await msgOf(await plinks(boss, { action: 'decide', id: carolLink.id, decision: 'rejected' })), /reason/);
+  const ap = ok(await plinks(boss, { action: 'decide', id: carolLink.id, decision: 'approved', note: 'We begin next week.' })).link;
+  assert.equal(ap.approval, 'approved');
+  assert.ok(await codeless('carol@example.com', /^Approved — /));
+  assert.match(await msgOf(await plinks(boss, { action: 'decide', id: carolLink.id, decision: 'approved' })), /waiting for approval/);
+  assert.equal(ok(await plink({ action: 'view', token: carolToken })).link.approval, 'approved');
+});
+
+await step('payment links: expiry by cron, cancel, quotation links, the webhook, the email log', async () => {
+  // Staff with create + send make a link; it expires when its date passes
+  const d = ok(await plinks(nina, { action: 'create', kind: 'material', customer_name: 'Dev', customer_email: 'dev@example.com', title: 'Custom gesso panels', amount_paise: 180000, send: true })).link;
+  const tok = tokenIn(await mailTo('dev@example.com', /Payment request/));
+  await mysql(`UPDATE payment_links SET expires_at = UTC_TIMESTAMP(6) - INTERVAL 1 MINUTE WHERE id = '${d.id}'`);
+  assert.equal(ok(await plink({ action: 'view', token: tok })).link.status, 'expired');
+  assert.match(await msgOf(await plink({ action: 'pay', token: tok })), /expired/);
+  assert.match(await runCron(), /expired 1 payment link/);
+  assert.equal(await mysql(`SELECT status FROM payment_links WHERE id = '${d.id}'`), 'expired');
+  const until = new Date(Date.now() + 5 * 86400e3).toISOString().slice(0, 10);
+  assert.equal(ok(await plinks(nina, { action: 'extend', id: d.id, expires_at: until })).link.status, 'pending', 'reopened');
+  ok(await plinks(nina, { action: 'cancel', id: d.id }));
+  assert.match(await msgOf(await plink({ action: 'pay', token: tok })), /cancelled/);
+  assert.match(await msgOf(await plinks(boss, { action: 'cancel', id: carolLink.id })), /already paid/);
+  const counts = ok(await plinks(boss, { action: 'list' })).counts;
+  assert.ok(counts.cancelled >= 1 && counts.paid >= 1);
+
+  // A quotation link: what is due now, paid through the signed webhook, updates the quotation by itself
+  ok(await send(anon, 'commission', { message: 'A portrait please' }, { name: 'Quin', email: 'quin@example.com' }));
+  const reqId = await mysql("SELECT id FROM requests WHERE email = 'quin@example.com' ORDER BY created_at DESC LIMIT 1");
+  const q = ok(await boss.from('quotes').insert({ request_id: reqId, title: 'Portrait', items: [{ label: 'Portrait in oil', amount_paise: 400000 }], deposit_paise: 100000 }).select().single());
+  assert.match(await msgOf(await plinks(boss, { action: 'quote_link', quote_id: q.id })), /Send the quotation/);
+  ok(await boss.from('quotes').update({ status: 'sent' }).eq('id', q.id));
+  await denied(plinks(nina, { action: 'quote_link', quote_id: q.id }), 'quotations also need Approve quotes');
+  const ql = ok(await plinks(boss, { action: 'quote_link', quote_id: q.id, send: true })).link;
+  assert.equal(ql.amount_paise, 100000); assert.equal(ql.part, 'deposit'); assert.equal(ql.kind, 'quote');
+  assert.equal(ok(await plinks(boss, { action: 'quote_link', quote_id: q.id, send: false })).link.id, ql.id, 'asking again gives the same link');
+  const qs = ok(await boss.from('quotes').select('payment_link, payment_part').eq('id', q.id).single());
+  assert.ok(qs.payment_link.includes('#t=')); assert.equal(qs.payment_part, 'advance');
+  const qtok = tokenIn(await mailTo('quin@example.com', /Payment request/));
+  const co = ok(await plink({ action: 'pay', token: qtok })).checkout;
+  const body = JSON.stringify({ event: 'payment.captured', payload: { payment: { entity: { id: 'pay_' + co.order_id.slice(6), order_id: co.order_id, amount: 100000, currency: 'INR', method: 'upi', status: 'captured' } } } });
+  const hook = await fetch(`${BASE}/functions/v1/razorpay-webhook`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Razorpay-Signature': crypto.createHmac('sha256', WEBHOOK_SECRET).update(body).digest('hex') }, body });
+  assert.equal(hook.status, 200);
+  assert.equal(await mysql(`SELECT status FROM quotes WHERE id = '${q.id}'`), 'deposit_paid', 'the quotation moved on');
+  const qp = ok(await plinks(boss, { action: 'get', id: ql.id })).link;
+  assert.equal(qp.status, 'paid'); assert.equal(qp.approval, null, 'a quotation needs no second approval');
+  assert.ok(await codeless('quin@example.com', /Payment received — /));
+  // The next link for this quotation is the balance
+  assert.equal(ok(await plinks(boss, { action: 'quote_link', quote_id: q.id, send: false })).link.amount_paise, 300000);
+
+  // Request progress reaches the client by email as well
+  ok(await boss.from('requests').update({ stage: 'in_progress' }).eq('id', reqId));
+  assert.ok(await codeless('quin@example.com', /Work in progress · /));
+
+  // The email log: every email, its event and result; administrator only, no bodies
+  await denied(nina.functions.invoke('email-log', { body: {} }), 'staff cannot read the email log');
+  const log = ok(await boss.functions.invoke('email-log', { body: { q: 'carol@example.com' } }));
+  assert.ok(log.emails.length >= 4 && log.emails.every((m) => m.recipient === 'carol@example.com'));
+  assert.ok(log.emails.some((m) => m.event === 'paylink.sent' && m.status === 'sent'));
+  assert.ok(log.emails.some((m) => m.event === 'invoice' && m.attachments === 1));
+  assert.equal(log.emails[0].html, undefined, 'no bodies');
+  assert.ok(ok(await boss.functions.invoke('email-log', { body: { status: 'sent' } })).counts.sent > 5);
+  assert.ok(Number(await mysql("SELECT COUNT(*) FROM email_log WHERE subject REGEXP 'code: [0-9]{6}'")) === 0, 'sign-in codes are masked in the log');
+  ok(await manage(boss, { action: 'update', user_id: ninaId, permissions: [] }));
 });
 
 await step('administrator: full access, sees bank details, old section permissions still understood', async () => {

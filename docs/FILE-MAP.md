@@ -91,6 +91,7 @@ What every visitor sees at crdc.co.in. Page body text/pictures come from the Adm
 | **142** | [`pages/guardian/guardian.html`](../pages/guardian/guardian.html) | Parent or guardian approves a student account (private, noindex) | Code: #609 | 1.3 KB |
 | **143** | [`pages/topic/topic.html`](../pages/topic/topic.html) | Category page for headings made in Site structure; Custom Material List | Code: #610 | 1.3 KB |
 | **144** | [`pages/conservation/conservation.html`](../pages/conservation/conservation.html) | Conservation and Restoration request form | Code: #607 | 1.3 KB |
+| **145** | [`pages/pay/pay.html`](../pages/pay/pay.html) | Pay CRDC from a private payment link | Code: #613 | 1.2 KB |
 
 ## 2 · CUSTOMER PORTAL (200–299) — folder customer/
 
@@ -143,6 +144,8 @@ Staff only: crdc.co.in/admin/… Each page's code is in js/admin/ (700s), style 
 | **325** | [`admin/structure.html`](../admin/structure.html) | Site structure admin page | Code: js/admin/structure.js (#736) | 1.2 KB |
 | **326** | [`admin/gallery.html`](../admin/gallery.html) | Gallery admin page | Code: js/admin/gallery.js (#737) | 1.2 KB |
 | **327** | [`admin/classes.html`](../admin/classes.html) | My classes admin page (teachers confirm completed classes) | Code: js/admin/classes.js (#738) | 1.2 KB |
+| **328** | [`admin/emails.html`](../admin/emails.html) | Email log admin page | Code: js/admin/emails.js (#739) | 1.1 KB |
+| **329** | [`admin/paylinks.html`](../admin/paylinks.html) | Payment links admin page | Code: js/admin/paylinks.js (#740) | 1.2 KB |
 
 ## 4 · DESIGN / STYLE — CSS (400–499) — folder css/
 
@@ -210,6 +213,7 @@ One file per group of public pages.
 | **610** | [`js/pages/topic.js`](../js/pages/topic.js) | Category pages and the Custom Material List | #143 | 6 KB |
 | **611** | [`js/studentcard.js`](../js/studentcard.js) | Student post homepage card: renderer, design editor (18+ / admin / template), 3-second slideshow | #409, #533, #731, #601 | 13 KB |
 | **612** | [`js/workflow.js`](../js/workflow.js) | Booking workflow record: approval, teacher completion, client confirmation | #1046 | 2.5 KB |
+| **613** | [`js/pages/pay.js`](../js/pages/pay.js) | Pay page: view a payment link, pay through Razorpay, server verification | #1049 #511 | 8.0 KB |
 
 ## 7 · JAVASCRIPT — ADMIN PORTAL CODE (700–799) — folder js/admin/
 
@@ -253,6 +257,8 @@ One file per group of public pages.
 | **736** | [`js/admin/structure.js`](../js/admin/structure.js) | Site structure: main headings, subheadings, menu, publish, reorder | #325 | 8 KB |
 | **737** | [`js/admin/gallery.js`](../js/admin/gallery.js) | Gallery manager: feature, hide, captions, order of collected pictures | #326 #1043 | 6 KB |
 | **738** | [`js/admin/classes.js`](../js/admin/classes.js) | My classes: a teacher's assigned bookings, Class completed | #327 #1046 #612 | 4.9 KB |
+| **739** | [`js/admin/emails.js`](../js/admin/emails.js) | Email log: every email sent, failed or skipped | #328 #1050 | 3.6 KB |
+| **740** | [`js/admin/paylinks.js`](../js/admin/paylinks.js) | Payment links: create, send, track, approve, refund | #329 #1049 | 13.6 KB |
 
 ## 8 · PICTURES, LOGOS, FONTS, VIDEO (800–899) — folder assets/
 
@@ -395,6 +401,7 @@ Runs on Supabase, not on the website host. Change only if you know SQL/Deno.
 | **941** | [`database/mysql/structure_seed.php`](../database/mysql/structure_seed.php) | Starting site structure: four folders and other headings | api/setup.php | 3 KB |
 | **942** | [`database/mysql/gallery.sql`](../database/mysql/gallery.sql) | Gallery choices table (gallery_items): captions, hidden, featured, order | api/setup.php | 1 KB |
 | **943** | [`database/mysql/cities.sql`](../database/mysql/cities.sql) | Cities for in-person sessions and the services offered in each | #1045 | 2.0 KB |
+| **944** | [`database/mysql/paylinks.sql`](../database/mysql/paylinks.sql) | Payment links and the email log | #1049 #1050 | 4.1 KB |
 
 ## 10 · TOOLS, GUIDES, SITE FILES (930–999)
 
@@ -473,6 +480,8 @@ Runs on Hostinger beside the pages and replaces Supabase. Secrets are never in t
 | **1046** | [`api/lib/Completion.php`](../api/lib/Completion.php) | API: approval and class-completion workflow, 30-day auto-complete (functions/v1/completion) | #612 #738 | 15 KB |
 | **1047** | [`api/lib/Pdf.php`](../api/lib/Pdf.php) | API: small PDF writer (A4, Helvetica) for invoices | #1048 | 6.9 KB |
 | **1048** | [`api/lib/Invoice.php`](../api/lib/Invoice.php) | API: invoice PDF download and email attachment (functions/v1/invoice) | #1047 #1011 | 14 KB |
+| **1049** | [`api/lib/PayLinks.php`](../api/lib/PayLinks.php) | API: payment links (functions/v1/paylinks staff, pay-link public) | #944 #1013 | 31.7 KB |
+| **1050** | [`api/lib/Notify.php`](../api/lib/Notify.php) | API: in-app plus email notices, email log (functions/v1/email-log) | #1014 #944 | 5.2 KB |
 
 ## Uploading changes to GitHub
 

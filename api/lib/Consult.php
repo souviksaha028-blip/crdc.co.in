@@ -185,6 +185,7 @@ final class Consult
             if (!$withConfirmation) {
                 $changed = $oldId !== null;
                 $subject = $changed ? 'Your CRDC consultant has changed' : 'Your CRDC consultation has been assigned';
+                Mail::about('booking.assigned', 'bookings', $b['id']);
                 if (Mail::send($b['customer_email'], $subject, '<p>Dear ' . Mail::esc($b['customer_name']) . ',</p><p>'
                     . ($changed ? 'The consultant for your CRDC booking has changed.' : 'Your CRDC consultation has been assigned.') . '</p>'
                     . Mail::rows($rows) . Mail::button(Mail::siteUrl('customer/bookings.html'), 'View booking'))) $sent[] = 'client';
@@ -207,6 +208,7 @@ final class Consult
     private static function tellOldConsultant(array $b, string $oldId): void
     {
         $o = self::consultant($oldId);
+        Mail::about('booking.unassigned', 'bookings', $b['id']);
         if ($o && $o['email']) Mail::send($o['email'], 'Booking ' . $b['code'] . ' is no longer assigned to you', '<p>Dear ' . Mail::esc($o['name']) . ',</p><p>Booking '
             . Mail::esc($b['code']) . ' (' . Mail::esc($b['service_title'] ?: $b['title']) . ', ' . Mail::esc(self::localTime($b['starts_at'], 'j M Y g:i a')) . ') has been given to another consultant.</p>');
     }

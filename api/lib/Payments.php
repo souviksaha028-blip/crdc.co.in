@@ -72,7 +72,7 @@ final class Payments
                     $items = [['label' => 'Quotation ' . $q['number'] . ' — ' . ($p['part'] ?? 'payment'), 'amount_paise' => $p['amount_paise']]];
                     $r = Db::one('SELECT name, email, phone FROM requests WHERE id = ?', [$q['request_id']]);
                     $billed = $r ?: [];
-                    Hooks::notify($p['user_id'], 'Payment received', 'Thank you — your quotation payment is confirmed.', 'customer/requests.html');
+                    if ($p['user_id']) Hooks::notify($p['user_id'], 'Payment received', 'Thank you — your quotation payment is confirmed.', 'customer/requests.html');
                     break;
                 case 'course':
                     Db::run("UPDATE course_registrations SET status = 'confirmed' WHERE id = ?", [$p['ref_id']]);
@@ -83,7 +83,16 @@ final class Payments
                     }
                     Hooks::notify($p['user_id'], 'Registration confirmed', 'Your course seat is confirmed.', 'customer/dashboard.html');
                     break;
+                case 'link':
+                    // A private payment link (PayLinks.php) for a custom service: billed to the client named on it.
+                    $l = Db::find('payment_links', 'id', $p['ref_id']);
+                    if (!$l) break;
+                    $items = [['label' => $l['title'], 'amount_paise' => $p['amount_paise']]];
+                    $billed = ['name' => $l['customer_name'], 'email' => $l['customer_email'], 'phone' => $l['customer_phone']];
+                    break;
             }
+            // Paid through a payment link (also quotation links): the link is paid and, unless it was for a quotation, waits for approval.
+            PayLinks::markPaid($p);
             Store::insert('invoices', [
                 'number' => self::nextInvoiceNumber(), 'user_id' => $p['user_id'], 'payment_id' => $p['id'], 'purpose' => $p['purpose'],
                 'ref_id' => $p['ref_id'], 'billed_to' => $billed ?: new \stdClass(), 'items' => $items, 'total_paise' => $p['amount_paise'], 'currency' => $p['currency'],
@@ -107,7 +116,7 @@ final class Payments
     public static function audit(?string $actor, string $action, ?string $entity, ?string $entityId, ?array $detail = null): void
     {
         // One history for everything (see Activity.php): who, their name and account type, and the section.
-        $section = match (explode('.', $action)[0]) { 'staff' => 'staff', 'password' => 'account', 'payment', 'email' => in_array($entity, ['booking', 'order', 'quote', 'course'], true) ? ($entity === 'booking' ? 'bookings' : ($entity === 'order' ? 'orders' : ($entity === 'quote' ? 'requests' : 'courses'))) : 'payments', default => null };
+        $section = match (explode('.', $action)[0]) { 'staff' => 'staff', 'password' => 'account', 'payment', 'email' => in_array($entity, ['booking', 'order', 'quote', 'course', 'link'], true) ? ($entity === 'booking' ? 'bookings' : ($entity === 'order' ? 'orders' : ($entity === 'quote' ? 'requests' : ($entity === 'link' ? 'paylinks' : 'courses')))) : 'payments', default => null };
         Activity::log(['actor' => $actor, 'action' => $action, 'section' => $section, 'entity' => $entity, 'entity_id' => $entityId, 'detail' => $detail]);
     }
 
@@ -125,6 +134,7 @@ final class Payments
             $done = (bool) Db::value("SELECT 1 FROM audit_log WHERE action = 'email.payment' AND entity_id = ? LIMIT 1", [$p['id']]);
             $admin = Mail::adminEmail();
             $R = fn($v) => Mail::rupees((int) $v);
+            Mail::about('payment.received', $p['purpose'], $p['ref_id']);
 
             if ($p['purpose'] === 'booking') {
                 $b = Db::find('bookings', 'id', $p['ref_id']);
@@ -210,6 +220,11 @@ final class Payments
                         . Mail::button(Mail::siteUrl('customer/requests.html'), 'View project'));
                     if ($admin) Mail::send($admin, 'Quotation payment ' . $q['number'], Mail::rows([['Client', $q['email']], ['Part', $p['part']], ['Amount', $R($p['amount_paise'])]]));
                 }
+            } elseif ($p['purpose'] === 'link') {
+                $l = Db::find('payment_links', 'id', $p['ref_id']);
+                if (!$l) return $result;
+                $result['link'] = ['code' => $l['code'], 'status' => $l['status'], 'approval' => $l['approval']];
+                if (!$done) PayLinks::confirmed($p);
             } elseif ($p['purpose'] === 'course') {
                 $reg = Db::one('SELECT r.code, r.name, r.email, r.status, c.title, c.schedule, c.starts_on FROM course_registrations r JOIN courses c ON c.id = r.course_id WHERE r.id = ?', [$p['ref_id']]);
                 if (!$reg) return $result;
@@ -237,6 +252,7 @@ final class Payments
             if ($to === '' && $p['user_id']) $to = (string) (Db::value('SELECT email FROM profiles WHERE id = ?', [$p['user_id']]) ?? '');
             if ($to === '') return false;
             $name = (string) ($bt['name'] ?? '');
+            Mail::about('invoice', 'invoices', $inv['id']);
             return Mail::send($to, 'Invoice ' . $inv['number'] . ' — CRDC',
                 '<p>Dear ' . Mail::esc($name !== '' ? $name : 'client') . ',</p><p>Thank you for your payment. Your invoice is attached as a PDF.</p>'
                 . Mail::rows([['Invoice', $inv['number']], ['Amount paid', Mail::rupees((int) $inv['total_paise'])], ['Payment reference', $p['razorpay_payment_id'] ?? '']])

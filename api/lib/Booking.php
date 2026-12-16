@@ -649,7 +649,12 @@ final class Booking
     {
         $q = Db::isUuid($quoteId) ? Db::one('SELECT * FROM quotes WHERE id = ? AND user_id = ?', [$quoteId, $userId]) : null;
         if (!$q) self::raise('Quotation not found');
-        $q = Db::out('quotes', $q);
+        return self::quoteDue(Db::out('quotes', $q));
+    }
+
+    /** What is due now on a quotation (deposit, full or balance), or an error when nothing is. */
+    public static function quoteDue(array $q): array
+    {
         $today = (new \DateTimeImmutable('now', new \DateTimeZone('UTC')))->format('Y-m-d');
         if ($q['valid_until'] !== null && $q['valid_until'] < $today && in_array($q['status'], ['sent', 'accepted'], true)) self::raise('This quotation has expired');
         if (in_array($q['status'], ['sent', 'accepted'], true) && $q['deposit_paise'] > 0 && $q['deposit_paise'] < $q['total_paise']) return ['amount_paise' => $q['deposit_paise'], 'part' => 'deposit'];

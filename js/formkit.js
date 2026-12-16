@@ -83,7 +83,7 @@ export function bindRequestForm(form, kind, build, success) {
     const btn = $('button[type=submit]', form);
     setBusy(btn, true, 'Sending…');
     try {
-      await submitRequest(kind, { name: v.name, email: v.email, phone: v.phone, subject, data, files: files(), captcha_token: await captchaToken(form) });
+      await submitRequest(kind, { name: v.name, email: v.email, phone: v.phone, subject, data, files: files(), captcha: () => captchaToken(form) });
       form.reset();
       form.querySelectorAll('.file-list').forEach((l) => (l.innerHTML = ''));
       status.innerHTML = notice('success', 'Received. ', success || 'Thank you — we have received your message and sent a confirmation to your email.') +

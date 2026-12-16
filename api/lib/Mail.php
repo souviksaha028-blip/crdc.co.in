@@ -9,6 +9,16 @@ final class Mail
     private static array $cfg = [];
     /** @var array<int, array> emails captured by the 'log' driver (tests) */
     public static array $sent = [];
+    /** Why the last delivery failed (for the email log). */
+    public static ?string $lastError = null;
+    /** What the next email is about (Mail::about), for the email log. */
+    private static array $about = [];
+
+    /** Name the event and record behind the following Mail::send calls, e.g. about('booking.approved', 'bookings', $id). */
+    public static function about(string $event, ?string $entity = null, ?string $id = null): void
+    {
+        self::$about = ['event' => $event, 'entity' => $entity, 'id' => $id];
+    }
 
     public static function init(array $cfg): void
     {
@@ -32,11 +42,42 @@ final class Mail
     /** @param array $attachments [['filename' => 'Invoice.pdf', 'content' => bytes, 'type' => 'application/pdf'], ...] */
     public static function send(string|array $to, string $subject, string $html, array $attachments = []): bool
     {
+        $about = self::$about;   // stays until the next Mail::about: a client email and the admin's copy share it
+        self::$lastError = null;
+        $to = array_values(array_filter(array_map('trim', (array) $to), fn($a) => $a !== ''));
+        if (!$to) return false;
+        $ok = self::deliver($to, $subject, $html, $attachments);
+        self::record($to, $subject, $ok, $attachments, $about);
+        return $ok;
+    }
+
+    /**
+     * Every email goes in email_log: who, what, whether it went out and why not. Bodies are not
+     * kept (sign-in links and codes); six-digit codes in subjects are masked. Never throws.
+     */
+    private static function record(array $to, string $subject, bool $ok, array $attachments, array $about): void
+    {
+        try {
+            $driver = (string) ((self::$cfg['mail'] ?? [])['driver'] ?? 'resend');
+            $err = $ok ? null : (self::$lastError ?? 'not sent (see the server error log)');
+            $status = $ok ? 'sent' : (str_starts_with((string) $err, 'skipped:') ? 'skipped' : 'failed');
+            $masked = mb_substr((string) preg_replace('/\b\d{6}\b/', '••••••', $subject), 0, 300);
+            foreach ($to as $addr) {
+                Db::run('INSERT INTO email_log (recipient, subject, event, entity, entity_id, driver, status, error, attachments) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                    [mb_substr($addr, 0, 255), $masked, $about['event'] ?? null, $about['entity'] ?? null, isset($about['id']) ? mb_substr((string) $about['id'], 0, 64) : null,
+                        $driver, $status, $err !== null ? mb_substr($err, 0, 2000) : null, count($attachments)]);
+            }
+        } catch (\Throwable $e) {
+            error_log('[crdc] email log: ' . $e->getMessage());   // e.g. before setup.php made the table
+        }
+    }
+
+    private static function deliver(array $to, string $subject, string $html, array $attachments): bool
+    {
         $mail = self::$cfg['mail'] ?? [];
         $driver = $mail['driver'] ?? 'resend';
         $from = $mail['from'] ?? 'CRDC <no-reply@crdc.co.in>';
         $replyTo = self::adminEmail() ?: null;
-        $to = (array) $to;
         $body = self::layout($subject, $html);
         try {
             switch ($driver) {
@@ -56,19 +97,20 @@ final class Mail
                     foreach ($to as $addr) {
                         $ok = mail($addr, '=?UTF-8?B?' . base64_encode($subject) . '?=', $content, implode("\r\n", $headers)) && $ok;
                     }
-                    if (!$ok) error_log('[crdc] mail() failed: ' . $subject);
+                    if (!$ok) { error_log('[crdc] mail() failed: ' . $subject); self::$lastError = 'PHP mail() refused the message'; }
                     return $ok;
                 default:       // Resend (https://resend.com), as the Supabase functions used
                     $key = (string) ($mail['resend_api_key'] ?? '');
-                    if ($key === '') { error_log('[crdc] RESEND key not set; email skipped: ' . $subject); return false; }
+                    if ($key === '') { error_log('[crdc] RESEND key not set; email skipped: ' . $subject); self::$lastError = 'skipped: no email service is configured'; return false; }
                     $res = Net::request('POST', 'https://api.resend.com/emails', ['Authorization: Bearer ' . $key, 'Content-Type: application/json'],
                         json_encode(['from' => $from, 'to' => $to, 'subject' => $subject, 'html' => $body, 'reply_to' => $replyTo]
                             + ($attachments ? ['attachments' => array_map(fn($a) => ['filename' => $a['filename'], 'content' => base64_encode((string) $a['content'])], $attachments)] : [])));
-                    if ($res['status'] >= 300) error_log('[crdc] email failed ' . $res['status'] . ' ' . $res['body']);
+                    if ($res['status'] >= 300) { error_log('[crdc] email failed ' . $res['status'] . ' ' . $res['body']); self::$lastError = 'Resend answered ' . $res['status'] . ': ' . mb_substr((string) $res['body'], 0, 300); }
                     return $res['status'] < 300;
             }
         } catch (\Throwable $e) {
             error_log('[crdc] email error: ' . $e->getMessage());
+            self::$lastError = $e->getMessage();
             return false;
         }
     }
@@ -168,10 +210,10 @@ final class Smtp
         $port = (int) ($c['port'] ?? 465);
         $secure = (string) ($c['secure'] ?? 'ssl');
         $fromAddr = preg_match('/<([^>]+)>/', $from, $m) ? $m[1] : $from;
-        if (!filter_var($to, FILTER_VALIDATE_EMAIL)) return false;
+        if (!filter_var($to, FILTER_VALIDATE_EMAIL)) { Mail::$lastError = 'not a valid email address'; return false; }
         $errno = 0; $errstr = '';
         $sock = @stream_socket_client(($secure === 'ssl' ? 'ssl://' : 'tcp://') . $host . ':' . $port, $errno, $errstr, 15);
-        if (!$sock) { error_log("[crdc] smtp connect failed: $errstr"); return false; }
+        if (!$sock) { error_log("[crdc] smtp connect failed: $errstr"); Mail::$lastError = "could not reach the mail server: $errstr"; return false; }
         stream_set_timeout($sock, 20);
         $read = function () use ($sock): string {
             $out = '';
@@ -218,6 +260,7 @@ final class Smtp
             return true;
         } catch (\Throwable $e) {
             error_log('[crdc] email failed: ' . $e->getMessage());
+            Mail::$lastError = $e->getMessage();
             return false;
         } finally {
             fclose($sock);
@@ -252,13 +295,37 @@ final class Net
 /** Cloudflare Turnstile: the bot check on public forms. */
 final class Turnstile
 {
+    /** Cloudflare's error codes from the last failed check, e.g. ['timeout-or-duplicate'] or ['invalid-input-secret']. */
+    public static array $lastErrors = [];
+
     public static function verify(array $cfg, string $token): bool
     {
-        if ($token === '') return false;
-        $res = Net::request('POST', 'https://challenges.cloudflare.com/turnstile/v0/siteverify', ['Content-Type: application/x-www-form-urlencoded'],
-            http_build_query(['secret' => $cfg['turnstile_secret'] ?? '', 'response' => $token, 'remoteip' => Http::clientIp() ?? '']));
-        $out = json_decode($res['body'], true);
-        if (empty($out['success'])) error_log('[crdc] turnstile rejected ' . json_encode($out['error-codes'] ?? []));
+        self::$lastErrors = [];
+        if ($token === '') { self::$lastErrors = ['missing-input-response']; return false; }
+        if ((string) ($cfg['turnstile_secret'] ?? '') === '') { self::$lastErrors = ['missing-input-secret']; error_log('[crdc] turnstile_secret is not set in config.php'); return false; }
+        try {
+            $res = Net::request('POST', 'https://challenges.cloudflare.com/turnstile/v0/siteverify', ['Content-Type: application/x-www-form-urlencoded'],
+                http_build_query(['secret' => $cfg['turnstile_secret'], 'response' => $token]));
+        } catch (\Throwable $e) {
+            self::$lastErrors = ['siteverify-unreachable'];
+            error_log('[crdc] turnstile siteverify failed: ' . $e->getMessage());
+            return false;
+        }
+        $out = json_decode((string) $res['body'], true);
+        if (empty($out['success'])) {
+            self::$lastErrors = array_values(array_filter((array) ($out['error-codes'] ?? ['no-answer']), 'is_string'));
+            error_log('[crdc] turnstile rejected ' . json_encode(self::$lastErrors));
+        }
         return !empty($out['success']);
+    }
+
+    /** A message for the visitor: a setup problem on CRDC's side says so; a spent or expired token asks to retry. */
+    public static function message(): string
+    {
+        $e = self::$lastErrors;
+        if (array_intersect($e, ['missing-input-secret', 'invalid-input-secret', 'siteverify-unreachable'])) {
+            return 'The security check could not be confirmed by the CRDC server (' . implode(', ', $e) . '). Your message was not sent; please try again later or email CRDC.';
+        }
+        return 'The security check failed or expired' . ($e ? ' (' . implode(', ', $e) . ')' : '') . '. Please try again.';
     }
 }

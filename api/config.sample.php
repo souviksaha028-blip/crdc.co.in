@@ -48,7 +48,8 @@ return [
         'key_secret' => 'CHANGE-ME',
         'webhook_secret' => 'CHANGE-ME',
     ],
-    // What may be paid online: booking, course, order, quote
+    // What may be paid online: booking, course, order, quote, link (payment links for commissions, materials
+    // and other services; consultancy and teaching links go with 'booking'). Add one only once Razorpay covers it.
     'online_payment_purposes' => ['booking', 'course'],
 
     // AI Image Assistant of the Creative Editor (optional). Without an api_key the panel says "AI not configured".

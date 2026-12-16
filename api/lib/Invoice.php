@@ -12,7 +12,7 @@ namespace Crdc;
  */
 final class Invoice
 {
-    private const SECTION = ['order' => 'orders.view', 'booking' => 'bookings.view', 'quote' => 'requests.view', 'course' => 'courses.manage'];
+    private const SECTION = ['order' => 'orders.view', 'booking' => 'bookings.view', 'quote' => 'requests.view', 'course' => 'courses.manage', 'link' => 'paylinks.view'];
 
     public static function route(): never
     {
@@ -115,6 +115,9 @@ final class Invoice
         } elseif ($inv['purpose'] === 'quote') {
             $c = Db::value('SELECT number FROM quotes WHERE id = ?', [$inv['ref_id'] ?? '']);
             if ($c) $ctx['ref'] = 'Quotation ' . $c;
+        } elseif ($inv['purpose'] === 'link') {
+            $c = Db::value('SELECT code FROM payment_links WHERE id = ?', [$inv['ref_id'] ?? '']);
+            if ($c) $ctx['ref'] = 'Payment link ' . $c;
         } elseif ($inv['purpose'] === 'course') {
             $c = Db::value('SELECT code FROM course_registrations WHERE id = ?', [$inv['ref_id'] ?? '']);
             if ($c) $ctx['ref'] = 'Registration ' . $c;
