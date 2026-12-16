@@ -310,6 +310,13 @@ try {
     $addIndex('bookings', 'bookings_session_idx', '(session_id)');
     $addIndex('bookings', 'bookings_series_idx', '(series_id)');
     if (!$hadConsult || $addedC) $say('database upgraded: booking availability, consultants, classes and course sessions');
+    // Site structure: main headings (the four content folders and any the administrator adds), subheadings, the menu.
+    $hadStructure = (int) $pdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'site_categories'")->fetchColumn();
+    $pdo->exec((string) file_get_contents(dirname(__DIR__) . '/database/mysql/structure.sql'));
+    $addedS = $addCols('entries', ['category_id' => 'CHAR(36) NULL']);
+    $addIndex('entries', 'entries_category_idx', '(category_id, status, publish_at)');
+    $seeded = Structure::seed($pdo);
+    if (!$hadStructure || $addedS || $seeded) $say("database upgraded: site structure ($seeded categories added)");
     // Once: the teaching categories and their services, hidden and without prices until the administrator sets them.
     // Also run again after the starter content (--seed), which empties the services table.
     $teaching = function () use ($pdo, $say): void {

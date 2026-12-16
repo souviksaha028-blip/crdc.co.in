@@ -34,6 +34,7 @@ export const NAV = [
   ['admin-courses', 'courses.html', 'Courses', 'courses'],
   ['admin-media', 'media.html', 'Media Library', 'media'],
   ['admin-design', 'design.html', 'Homepage Design Studio', 'design'],
+  ['admin-structure', 'structure.html', 'Site structure', 'structure'],
   ['admin-customers', 'customers.html', 'Customers', 'customers'],
   ['admin-settings', 'settings.html', 'Settings', 'settings'],
   ['admin-account', 'account.html', 'My account', 'account'],
@@ -45,8 +46,57 @@ const MODULE = {
   'admin-account': './account.js', 'admin-approvals': './approvals.js', 'admin-activity': './activity.js',
   'admin-journal': './journal.js', 'admin-media': './media.js', 'admin-custom-booking': './custombooking.js',
   'admin-collaborators': './collaborators.js', 'admin-students': './students.js', 'admin-bills': './bills.js',
-  'admin-design': './design.js', 'admin-consultants': './consultants.js',
+  'admin-design': './design.js', 'admin-consultants': './consultants.js', 'admin-structure': './structure.js',
 };
+
+/* The left menu: the four content folders (Research, Art, Institution, Learn) and any main heading the
+   administrator added come from Site structure; the rest are fixed groups. A link shows only if this
+   person may open the screen behind it. */
+const FIXED = [
+  ['', ['admin-dashboard', 'admin-approvals', 'admin-activity']],
+  ['Bookings & clients', ['admin-bookings', 'admin-calendar', 'admin-consultants', 'admin-requests', 'admin-orders', 'admin-bills', 'admin-customers', 'admin-students']],
+  ['Website', ['admin-design', 'admin-structure', 'admin-media', 'admin-settings', 'admin-account']],
+];
+/** Which permission category opens an admin address such as "content.html?c=faqs". */
+const catOf = (href) => {
+  const file = String(href || '').split(/[?#]/)[0];
+  if (file === 'content.html' && /[?&]c=journal\b/.test(href)) return 'journal';
+  return NAV.find(([, h]) => h === file)?.[3];
+};
+let structureRows = null;
+async function loadStructure() {
+  try {
+    const { data, error } = await ctx.db.functions.invoke('structure', { body: { action: 'tree' } });
+    if (!error) structureRows = data.rows || [];
+  } catch { /* the fixed menu still works */ }
+}
+function menuHTML(page) {
+  const here = NAV.find(([p]) => p === page)?.[4] || page;
+  const me = location.pathname.split('/').pop() + location.search + location.hash;
+  const link = (href, label, current) => `<a href="${url('admin/' + href)}" ${current ? 'aria-current="page"' : ''}>${esc(label)}${href === 'approvals.html' ? ' <span class="nav-count" data-pending hidden></span>' : ''}</a>`;
+  const fixed = (ids) => ids.map((p) => NAV.find(([x]) => x === p)).filter((n) => n && canOpen(n[3])).map(([p, h, l]) => link(h, l, p === here));
+  const group = (title, links, open) => (links.length ? (title ? `<details class="nav-group" ${open ? 'open' : ''}><summary>${esc(title)}</summary>${links.join('')}</details>` : links.join('')) : '');
+  let used = false;
+  const isHere = (href) => { const ok = !used && (me === href || (href.includes('?') ? false : me.split(/[?#]/)[0] === href && !location.search && !location.hash)); if (ok) used = true; return ok; };
+  let folders = '';
+  if (structureRows) {
+    const rows = structureRows;
+    const kids = (id) => rows.filter((r) => r.parent_id === id).sort((a, b) => a.sort - b.sort);
+    const adminHref = (r) => r.admin_href || (r.kind === 'posts' ? `content.html?cat=${r.id}` : null);
+    folders = rows.filter((r) => !r.parent_id).sort((a, b) => a.sort - b.sort).map((top) => {
+      const links = [];
+      const add = (r) => { const h = adminHref(r); if (h && canOpen(catOf(h))) links.push(link(h, r.title + (r.status === 'draft' ? ' (draft)' : ''), isHere(h))); };
+      const children = kids(top.id);
+      if (!children.length) { add(top); return links.join(''); }
+      children.forEach((c) => { add(c); kids(c.id).forEach(add); });
+      const open = links.some((l) => l.includes('aria-current'));
+      return group(top.title, links, open);
+    }).join('');
+  }
+  const groups = FIXED.map(([t, ids]) => { const l = fixed(ids); return group(t, l, l.some((x) => x.includes('aria-current'))); });
+  if (!structureRows) return NAV.filter(([, , , cat, under]) => !under && canOpen(cat)).map(([p, h, l]) => link(h, l, p === here)).join('');
+  return groups[0] + folders + groups.slice(1).join('');
+}
 
 /**
  * Shared context for admin modules.
@@ -67,18 +117,17 @@ export function canOpen(cat) {
   if (cat === 'account') return !ctx.isAdmin();   // the administrator uses Settings → My password & Face ID
   if (cat === 'admin') return ctx.isAdmin();   // approvals and the activity log
   if (cat === 'settings') return ctx.isAdmin() || [...ctx.perms].some((p) => p.startsWith('web_'));
+  if (cat === 'structure') return ctx.isAdmin() || ctx.can('content.categories');
   return ctx.any(cat);
 }
 
 function frame(page, title, inner) {
-  const items = NAV.filter(([, , , cat, under]) => !under && canOpen(cat));
-  const here = NAV.find(([p]) => p === page)?.[4] || page;
   const who = ctx.isAdmin() ? 'Administrator' : [ctx.access?.designation, ctx.access?.staff_type === 'collaborator' ? 'Collaborator' : 'Employee'].filter(Boolean).join(' · ');
   document.querySelector('[data-view]').innerHTML = `
     <div class="admin">
       <aside class="admin-side is-dark">
         <a class="admin-brand" href="${url('admin/dashboard.html')}"><img src="${url('assets/logo/crdc-wordmark-ivory.svg')}" alt="CRDC"><span>Administration</span></a>
-        <nav>${items.map(([p, h, l]) => `<a href="${url('admin/' + h)}" ${p === here ? 'aria-current="page"' : ''}>${esc(l)}${p === 'admin-approvals' ? ' <span class="nav-count" data-pending hidden></span>' : ''}</a>`).join('')}</nav>
+        <nav>${menuHTML(page)}</nav>
         <div class="admin-me"><span>${esc(ctx.profile?.full_name || ctx.profile?.email || '')}</span><small>${esc(who || ctx.profile?.role || '')}</small>
           <a href="${url('index.html')}" target="_blank">View site ↗</a><button class="link" data-signout>Sign out</button></div>
       </aside>
@@ -117,6 +166,7 @@ export async function boot(page) {
     // Signed in with the initial password the administrator set: choose their own first.
     if (access.password_change_required && page !== 'admin-account') { location.replace(url('admin/account.html') + '?first=1'); return; }
     const need = NAV.find(([p]) => p === page)?.[3];
+    await loadStructure();
     frame(page, title, '<p class="muted">Loading…</p>');
     if (!canOpen(need)) {
       area().innerHTML = `<p class="notice error">You do not have access to ${esc(title)}.${ctx.isAdmin() ? '' : ' Ask the administrator to give you access in Settings → Roles & permissions.'}</p>`;

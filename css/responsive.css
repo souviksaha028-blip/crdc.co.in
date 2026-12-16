@@ -62,3 +62,13 @@
   body { background: #fff; color: #000; }
   .section { padding: 1rem 0; }
 }
+
+/* The menu is built from Site structure, so its labels can be long ("Custom Material Development"):
+   long labels wrap onto two lines, and the burger menu takes over a little earlier. */
+.nav-link { letter-spacing: .1em; padding: .55rem .6rem; line-height: 1.25; max-width: 13.5em; text-align: left; }
+@media (max-width: 1600px) { .brand-sub { display: none; } }
+@media (max-width: 1320px) {
+  .nav { display: none; }
+  .menu-toggle { display: inline-grid; }
+  .header-actions { margin-left: auto; }
+}

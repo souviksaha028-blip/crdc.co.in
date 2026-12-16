@@ -1703,6 +1703,70 @@ await step('bills: a discount on one line is applied before tax and shown on tha
   await denied(bill(boss, { action: 'save', id: b.id, kind: 'non_gst', customer: { name: 'X' }, items: [{ label: 'A', qty: 1, rate_paise: 100, discount_percent: 150 }] }), 'at most 100%');
 });
 
+const structure = (c, body) => c.functions.invoke('structure', { body });
+await step('site structure: the four folders and the menu are built from the database', async () => {
+  const { nav } = ok(await structure(anon, { action: 'nav' }));
+  const labels = nav.map((n) => n.label);
+  for (const l of ['Institution', 'Art', 'Research', 'Consultancy and Teaching', 'Custom Material Development', 'Learn', 'Daily Journal']) assert.ok(labels.includes(l), l);
+  const research = nav.find((n) => n.label === 'Research').children;
+  assert.ok(research.some((c) => c.label === 'Custom Material List' && c.href === 'topic.html?c=custom-material-list'));
+  assert.deepEqual(nav.find((n) => n.label === 'Learn').children.map((c) => c.label), ['Education and Workshop', 'Research Fellowship', 'FAQ']);
+  // visitors and customers never see the editing view
+  assert.ok((await structure(anon, { action: 'tree' })).error, 'anonymous');
+  assert.ok((await structure(alice, { action: 'tree' })).error, 'customer');
+});
+
+let cmtyId, diaryId;
+await step('site structure: the administrator adds a main heading and a category with its own posts', async () => {
+  cmtyId = ok(await structure(boss, { action: 'save', row: { title: 'Community', kind: 'heading', status: 'published', nav_note: 'x' } })).row.id;
+  const diary = ok(await structure(boss, { action: 'save', row: { title: 'Workshop Diary', parent_id: cmtyId, kind: 'posts', status: 'published', description: 'Notes from workshops.' } })).row;
+  diaryId = diary.id; assert.equal(diary.slug, 'workshop-diary');
+  const { nav } = ok(await structure(anon, { action: 'nav' }));
+  assert.deepEqual(nav.find((n) => n.label === 'Community').children, [{ label: 'Workshop Diary', href: 'topic.html?c=workshop-diary', note: '' }]);
+  const c = ok(await structure(anon, { action: 'category', slug: 'workshop-diary' })).category;
+  assert.equal(c.parent.title, 'Community'); assert.equal(c.description, 'Notes from workshops.');
+  ok(await boss.from('entries').insert({ collection: 'posts', category_id: diaryId, slug: 'first-day', title: 'First day', status: 'published', body: '<p>Hello</p>', data: {}, gallery: [], tags: [] }));
+  const posts = ok(await anon.from('entries').select('slug').eq('category_id', diaryId));
+  assert.deepEqual(posts.map((p) => p.slug), ['first-day']);
+  // the same name again gets its own address; links must be site pages or https
+  assert.equal(ok(await structure(boss, { action: 'save', row: { title: 'Workshop Diary', parent_id: cmtyId, status: 'draft' } })).row.slug, 'workshop-diary-2');
+  assert.match(await msgOf(await structure(boss, { action: 'save', row: { title: 'Bad', parent_id: cmtyId, kind: 'link', href: 'javascript:alert(1)' } })), /https/);
+  // never under itself
+  assert.match(await msgOf(await structure(boss, { action: 'save', row: { id: cmtyId, parent_id: diaryId } })), /under itself/);
+  // a category with posts, or with sub-categories, is not deleted; built-in ones never
+  assert.match(await msgOf(await structure(boss, { action: 'delete', id: diaryId })), /still holds 1 post/);
+  assert.match(await msgOf(await structure(boss, { action: 'delete', id: cmtyId })), /sub-categories first/);
+  const { rows } = ok(await structure(boss, { action: 'tree' }));
+  const faq = rows.find((r) => r.slug === 'faq');
+  assert.match(await msgOf(await structure(boss, { action: 'delete', id: faq.id })), /Built-in/);
+  // renaming a built-in keeps its address; the menu follows
+  ok(await structure(boss, { action: 'save', row: { id: faq.id, title: 'FAQs', slug: 'something-else' } }));
+  const learn = ok(await structure(anon, { action: 'nav' })).nav.find((n) => n.label === 'Learn').children;
+  assert.ok(learn.some((c) => c.label === 'FAQs' && c.href === 'faq.html'));
+  // reorder the main headings: Community first
+  const tops = rows.filter((r) => !r.parent_id).sort((a, b) => a.sort - b.sort).map((r) => r.id);
+  ok(await structure(boss, { action: 'order', parent_id: null, ids: [cmtyId, ...tops.filter((x) => x !== cmtyId)] }));
+  assert.equal(ok(await structure(anon, { action: 'nav' })).nav[0].label, 'Community');
+});
+
+await step('site structure: staff add drafts only; publishing, reordering and published rows are the administrator\'s', async () => {
+  ok(await manage(boss, { action: 'update', user_id: emmaId, permissions: ['content.view', 'content.create', 'content.categories'] }));
+  const d = ok(await structure(emma, { action: 'save', row: { title: 'Staff Idea', parent_id: cmtyId, kind: 'posts', status: 'published' } })).row;
+  assert.equal(d.status, 'draft', 'saved as a draft whatever was asked');
+  assert.ok(!ok(await structure(anon, { action: 'nav' })).nav.find((n) => n.label === 'Community').children.some((c) => c.label === 'Staff Idea'), 'drafts stay off the menu');
+  assert.ok((await structure(anon, { action: 'category', slug: d.slug })).error, 'and off the website');
+  ok(await structure(emma, { action: 'save', row: { id: d.id, title: 'Staff Idea 2' } }));
+  assert.match(await msgOf(await structure(emma, { action: 'save', row: { id: diaryId, title: 'Hacked' } })), /administrator/);
+  assert.match(await msgOf(await structure(emma, { action: 'order', parent_id: cmtyId, ids: [] })), /administrator/);
+  ok(await structure(emma, { action: 'delete', id: d.id }));   // their own draft
+  ok(await manage(boss, { action: 'update', user_id: emmaId, permissions: ['content.view'] }));
+  assert.match(await msgOf(await structure(emma, { action: 'save', row: { title: 'No', parent_id: cmtyId } })), /permission/);
+  // tidy up for the checks after this one
+  await mysql(`DELETE FROM entries WHERE category_id = '${diaryId}'`);
+  for (const r of ok(await structure(boss, { action: 'tree' })).rows.filter((r) => r.parent_id === cmtyId)) ok(await structure(boss, { action: 'delete', id: r.id }));
+  ok(await structure(boss, { action: 'delete', id: cmtyId }));
+});
+
 await step('administrator: full access, sees bank details, old section permissions still understood', async () => {
   const tax = ok(await boss.from('site_settings').select('value').eq('key', 'tax').single()).value;
   assert.equal(tax.account_no, '123456789012');

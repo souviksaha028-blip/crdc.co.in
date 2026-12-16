@@ -6,7 +6,7 @@
    (publishes automatically at "Publish at") → published → archived.
    ========================================================================== */
 import { $, $$, esc, url, fmtDate, statusBadge, confirmDialog, toast, showError } from '../components.js';
-import { must, SEED } from '../database.js';
+import { must, SEED, invoke } from '../database.js';
 import { ctx, area, setActions } from './shell.js';
 import { formHTML, readForm, table, panel, slugify } from './ui.js';
 import { drafts, review, usesDrafts, openDraft, revisionFromUrl, draftBar, draftButtons, wireDraft, requestDelete, historyPanel, statusPill } from './review.js';
@@ -58,7 +58,29 @@ export const COLLECTIONS = {
   interviews: { label: 'Interviews', view: (e) => `interviews.html#${e.slug}`, fields: [
     { key: 'subtitle', label: 'Interviewee / with', full: true }, { key: 'summary', label: 'Summary', type: 'textarea', full: true }, { key: 'cover', label: 'Image', type: 'image' },
     { key: 'data.video', label: 'Video (YouTube/Vimeo/file URL)', type: 'url' }, { key: 'body', label: 'Transcript / text', type: 'richtext' }] },
+  material_list: { label: 'Custom Material List', view: (e) => `topic.html?c=custom-material-list#${e.slug}`, fields: [
+    { key: 'category', label: 'Material family', placeholder: 'e.g. Pigment, Plaster, Stone surface' }, { key: 'summary', label: 'Short description', type: 'textarea', rows: 2, full: true },
+    { key: 'cover', label: 'Main photograph', type: 'image', full: true }, { key: 'gallery', label: 'More photographs', type: 'images' },
+    { key: 'body', label: 'Description', type: 'richtext' },
+    { key: 'data.specifications', label: 'Specifications', type: 'lines', hint: 'One per line, e.g. "Binder: casein" or "Drying time: 24 hours".' },
+    { key: 'data.history', label: 'Research history', type: 'richtext' },
+    { key: 'data.applications', label: 'Applications', type: 'lines', hint: 'One use per line.' },
+    { key: 'data.documents', label: 'Documentation (PDFs, data sheets)', type: 'repeater', item: 'document', fields: [{ key: 'name', label: 'Name' }, { key: 'url', label: 'File', type: 'file' }] }] },
+  fellowships: { label: 'Research Fellowships', view: () => 'fellowship.html', fields: [
+    { key: 'subtitle', label: 'Programme / field', full: true }, { key: 'summary', label: 'Short description', type: 'textarea', rows: 2, full: true },
+    { key: 'cover', label: 'Image', type: 'image' },
+    { key: 'data.opens', label: 'Applications open', type: 'date' }, { key: 'data.deadline', label: 'Application deadline', type: 'date' },
+    { key: 'data.announce', label: 'Results announced', type: 'date' },
+    { key: 'data.eligibility', label: 'Eligibility', type: 'richtext' }, { key: 'data.application', label: 'How to apply', type: 'richtext' },
+    { key: 'data.guidelines', label: 'Guidelines', type: 'richtext' },
+    { key: 'data.link', label: 'Application link', type: 'url', hint: 'Leave empty to use the application form on the Research Fellowship page.' }] },
+  posts: { label: 'Posts', hidden: true, view: (e) => `topic.html?c=${encodeURIComponent(catRow?.slug || '')}&p=${encodeURIComponent(e.slug)}`, fields: [
+    { key: 'subtitle', label: 'Subtitle', full: true }, { key: 'summary', label: 'Summary', type: 'textarea', rows: 2, full: true },
+    { key: 'cover', label: 'Cover image', type: 'image', full: true }, { key: 'body', label: 'Text', type: 'richtext' },
+    { key: 'gallery', label: 'Images', type: 'images' }, { key: 'tags', label: 'Tags', type: 'tags' }] },
 };
+/* Posts of a category the administrator added in Site structure (content.html?cat=<id>). */
+let catRow = null;
 const COMMON = [
   { key: 'title', label: 'Title', required: true, full: true }, { key: 'slug', label: 'URL slug', type: 'slug', required: true, hint: 'Lowercase letters, numbers and hyphens.' },
   { key: 'sort', label: 'Order', type: 'number', hint: 'Lower numbers first' },
@@ -76,6 +98,7 @@ const mayEdit = (r) => can('edit_all') || (can('edit_own') && r.author_id === ct
 
 async function load() {
   let q = ctx.db.from('entries').select('id,slug,title,category,status,publish_at,sort,updated_at,author_id').eq('collection', coll);
+  if (catRow) q = q.eq('category_id', catRow.id);
   if (!can('view') && !can('edit_all')) q = q.eq('author_id', ctx.profile.id);   // no "View": only their own posts are listed
   rows = must(await q.order('sort').order('publish_at', { ascending: false, nullsFirst: false }));
   // Employees and collaborators: their own drafts and submissions in this section.
@@ -117,7 +140,7 @@ async function edit(id, copy, rev = null) {
   const c = COLLECTIONS[coll];
   const staff = usesDrafts();
   const reviewing = !staff && rev;            // administrator correcting a submission before publishing
-  let rec = { collection: coll, status: 'draft', sort: 0, data: {}, gallery: [], tags: [] };
+  let rec = { collection: coll, status: 'draft', sort: 0, data: {}, gallery: [], tags: [], ...(catRow ? { category_id: catRow.id } : {}) };
   if (id) rec = must(await ctx.db.from('entries').select('*').eq('id', id).single());
   if (staff && !rev && id && !copy) rev = await openDraft('entries', id);
   if (rev?.data) rec = { ...rec, ...structuredClone(rev.data), data: { ...(rec.data || {}), ...(rev.data.data || {}) } };
@@ -184,14 +207,22 @@ async function edit(id, copy, rev = null) {
 
 export async function render(page) {
   cat = page === 'admin-research' ? 'research' : 'content';
-  coll = page === 'admin-research' ? 'research' : (new URLSearchParams(location.search).get('c') || 'concepts');
+  const params = new URLSearchParams(location.search);
+  coll = page === 'admin-research' ? 'research' : (params.get('c') || 'concepts');
+  catRow = null;
+  if (page !== 'admin-research' && params.get('cat')) {
+    const { rows: cats } = await invoke('structure', { action: 'tree' });
+    catRow = cats.find((r) => r.id === params.get('cat')) || null;
+    if (catRow) { coll = 'posts'; $('[data-admin-title]').textContent = catRow.title; document.title = `${catRow.title} — CRDC Admin`; }
+  }
   // The Daily Journal has its own editor and permissions (admin/journal.html).
   if (coll === 'journal') { location.replace(url('admin/journal.html') + location.search.replace(/([?&])c=journal&?/, '$1')); return; }
-  if (!COLLECTIONS[coll] || (cat === 'content' && coll === 'research')) coll = 'concepts';
+  if (!COLLECTIONS[coll] || (cat === 'content' && coll === 'research') || (coll === 'posts' && !catRow)) coll = 'concepts';
   setActions(can('create') ? `<button class="btn small" data-new>New ${esc(COLLECTIONS[coll].label.replace(/s$/, '').toLowerCase())}</button>` : '');
   area().innerHTML = `
     ${page === 'admin-research' ? '<p class="muted">Research projects, experiments and findings. Label every finding: hypothesis, experimental observation or verified conclusion.</p>'
-      : `<div class="filters">${Object.entries(COLLECTIONS).filter(([k]) => k !== 'research').map(([k, v]) => `<a class="chip ${k === coll ? 'is-active' : ''}" href="?c=${k}">${esc(v.label)}</a>`).join('')}</div>`}
+      : catRow ? `<p class="muted">Posts in <strong>${esc(catRow.title)}</strong>. They appear on its page on the website once published. <a href="${url('admin/structure.html')}">Site structure</a></p>`
+      : `<div class="filters">${Object.entries(COLLECTIONS).filter(([k, v]) => k !== 'research' && !v.hidden).map(([k, v]) => `<a class="chip ${k === coll ? 'is-active' : ''}" href="?c=${k}">${esc(v.label)}</a>`).join('')}</div>`}
     <div class="flex between mt-1"><input type="search" placeholder="Search titles" data-q class="search-input"><select data-status><option value="">All statuses</option><option value="draft">Drafts</option><option value="scheduled">Scheduled</option><option value="published">Published</option><option value="archived">Archived</option></select></div>
     <div data-mine class="mt-1"></div><div data-list class="mt-1"></div>`;
   await load(); list();

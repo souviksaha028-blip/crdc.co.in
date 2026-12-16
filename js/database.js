@@ -75,6 +75,39 @@ export async function saveSetting(key, value) {
 
 /* -------------------------------------------------------------- entries -- */
 /** Published entries of a collection. opts: { category, limit, tag, order } */
+/** The website menu, built from Admin → Site structure. Falls back to the older Settings → Navigation
+ *  list (and the starter menu) when the structure is not available, e.g. on the GitHub Pages preview. */
+let navCache;
+export async function getNav() {
+  navCache ??= (async () => {
+    if (isConfigured()) {
+      try {
+        const r = await invoke('structure', { action: 'nav' });
+        if (Array.isArray(r?.nav) && r.nav.length) return r.nav;
+      } catch (e) { console.warn('[crdc] menu from settings:', e.message); }
+    }
+    return getSetting('nav');
+  })();
+  return navCache;
+}
+
+/** One published category of the site structure, by its web address. */
+export async function getCategory(slug) {
+  if (!isConfigured()) return null;
+  return (await invoke('structure', { action: 'category', slug })).category;
+}
+
+/** Published posts of a category the administrator added (entries.category_id). */
+export async function listCategoryEntries(categoryId, opts = {}) {
+  if (!isConfigured()) return [];
+  const db = await supabase();
+  let q = db.from('entries').select('*').eq('category_id', categoryId).in('status', ['published', 'scheduled'])
+    .or(`publish_at.is.null,publish_at.lte.${new Date().toISOString()}`).order('sort').order('publish_at', { ascending: false });
+  if (opts.slug) q = q.eq('slug', opts.slug);
+  if (opts.limit) q = q.limit(opts.limit);
+  return must(await q);
+}
+
 export async function listEntries(collection, opts = {}) {
   if (!isConfigured()) {
     let rows = SEED.ENTRIES.filter((e) => e.collection === collection && isPublic(e)).map(withId);

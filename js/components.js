@@ -6,7 +6,7 @@
    ========================================================================== */
 import DOMPurify from './vendor/purify.es.mjs';
 import { CONFIG, isConfigured } from './config.js';
-import { getSetting, subscribeNewsletter, NotConfiguredError } from './database.js';
+import { getSetting, getNav, subscribeNewsletter, NotConfiguredError } from './database.js';
 import { captchaToken } from './captcha.js';
 
 /* ----------------------------------------------------------- basics ----- */
@@ -190,7 +190,7 @@ function isCurrent(href) {
 }
 
 export async function renderLayout() {
-  const [site, nav, footer] = await Promise.all([getSetting('site'), getSetting('nav'), getSetting('footer')]);
+  const [site, nav, footer] = await Promise.all([getSetting('site'), getNav(), getSetting('footer')]);
   const header = $('#site-header');
   const area = document.body.dataset.area || 'public';
   if (header) {

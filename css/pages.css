@@ -285,3 +285,15 @@ dialog.modal.modal-wide { max-width: min(1200px, calc(100vw - 2rem)); }
 .series-page .artist-statement { border-left: 2px solid var(--gold); padding: .4rem 0 .4rem 1.4rem; max-width: 46rem; }
 .series-page .artist-statement .prose { font-size: 1.08rem; }
 .taxon-card p { color: var(--muted); }
+
+/* Category pages (Admin → Site structure) and the Custom Material List */
+.material { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: clamp(1.25rem, 3vw, 3rem); padding: clamp(1.5rem, 4vw, 3rem) 0; border-top: 1px solid var(--line, rgba(0,0,0,.12)); }
+.material:first-child { border-top: 0; padding-top: 0; }
+.material-photos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; align-content: start; }
+.material-photos .tile:first-child { grid-column: 1 / -1; }
+.material-photos img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; display: block; }
+.spec-list { display: grid; grid-template-columns: max-content 1fr; gap: .35rem 1.25rem; margin: .5rem 0 0; }
+.spec-list dt { color: var(--muted); }
+.spec-list dd { margin: 0; }
+.spec-list dd.full { grid-column: 1 / -1; }
+@media (max-width: 760px) { .material { grid-template-columns: 1fr; } }

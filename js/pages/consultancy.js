@@ -39,10 +39,25 @@ function serviceCard(s) {
   </article>`;
 }
 
+/* Consultancy and Teaching: one page, two halves (?area=consultancy | teaching; none = both). */
+const AREAS = [['', 'All'], ['consultancy', 'Consultancy'], ['teaching', 'Teaching']];
+const inArea = (c, area) => !area || (area === 'teaching' ? c.area === 'teaching' : c.area !== 'teaching');
+const HERO = {
+  consultancy: ['Consultancy', 'Expert counsel, from the studio and the laboratory.', 'Online or in person. Choose a service to see its duration, price and availability.'],
+  teaching: ['Teaching', 'Hobby classes, teaching for kids and for school students.', 'Classes and workshops led by CRDC artists. Choose a class to see its sessions, fees and seats.'],
+};
+
 async function overview() {
-  const [cats, services] = await Promise.all([listServiceCategories(), listServices()]);
+  const area = ['consultancy', 'teaching'].includes(qs('area')) ? qs('area') : '';
+  const [allCats, services] = await Promise.all([listServiceCategories(), listServices()]);
+  const cats = allCats.filter((c) => inArea(c, area));
+  if (HERO[area]) {
+    const [e, t, l] = HERO[area];
+    $('[data-hero-eyebrow]').textContent = `Consultancy and Teaching · ${e}`; $('[data-hero-title]').textContent = t; $('[data-hero-lede]').textContent = l;
+    document.title = `${e} — CRDC`;
+  }
   view().innerHTML = `
-    <nav class="section-tight is-parchment cat-index"><div class="wrap filters">${cats.map((c) => `<a class="chip" href="#${esc(c.slug)}">${esc(c.title)}</a>`).join('')}</div></nav>
+    <nav class="section-tight is-parchment cat-index"><div class="wrap filters">${AREAS.map(([k, l]) => `<a class="chip ${k === area ? 'is-active' : ''}" href="${url('consultancy.html' + (k ? '?area=' + k : ''))}" ${k === area ? 'aria-current="page"' : ''}>${l}</a>`).join('')}<span class="muted small" aria-hidden="true" style="align-self:center">·</span>${cats.map((c) => `<a class="chip" href="#${esc(c.slug)}">${esc(c.title)}</a>`).join('')}</div></nav>
     ${cats.map((c, i) => `
     <section class="section ${i % 2 ? 'is-parchment' : 'is-ivory'} folio" id="${esc(c.slug)}" data-folio="FOLIO ${String(i + 1).padStart(2, '0')}">
       <div class="wrap">

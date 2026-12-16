@@ -40,6 +40,7 @@ final class Functions
             'bills' => Bills::route(),
             'ai' => Ai::route($cfg),
             'design' => Design::route($cfg),
+            'structure' => Structure::route(),
             default => throw new HttpError(404, 'Function not found'),
         };
     }

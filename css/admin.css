@@ -524,3 +524,29 @@ dialog.side-panel.wide .sp-body { overflow-x: hidden; }
   .studio-stage { height: 75vh; }
 }
 .con-list { display: grid; gap: .6rem; } .con-list .check { align-items: flex-start; } .con-list .check.muted { opacity: .6; }
+
+/* Left menu groups: the four content folders, added headings, bookings & clients, website */
+.admin-side .nav-group { margin-top: .35rem; }
+.admin-side .nav-group > summary { list-style: none; cursor: pointer; padding: .5rem .8rem .35rem; font-size: .72rem; letter-spacing: .14em; text-transform: uppercase; color: var(--gold); display: flex; justify-content: space-between; align-items: center; }
+.admin-side .nav-group > summary::-webkit-details-marker { display: none; }
+.admin-side .nav-group > summary::after { content: '+'; font-size: .9rem; color: var(--muted); }
+.admin-side .nav-group[open] > summary::after { content: '–'; }
+.admin-side .nav-group > a { display: block; padding-left: 1.2rem; }
+@media (max-width: 900px) {
+  .admin-side nav { grid-auto-flow: row; overflow-x: visible; max-height: 50svh; overflow-y: auto; }
+}
+
+/* Site structure editor */
+.structure { display: grid; gap: 1rem; }
+.structure-folder { border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface, rgba(255,255,255,.02)); }
+.structure-folder > header { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center; justify-content: space-between; padding: .8rem 1rem; border-bottom: 1px solid var(--line); }
+.structure-folder > header h3 { margin: 0; font-size: 1.05rem; }
+.structure-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: .75rem; align-items: center; padding: .55rem 1rem; border-top: 1px solid var(--line); }
+.structure-row:first-of-type { border-top: 0; }
+.structure-row.is-sub { padding-left: 2.4rem; }
+.structure-row .meta { font-size: .78rem; color: var(--muted); }
+.structure-row .acts { display: flex; flex-wrap: wrap; gap: .25rem .6rem; justify-content: flex-end; }
+.structure-move { display: flex; flex-direction: column; }
+.structure-move button { background: none; border: 0; color: var(--muted); cursor: pointer; line-height: 1; padding: .1rem .3rem; }
+.structure-move button:disabled { opacity: .3; cursor: default; }
+@media (max-width: 640px) { .structure-row { grid-template-columns: auto 1fr; } .structure-row .acts { grid-column: 1 / -1; justify-content: flex-start; } }

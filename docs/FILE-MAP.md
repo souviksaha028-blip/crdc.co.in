@@ -89,6 +89,7 @@ What every visitor sees at crdc.co.in. Page body text/pictures come from the Adm
 | **140** | [`pages/student-work/student-work.html`](../pages/student-work/student-work.html) | One student work | Code: #609 | 1.1 KB |
 | **141** | [`pages/student/student.html`](../pages/student/student.html) | One student and their published work | Code: #609 | 1.1 KB |
 | **142** | [`pages/guardian/guardian.html`](../pages/guardian/guardian.html) | Parent or guardian approves a student account (private, noindex) | Code: #609 | 1.3 KB |
+| **143** | [`pages/topic/topic.html`](../pages/topic/topic.html) | Category page for headings made in Site structure; Custom Material List | Code: #610 | 1.3 KB |
 
 ## 2 · CUSTOMER PORTAL (200–299) — folder customer/
 
@@ -138,6 +139,7 @@ Staff only: crdc.co.in/admin/… Each page's code is in js/admin/ (700s), style 
 | **322** | [`admin/bills.html`](../admin/bills.html) | GST & Invoice admin page | Code: js/admin/bills.js (#732) | 1.2 KB |
 | **323** | [`admin/design.html`](../admin/design.html) | Homepage Design Studio admin page | Code: js/admin/design.js (#733) | 1.2 KB |
 | **324** | [`admin/consultants.html`](../admin/consultants.html) | Consultants admin page | Code: js/admin/consultants.js (#735) | 1.2 KB |
+| **325** | [`admin/structure.html`](../admin/structure.html) | Site structure admin page | Code: js/admin/structure.js (#736) | 1.2 KB |
 
 ## 4 · DESIGN / STYLE — CSS (400–499) — folder css/
 
@@ -201,6 +203,7 @@ One file per group of public pages.
 | **607** | [`js/pages/forms.js`](../js/pages/forms.js) | Contact, Collaborations, Fellowship, Commissions, Materials forms | #130–134 | 19.0 KB |
 | **608** | [`js/pages/collaborators.js`](../js/pages/collaborators.js) | Our Collaborators list, profile & story page; card used on the homepage | #137, #138, homepage | 8.9 KB |
 | **609** | [`js/pages/students.js`](../js/pages/students.js) | Student list, work, student and guardian pages | #139-#142 | 11.1 KB |
+| **610** | [`js/pages/topic.js`](../js/pages/topic.js) | Category pages and the Custom Material List | #143 | 6 KB |
 
 ## 7 · JAVASCRIPT — ADMIN PORTAL CODE (700–799) — folder js/admin/
 
@@ -241,6 +244,7 @@ One file per group of public pages.
 | **733** | [`js/admin/design.js`](../js/admin/design.js) | Homepage Design Studio: sections, layout, backgrounds, colours, AI assistant, draft/publish, versions | #323 | 48.2 KB |
 | **734** | [`js/admin/colorpicker.js`](../js/admin/colorpicker.js) | Full colour picker (HSB square, HEX/RGB/HSL, opacity, palettes, recent colours) | #733 | 11.5 KB |
 | **735** | [`js/admin/consultants.js`](../js/admin/consultants.js) | Consultants: profile, services they lead, staff account, daily limit, automatic assignment | #324 | 4.6 KB |
+| **736** | [`js/admin/structure.js`](../js/admin/structure.js) | Site structure: main headings, subheadings, menu, publish, reorder | #325 | 8 KB |
 
 ## 8 · PICTURES, LOGOS, FONTS, VIDEO (800–899) — folder assets/
 
@@ -379,6 +383,8 @@ Runs on Supabase, not on the website host. Change only if you know SQL/Deno.
 | **937** | [`database/mysql/ai.sql`](../database/mysql/ai.sql) | AI Image Assistant usage log (ai_jobs: who asked what, result, monthly count) | Applied by api/setup.php | 1.6 KB |
 | **938** | [`database/mysql/consult.sql`](../database/mysql/consult.sql) | Consultants, their services, group classes/courses (class_series) and their sessions | Applied by api/setup.php | 5.2 KB |
 | **939** | [`database/mysql/teaching_seed.php`](../database/mysql/teaching_seed.php) | Starter teaching categories and services (children, students, hobby), added hidden once | Used by api/setup.php | 3.3 KB |
+| **940** | [`database/mysql/structure.sql`](../database/mysql/structure.sql) | Site structure table (site_categories) | api/setup.php | 2.6 KB |
+| **941** | [`database/mysql/structure_seed.php`](../database/mysql/structure_seed.php) | Starting site structure: four folders and other headings | api/setup.php | 3 KB |
 
 ## 10 · TOOLS, GUIDES, SITE FILES (930–999)
 
@@ -449,6 +455,7 @@ Runs on Hostinger beside the pages and replaces Supabase. Secrets are never in t
 | **1038** | [`api/lib/Ai.php`](../api/lib/Ai.php) | API: AI Image Assistant (image edit through the server-side key, preview file, discard, monthly limit, history) | functions/v1/ai | 15.4 KB |
 | **1039** | [`api/lib/Design.php`](../api/lib/Design.php) | API: Homepage Design Studio (safe design format, staff locks, AI design assistant via Claude) | functions/v1/design | 32.5 KB |
 | **1040** | [`api/lib/Consult.php`](../api/lib/Consult.php) | API: consultant assignment (checks, emails, log), class and course scheduling | functions/v1/consult | 26.1 KB |
+| **1041** | [`api/lib/Structure.php`](../api/lib/Structure.php) | API: site structure (functions/v1/structure) | #940 #941 | 14 KB |
 
 ## Uploading changes to GitHub
 

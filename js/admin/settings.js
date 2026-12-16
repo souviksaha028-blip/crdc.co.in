@@ -158,7 +158,7 @@ async function editSetting(key, rev = null) {
   }
   let sig = key === 'tax' && !staff ? current?.signature || '' : null;
   if (key === 'tax') fields.forEach((f) => { const t = TAX_FIELDS[f.key]; if (t) { f.label = t[0]; f.hint = t[1]; f.full = f.full || f.key === 'tagline'; } });
-  const note = key === 'nav' ? 'Items with sub-items show as menus. Links are page file names, e.g. research.html. ' : '';
+  const note = key === 'nav' ? 'The website menu is now built from Website → Site structure. This list is only used if the site structure cannot be loaded. ' : '';
   const buttons = staff
     ? (editable ? `<button class="btn small ghost" type="submit">Save draft</button>${draftButtons(rev)}` : rev?.status === 'pending' ? draftButtons(rev) : '')
     : reviewing ? '<button class="btn small ghost" type="submit">Save as admin draft</button><button type="button" class="btn small gold" data-approve>Approve & publish</button>'
@@ -329,6 +329,12 @@ export async function render() {
     $$('[data-set]').forEach((x) => x.classList.toggle('is-active', x.dataset.set === fromUrl.target_id));
     return editSetting(fromUrl.target_id, fromUrl).catch(showError);
   }
-  const fromHash = HASH[location.hash.slice(1)];
+  const h = decodeURIComponent(location.hash.slice(1)); const fromHash = HASH[h] || (allowed.has(h) ? h : null);
   show(fromHash && allowed.has(fromHash) ? fromHash : (admin[0] || site[0])?.[0]);
+  // Links in the left menu (About CRDC, Founder…) only change the #part of the address.
+  window.addEventListener('hashchange', () => {
+    const k = decodeURIComponent(location.hash.slice(1)); const t = HASH[k] || k;
+    if (allowed.has(t)) { $$('[data-set]').forEach((x) => x.classList.toggle('is-active', x.dataset.set === t)); show(t); }
+    document.querySelectorAll('.admin-side nav a').forEach((a) => { if (a.getAttribute('href')?.endsWith('settings.html' + location.hash)) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+  });
 }

@@ -19,7 +19,7 @@ import { table, panel, signedUrlSafe } from './ui.js';
 const KINDS = [['', 'All'], ['commission', 'Commissions'], ['material', 'Materials'], ['collaboration', 'Collaborations'], ['fellowship', 'Fellowship'], ['research_submission', 'Research submissions'], ['artwork_enquiry', 'Artwork enquiries'], ['enquiry', 'Enquiries']];
 const STATUSES = ['new', 'reviewing', 'quoted', 'accepted', 'in_progress', 'completed', 'declined', 'closed'];
 const LINE_CATS = ['Materials', 'Labour', 'Research & development', 'Testing', 'Complexity', 'Framing / finishing', 'Packing & delivery', 'Installation', 'Travel', 'Other'];
-let rows = []; const filter = { kind: '', status: 'open', q: '' };
+let rows = []; const filter = { kind: new URLSearchParams(location.search).get('kind') || '', status: 'open', q: '' };
 let taxCfg = {}; // site_settings 'tax': gstin, pan, state, gst_quotes
 
 async function load() {
