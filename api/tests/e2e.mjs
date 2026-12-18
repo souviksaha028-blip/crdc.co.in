@@ -579,7 +579,7 @@ await step('website sections: each has its own permission; Full access never rea
   const cat = ok(await manage(boss, { action: 'catalog' }));
   const web = cat.filter((c) => c.group === 'Website management').map((c) => c.label);
   assert.deepEqual(web, ['Site & Contact', 'Colours & Logo', 'Navigation', 'Footer', 'Homepage', 'About', 'Founding Story', 'Founder', 'Fellowship Page', 'Homepage Design Studio',
-    'Privacy & Terms', 'Support Contacts (on Bills)', 'Bills: Letterhead, GST, PAN & Bank Account', 'Import Starter Content']);
+    'Fonts & Typography', 'Privacy & Terms', 'Support Contacts (on Bills)', 'Bills: Letterhead, GST, PAN & Bank Account', 'Import Starter Content']);
   assert.equal(JSON.stringify(cat).includes('publish'), false, 'publishing is never a staff permission');
   ok(await boss.from('site_settings').upsert([{ key: 'page:home', value: { title: 'Welcome', hero_images: ['media/a.jpg'] } }, { key: 'nav', value: [{ label: 'Home', href: 'index.html' }] }]));
   // Homepage: edit (no images). About: view only. Navigation: nothing.
@@ -590,6 +590,7 @@ await step('website sections: each has its own permission; Full access never rea
   await denied(drafts(emma, { action: 'save', kind: 'site_settings', target_id: 'page:home', data: { title: 'Welcome to CRDC', hero_images: ['media/b.jpg'] } }), 'Homepage images need Change images');
   await denied(drafts(emma, { action: 'save', kind: 'site_settings', target_id: 'page:about', data: { title: 'About' } }), 'About is view only');
   await denied(drafts(emma, { action: 'save', kind: 'site_settings', target_id: 'nav', data: [] }), 'Navigation: no access');
+  await denied(drafts(emma, { action: 'save', kind: 'site_settings', target_id: 'typography', data: { roles: {} } }), 'Typography needs Fonts & Typography');
   await denied(emma.from('site_settings').update({ value: { title: 'Direct' } }).eq('key', 'page:home').select().then((r) => (r.data?.length ? r : { error: 'refused' })), 'never directly');
   // Full access to the Homepage: images too, but still no bank details, roles or other sections.
   ok(await manage(boss, { action: 'update', user_id: emmaId, category: 'web_home', actions: ['web_home.view', 'web_home.edit', 'web_home.media'] }));
@@ -2747,6 +2748,74 @@ await step('reviews: only after a completed booking or an ended course, moderate
   await denied(rv(bob, { action: 'submit', registration_id: 'c0000000-0000-4000-8000-000000000002', rating: 1 }), 'not their place');
   ok(await rv(alice, { action: 'withdraw', id: cr.id }));
   assert.ok((await boss.from('reviews').select('*')).error, 'not in the data API');
+});
+
+const fnt = (c, body) => c.functions.invoke('fonts', { body });
+await step('fonts: only real font files, stored safely, real weights only, never removed while in use; free-layout sections cleaned', async () => {
+  const fs = await import('node:fs');
+  const ttf = fs.readFileSync(new URL('../../assets/fonts/crdc-matra.ttf', import.meta.url));
+  const file = { name: 'test-display.ttf', data: ttf.toString('base64') };
+  assert.equal(st(await fnt(anon, { action: 'list' })), 401);
+  assert.equal(st(await fnt(nina, { action: 'list' })), 403, 'staff need the fonts permission');
+  // the file's own bytes decide: an HTML page named .woff2 is refused, so is a mismatched name
+  const fake = Buffer.concat([Buffer.from('<html><script>alert(1)</script>'), Buffer.alloc(2000, 32)]);
+  await denied(fnt(boss, { action: 'upload', display_name: 'Fake', file: { name: 'x.woff2', data: fake.toString('base64') } }), 'not a font');
+  await denied(fnt(boss, { action: 'upload', display_name: 'Wrong', file: { name: 'x.woff2', data: file.data } }), 'name must match the format');
+  const info = ok(await fnt(boss, { action: 'inspect', file })).file;
+  assert.deepEqual([info.format, info.family, info.weight, info.italic, info.checked], ['ttf', 'CRDC Matra', [400, 400], false, 'file']);
+  // the weight stated at upload loses to the weight in the file
+  const up = ok(await fnt(boss, { action: 'upload', display_name: 'Test Display', category: 'display', weight: 700, style: 'italic', file }));
+  assert.match(up.note, /Regular \(400\)/);
+  const f = up.fonts.find((x) => x.id === up.font_id);
+  assert.match(f.css_name, /^cf-[0-9a-f]{8}$/); assert.deepEqual(f.files.map((x) => [x.weight, x.style]), [[[400, 400], 'normal']]);
+  await denied(fnt(boss, { action: 'upload', font_id: f.id, file }), 'the same file twice');
+  // served as a font, never as a page; the general upload cannot add fonts
+  const res = await fetch(`${BASE}/storage/v1/object/public/media/${f.files[0].src.split('/media/')[1]}`);
+  assert.equal(res.status, 200); assert.equal(res.headers.get('content-type'), 'font/ttf'); assert.equal(res.headers.get('x-content-type-options'), 'nosniff');
+  assert.match(res.headers.get('content-security-policy') || '', /sandbox/);
+  assert.ok((await boss.storage.from('media').upload('fonts/mine.ttf', ttf, { contentType: 'font/ttf' })).error, 'fonts only through functions/v1/fonts');
+  assert.ok((await boss.storage.from('media').upload('2026-12/a.woff2', ttf, { contentType: 'font/woff2' })).error, 'no font files elsewhere either');
+  // the public list is the server's own
+  const pub = ok(await anon.from('site_settings').select('value').eq('key', 'fonts').single()).value;
+  assert.ok(pub.fonts.some((x) => x.id === f.css_name && x.files[0].format === 'ttf'));
+  ok(await boss.from('site_settings').upsert({ key: 'fonts', value: { fonts: [{ id: 'cf-00000000', files: [{ src: 'https://evil.example/x.woff2' }] }] } }));
+  assert.deepEqual(ok(await anon.from('site_settings').select('value').eq('key', 'fonts').single()).value, pub, 'a written font list is replaced by the real one');
+  // typography: only real faces (this font has Regular 400 and no italic)
+  ok(await boss.from('site_settings').upsert({ key: 'typography', value: { roles: { headings: { family: f.css_name, weight: 700, italic: true, scale: { d: 1.2, m: 9 }, transform: 'upper' }, body: { family: 'serif', weight: 800, size: { m: 15 } }, bogus: { family: 'x' } }, pages: { about: { roles: { nav: { family: 'sans', weight: 300 } } }, 'Bad Page': { roles: {} } } } }));
+  const t = ok(await anon.from('site_settings').select('value').eq('key', 'typography').single()).value;
+  assert.deepEqual(t.roles.headings, { family: f.css_name, weight: 400, scale: { d: 1.2, m: 2 }, transform: 'upper' }, 'nearest real weight, no fake italic, size in range');
+  assert.equal(t.roles.body.weight, 600, 'Cormorant has 400 to 600'); assert.equal(t.roles.bogus, undefined);
+  assert.deepEqual(Object.keys(t.pages), ['about']);
+  // in use: cannot be removed; switching off needs a confirmation
+  const used = ok(await fnt(boss, { action: 'usage', id: f.id })).usage;
+  assert.ok(used.some((u) => u.key === 'typography' && u.state === 'live'));
+  assert.equal(st(await fnt(boss, { action: 'delete', id: f.id })), 409);
+  assert.equal(st(await fnt(boss, { action: 'update', id: f.id, enabled: false })), 409);
+  ok(await fnt(boss, { action: 'update', id: f.id, enabled: false, confirm: true }));
+  assert.ok(!ok(await anon.from('site_settings').select('value').eq('key', 'fonts').single()).value.fonts.some((x) => x.id === f.css_name), 'switched off: not offered to pages');
+  ok(await fnt(boss, { action: 'update', id: f.id, enabled: true }));
+  // free-layout section: plain values only
+  const before = await homeDesign();
+  ok(await boss.from('site_settings').upsert({ key: 'design:home', value: { sections: [{ id: 'free1', type: 'canvas', content: { width: 'full', mobile: 'stack', h: { d: 99999 }, elements: [
+    { id: 't1', type: 'text', text: '<script>alert(1)</script>', font: f.css_name, weight: 900, italic: true, color: 'red;background:url(x)', box: { d: { x: 5, y: 5, w: 50, h: 20 } } },
+    { id: 'b1', type: 'button', label: 'Go', href: 'javascript:alert(1)', box: { d: { x: 5, y: 40, w: 20, h: 10 } } },
+    { id: 'v1', type: 'video', src: 'https://www.youtube.com/watch?v=abcdefgh', autoplay: true, muted: false, box: { d: { x: 50, y: 0, w: 50, h: 50 } } },
+    { id: 'n1', type: 'image', src: 'x.jpg' },
+    { id: 's1', type: 'slideshow', slides: [{ src: 'a.jpg' }, { src: 'javascript:x' }], box: { d: { x: 0, y: 60, w: 40, h: 40 } } }] } }] } }));
+  const d = await homeDesign();
+  const c = d.sections.find((x) => x.id === 'free1').content;
+  assert.equal(c.h.d, 6000); assert.equal(c.mobile, 'stack');
+  const [tx, bt, vd, sl] = c.elements;
+  assert.equal(tx.text, '<script>alert(1)</script>', 'kept as plain text (the page escapes it)'); assert.equal(tx.weight, 400); assert.equal(tx.italic, undefined); assert.equal(tx.color, undefined);
+  assert.equal(bt.href, undefined, 'unsafe link dropped');
+  assert.equal(vd.muted, true, 'a video that plays by itself is muted');
+  assert.equal(c.elements.length, 4, 'an element without a computer box is dropped');
+  assert.deepEqual(sl.slides, [{ src: 'a.jpg' }]);
+  assert.equal(st(await fnt(boss, { action: 'delete', id: f.id })), 409, 'used by the homepage design too');
+  ok(await boss.from('site_settings').upsert({ key: 'design:home', value: before }));
+  ok(await boss.from('site_settings').upsert({ key: 'typography', value: {} }));
+  ok(await fnt(boss, { action: 'delete', id: f.id }));
+  assert.equal((await fetch(`${BASE}/storage/v1/object/public/media/${f.files[0].src.split('/media/')[1]}`)).status, 400, 'its file is gone');
 });
 
 console.log(`${passed} checks passed`);

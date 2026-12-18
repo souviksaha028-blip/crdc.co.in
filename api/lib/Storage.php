@@ -26,6 +26,8 @@ final class Storage
         'webp' => 'image/webp', 'avif' => 'image/avif', 'pdf' => 'application/pdf',
         'mp4' => 'video/mp4', 'webm' => 'video/webm', 'mp3' => 'audio/mpeg', 'm4a' => 'audio/mp4',
         'wav' => 'audio/wav', 'txt' => 'text/plain; charset=utf-8',
+        // Fonts (only ever written by functions/v1/fonts, after checking the file): served as fonts, never as a page.
+        'woff2' => 'font/woff2', 'woff' => 'font/woff', 'ttf' => 'font/ttf', 'otf' => 'font/otf',
     ];
     private const DOWNLOAD = [
         'svg' => 'image/svg+xml', 'html' => 'text/html', 'htm' => 'text/html', 'zip' => 'application/zip',
@@ -102,6 +104,8 @@ final class Storage
     private static function canWrite(string $b, string $name): bool
     {
         if (Ctx::$service) return true;
+        // Fonts only come in through functions/v1/fonts, which checks each file (Fonts::inspect).
+        if ($b === 'media' && self::isFont($name)) return false;
         if ($b === 'media') return self::mediaWriter($name) || Students::mayUpload($name);   // students: pictures in their own folder only
         $folder = explode('/', $name)[0];
         if (Ctx::uid() === null) return $folder === 'anon';
@@ -115,6 +119,7 @@ final class Storage
         // Replacing or deleting a website file changes the live site at once: administrator only.
         // Original uploads are never overwritten or removed here: only the Media Library deletes them,
         // after checking where they are used (Media::delete).
+        if ($b === 'media' && self::isFont($name)) return false;   // removed through functions/v1/fonts, after the usage check
         if ($b === 'media') return Ctx::isAdmin() && !str_starts_with($name, 'originals/');
         return Ctx::uid() !== null && Ctx::can('requests.status');
     }
@@ -182,6 +187,11 @@ final class Storage
     private static function file(string $b, string $name): string
     {
         return self::$dir . '/' . $b . '/' . $name;
+    }
+
+    private static function isFont(string $name): bool
+    {
+        return str_starts_with($name, 'fonts/') || in_array(self::ext($name), ['woff2', 'woff', 'ttf', 'otf', 'ttc', 'eot'], true);
     }
 
     private static function ext(string $name): string

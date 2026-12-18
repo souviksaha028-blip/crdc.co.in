@@ -186,6 +186,12 @@ final class Access
             'media' => 'Change background pictures, pictures and videos',
             'ai' => 'Use the AI design assistant (counts towards the monthly AI limit)',
         ], 'Website management'],
+        'fonts' => ['Fonts & Typography', 'The font library (uploaded WOFF2, WOFF, TTF and OTF fonts, each file checked) and the website typography: fonts, real weights, sizes, spacing and case for headings, body text, navigation, buttons, forms and single pages.', [
+            'view' => 'See the fonts and the typography settings',
+            'upload' => 'Upload new fonts and more weights of a font',
+            'manage' => 'Rename, switch on or off and remove fonts (checks where each is used first)',
+            'typography' => 'Change the website typography and its presets (as a draft for approval)',
+        ], 'Website management'],
         'web_privacy' => ['Privacy & Terms', 'The privacy policy and terms.', [
             'view' => 'View', 'edit' => 'Edit (as a draft for approval)'], 'Website management'],
         'web_support' => ['Support Contacts (on Bills)', 'Support phone and emails printed on quotations, receipts and invoices.', [
@@ -219,7 +225,7 @@ final class Access
     private const FULL_ONLY = ['content.edit_all', 'content.delete', 'content.categories', 'research.edit_all', 'research.delete', 'research.settings',
         'bookings.cancel', 'bookings.settings', 'bookings.links', 'journal.edit_all', 'journal.categories',
         'media.edit_original', 'media.edit_all', 'media.delete', 'calendar.delete', 'calendar.settings', 'requests.quote_approve', 'requests.receipts', 'requests.delete',
-        'artworks.delete', 'artworks.price', 'artworks.taxonomy', 'collaborators.professions', 'collaborators.delete', 'students.delete', 'orders.cancel', 'billing.issue', 'billing.tax', 'billing.design', 'reviews.moderate'];
+        'artworks.delete', 'artworks.price', 'artworks.taxonomy', 'collaborators.professions', 'collaborators.delete', 'students.delete', 'orders.cancel', 'billing.issue', 'billing.tax', 'billing.design', 'reviews.moderate', 'fonts.manage'];
 
     public static function level(string $token): string
     {
@@ -322,7 +328,7 @@ final class Access
     }
 
     /** Settings keys outside Website management that a category edits, with the action needed. */
-    public const EXTRA_KEYS = ['journal' => ['journal', 'categories'], 'design:home' => ['design', 'edit'], 'stats' => ['web_home', 'edit']];
+    public const EXTRA_KEYS = ['journal' => ['journal', 'categories'], 'design:home' => ['design', 'edit'], 'typography' => ['fonts', 'typography'], 'stats' => ['web_home', 'edit']];
 
     /** [category, action] that guards a settings key, or null (administrator only). */
     public static function settingGuard(string $key): ?array

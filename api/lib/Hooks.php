@@ -168,9 +168,12 @@ final class Hooks
 
     private static function cleanSetting(array $row): array
     {
-        if (($row['key'] ?? null) !== Design::KEY) return $row;
+        $key = $row['key'] ?? null;
         $v = $row['value'] ?? [];
-        $row['value'] = Design::clean(is_string($v) ? json_decode($v, true) : $v);
+        $v = is_string($v) ? json_decode($v, true) : $v;
+        if ($key === Design::KEY) $row['value'] = Design::clean($v);
+        elseif ($key === Fonts::TYPO_KEY) $row['value'] = Fonts::cleanTypography($v);   // only real weights and styles
+        elseif ($key === Fonts::KEY) $row['value'] = Fonts::manifest();                // the font list is always the server's own
         return $row;
     }
 

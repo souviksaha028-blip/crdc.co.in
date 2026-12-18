@@ -151,6 +151,7 @@ Staff only: crdc.co.in/admin/… Each page's code is in js/admin/ (700s), style 
 | **330** | [`admin/people.html`](../admin/people.html) | Staff directory admin page | Code: js/admin/people.js (#741) | 1.1 KB |
 | **331** | [`admin/collab-requests.html`](../admin/collab-requests.html) | Collaboration requests admin page | Code: js/admin/collabrequests.js (#742) | 1.1 KB |
 | **332** | [`admin/reviews.html`](../admin/reviews.html) | Reviews & ratings admin page | Code: js/admin/reviews.js (#746) | 1 KB |
+| **333** | [`admin/fonts.html`](../admin/fonts.html) | Fonts & typography admin page | Code: js/admin/fonts.js (#747) | 1 KB |
 
 ## 4 · DESIGN / STYLE — CSS (400–499) — folder css/
 
@@ -207,6 +208,8 @@ Logic used by many pages.
 | **538** | [`js/ocr.js`](../js/ocr.js) | Reads text from an uploaded document in the browser (Tesseract) and proposes fields for a person to check | #521, #744 | 6 KB |
 | **539** | [`js/taxpick.js`](../js/taxpick.js) | GST treatment, approved HSN/SAC code and rate pickers; code search, GST portal links, unverified Claude suggestions, code review form | #1053 | 15 KB |
 | **540** | [`js/reviews.js`](../js/reviews.js) | Stars, rating summaries, public review lists and the client review form (approved reviews only) | #1056 | 6 KB |
+| **541** | [`js/typography.js`](../js/typography.js) | Website typography: built-in and uploaded fonts, real weights only, roles, pages, devices, cached CSS, preview | #1057 #747 | 13 KB |
+| **542** | [`js/canvas.js`](../js/canvas.js) | Free-layout homepage sections: elements, per-device CSS (computer, tablet, phone column), slideshows | #535 #748 | 14 KB |
 
 ## 6 · JAVASCRIPT — PUBLIC PAGE CODE (600–699) — folder js/pages/
 
@@ -278,6 +281,8 @@ One file per group of public pages.
 | **744** | [`js/admin/billdocs.js`](../js/admin/billdocs.js) | GST & Invoice: documents kept with a bill (upload, OCR review, masked numbers) and document types | #1054, #538 | 15 KB |
 | **745** | [`js/admin/partyfill.js`](../js/admin/partyfill.js) | Fill business or customer details from a GST certificate / PAN photo (read in the browser, checked by a person) | #538; used by #322 settings and bills | 6 KB |
 | **746** | [`js/admin/reviews.js`](../js/admin/reviews.js) | Reviews & ratings: approve, hide, remove, reply; review settings and the Highly rated rule | #332 #1056 | 8 KB |
+| **747** | [`js/admin/fonts.js`](../js/admin/fonts.js) | Fonts & typography: font library, checked uploads, usage checks, typography with live preview, presets, publish | #333 #1057 #541 | 37 KB |
+| **748** | [`js/admin/canvas.js`](../js/admin/canvas.js) | Free-layout editor: drag and resize (mouse, pen, finger), snap, align, layers, text, media, link tree, devices, undo | #733 #542 | 46 KB |
 
 ## 8 · PICTURES, LOGOS, FONTS, VIDEO (800–899) — folder assets/
 
@@ -424,6 +429,7 @@ Runs on Supabase, not on the website host. Change only if you know SQL/Deno.
 | **968** | [`database/mysql/accounts.sql`](../database/mysql/accounts.sql) | Collaboration requests table | #1051 | 1.6 KB |
 | **969** | [`database/mysql/taxdocs.sql`](../database/mysql/taxdocs.sql) | GST treatments, document types, bill documents, bill designs, saved bill customers | #1053–#1055 | 6 KB |
 | **970** | [`database/mysql/reviews.sql`](../database/mysql/reviews.sql) | Client reviews (one per completed booking or ended course place) | #1056 | 2 KB |
+| **971** | [`database/mysql/fonts.sql`](../database/mysql/fonts.sql) | Uploaded fonts and their files (one real weight and style each) | #1057 | 3 KB |
 
 ## 10 · TOOLS, GUIDES, SITE FILES (930–999)
 
@@ -510,6 +516,7 @@ Runs on Hostinger beside the pages and replaces Supabase. Secrets are never in t
 | **1054** | [`api/lib/BillDocs.php`](../api/lib/BillDocs.php) | API: documents kept with bills (functions/v1/billdocs): encrypted files and numbers, masking, retention | #969 | 19 KB |
 | **1055** | [`api/lib/BillTemplates.php`](../api/lib/BillTemplates.php) | API: bill designs (functions/v1/billtemplates): required invoice fields, default design | #969 | 11 KB |
 | **1056** | [`api/lib/Reviews.php`](../api/lib/Reviews.php) | API: client reviews, moderation, ratings from approved reviews, highlight rule (functions/v1/reviews) | #970 #540 #746 | 16 KB |
+| **1057** | [`api/lib/Fonts.php`](../api/lib/Fonts.php) | API: font uploads (checked from the file itself), usage checks, the public font list, the typography format (functions/v1/fonts) | #971 #541 #747 | 29 KB |
 
 ## Uploading changes to GitHub
 

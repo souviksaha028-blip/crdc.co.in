@@ -27,7 +27,7 @@ final class Design
     public const KEY = 'design:home';
     /** The homepage sections that exist in index.html, in their order there (the master plan's order since Phase 2). */
     public const BUILTIN = ['opening', 'publications', 'journal', 'collabworks', 'students', 'working', 'papers', 'stats', 'intro', 'vision', 'about', 'works', 'lab', 'consultancy', 'gallery', 'collab', 'commission', 'contact'];
-    public const TYPES = ['builtin', 'text', 'image', 'video', 'feed', 'spacer'];
+    public const TYPES = ['builtin', 'text', 'image', 'video', 'feed', 'spacer', 'canvas'];
     public const FEEDS = ['artworks', 'artwork_category', 'artwork_series', 'artwork_categories', 'collaborators', 'students', 'journal', 'services', 'workshops', 'research', 'exhibitions', 'classes', 'teaching'];
     private const SURFACES = ['marble', 'ivory', 'parchment', 'dark', 'lapis'];
     private const FONTS = ['serif', 'sans', 'matra'];
@@ -35,6 +35,10 @@ final class Design
         'nav_bg', 'nav_text', 'footer_bg', 'footer_text'];
     private const SECTION_COLORS = ['bg', 'heading', 'text', 'muted', 'accent', 'button_bg', 'button_text', 'button_hover_bg', 'button_hover_text', 'border', 'link_hover'];
     private const MAX_SECTIONS = 60;
+    /** Free-layout sections: the widths each layout is drawn at (computer, tablet, phone); positions are % of the section. */
+    public const REF = ['d' => 1200, 't' => 768, 'm' => 390];
+    private const MAX_ELEMENTS = 80;
+    private const EL_TYPES = ['text', 'image', 'video', 'slideshow', 'button', 'shape'];
     private const URL = 'https://api.anthropic.com/v1/messages';
     private static array $cfg = [];
 
@@ -92,6 +96,7 @@ final class Design
     {
         $o = [];
         if ($type === 'builtin' || $type === 'spacer') return $o;
+        if ($type === 'canvas') return self::canvas($c);
         foreach (['eyebrow' => 120, 'title' => 300, 'text' => 4000] as $k => $max) if (($v = self::str($c[$k] ?? null, $max, $k === 'text')) !== null) $o[$k] = $v;
         if (in_array($type, ['text', 'image', 'video'], true)) {
             $btns = [];
@@ -153,6 +158,7 @@ final class Design
         if (in_array($s['align'] ?? '', ['left', 'center', 'right'], true)) $o['align'] = $s['align'];
         if (in_array($s['width'] ?? '', ['narrow', 'normal', 'wide', 'full'], true)) $o['width'] = $s['width'];
         foreach (['hide_mobile', 'hide_desktop'] as $k) if (self::bool($s[$k] ?? false)) $o[$k] = true;
+        foreach (['heading_font', 'body_font'] as $k) if (self::font($s[$k] ?? null)) $o[$k] = $s[$k];   // this section only
         return $o;
     }
 
@@ -160,7 +166,7 @@ final class Design
     {
         $t = is_array($t) ? $t : [];
         $o = ['colors' => self::colors($t['colors'] ?? [], self::THEME_COLORS)];
-        foreach (['heading_font', 'body_font'] as $k) if (in_array($t[$k] ?? '', self::FONTS, true)) $o[$k] = $t[$k];
+        foreach (['heading_font', 'body_font'] as $k) if (self::font($t[$k] ?? null)) $o[$k] = $t[$k];
         if (isset($t['scale']) && is_numeric($t['scale'])) $o['scale'] = self::num($t['scale'], 0.8, 1.3, 1);
         return $o;
     }
@@ -240,6 +246,146 @@ final class Design
         return $v === true || $v === 1 || $v === '1' || $v === 'true';
     }
 
+    /** A font key: a built-in one or an uploaded family (cf-xxxxxxxx). */
+    private static function font(mixed $v): bool
+    {
+        return in_array($v, self::FONTS, true) || Fonts::isFontKey($v);
+    }
+
+    // ------------------------------------------------- free layout --
+    /**
+     * A free-layout section: elements placed anywhere, each with a box per device in % of the section
+     * ({x, y, w, h, z, hide}); the computer box is required, the tablet and phone ones optional
+     * (tablet 'scale' = the computer layout scaled, phone 'stack' = one column in reading order).
+     */
+    private static function canvas(array $c): array
+    {
+        $o = ['width' => self::pick($c['width'] ?? '', ['contained', 'full'], 'contained'),
+            'tablet' => self::pick($c['tablet'] ?? '', ['scale', 'free'], 'scale'),
+            'mobile' => self::pick($c['mobile'] ?? '', ['stack', 'free'], 'stack'), 'h' => []];
+        foreach (self::REF as $dev => $w) {
+            $h = $c['h'][$dev] ?? null;
+            if (is_numeric($h)) $o['h'][$dev] = self::num($h, 60, 6000, 600, true);
+        }
+        $o['h']['d'] ??= 600;
+        $o['elements'] = [];
+        $ids = [];
+        $faces = null;
+        foreach (is_array($c['elements'] ?? null) ? array_values($c['elements']) : [] as $e) {
+            if (count($o['elements']) >= self::MAX_ELEMENTS) break;
+            if (!is_array($e) || !in_array($e['type'] ?? '', self::EL_TYPES, true)) continue;
+            $id = is_string($e['id'] ?? null) && preg_match('/^[a-z][a-z0-9_-]{0,23}$/i', $e['id']) && !isset($ids[$e['id']]) ? $e['id'] : 'e' . bin2hex(random_bytes(4));
+            $ids[$id] = true;
+            $x = ['id' => $id, 'type' => $e['type']];
+            if (($n = self::str($e['name'] ?? null, 60)) !== null) $x['name'] = $n;
+            $box = [];
+            foreach (array_keys(self::REF) as $dev) {
+                $b = $e['box'][$dev] ?? null;
+                if (!is_array($b)) continue;
+                $box[$dev] = ['x' => self::num($b['x'] ?? 0, -100, 200, 0), 'y' => self::num($b['y'] ?? 0, -100, 200, 0),
+                    'w' => self::num($b['w'] ?? 20, 0.5, 300, 20), 'h' => self::num($b['h'] ?? 10, 0.2, 300, 10), 'z' => self::num($b['z'] ?? 1, 0, 999, 1, true)];
+                if (self::bool($b['hide'] ?? false)) $box[$dev]['hide'] = true;
+            }
+            if (!isset($box['d'])) continue;
+            $x['box'] = $box;
+            if (isset($e['opacity']) && is_numeric($e['opacity']) && (float) $e['opacity'] < 100) $x['opacity'] = self::num($e['opacity'], 0, 100, 100, true);
+            switch ($e['type']) {
+                case 'text':
+                    if (($t = self::str($e['text'] ?? null, 4000, true)) === null) continue 2;
+                    $x['text'] = $t;
+                    $x['tag'] = self::pick($e['tag'] ?? '', ['p', 'h1', 'h2', 'h3', 'h4'], 'p');
+                    if (self::font($e['font'] ?? null)) $x['font'] = $e['font'];
+                    $italic = self::bool($e['italic'] ?? false);
+                    if (isset($e['weight']) && is_numeric($e['weight'])) {
+                        $w = max(100, min(900, (int) round((float) $e['weight'] / 100) * 100));
+                        if (isset($x['font'])) {
+                            $faces ??= self::faces();
+                            if ($italic && ($faces[$x['font']]['italic'] ?? null) === []) $italic = false;
+                            $w = Fonts::realWeight($faces, $x['font'], $italic ? 'italic' : 'normal', $w) ?? $w;
+                        }
+                        $x['weight'] = $w;
+                    }
+                    if ($italic) $x['italic'] = true;
+                    if (self::bool($e['underline'] ?? false)) $x['underline'] = true;
+                    self::sizes($x, $e['size'] ?? null, 6, 400);
+                    foreach (['color', 'bg'] as $k) if ($v = self::color($e[$k] ?? null)) $x[$k] = $v;
+                    $x['align'] = self::pick($e['align'] ?? '', ['left', 'center', 'right', 'justify'], 'left');
+                    $x['valign'] = self::pick($e['valign'] ?? '', ['top', 'middle', 'bottom'], 'top');
+                    if (isset($e['line']) && is_numeric($e['line'])) $x['line'] = self::num($e['line'], 0.8, 3, 1.3);
+                    if (isset($e['spacing']) && is_numeric($e['spacing'])) $x['spacing'] = self::num($e['spacing'], -0.1, 1, 0);
+                    if (in_array($e['transform'] ?? '', ['none', 'upper', 'lower', 'title'], true)) $x['transform'] = $e['transform'];
+                    if (isset($e['pad']) && is_numeric($e['pad'])) $x['pad'] = self::num($e['pad'], 0, 80, 0, true);
+                    break;
+                case 'image':
+                    if ($v = self::url($e['src'] ?? null)) $x['src'] = $v;
+                    if (($v = self::str($e['alt'] ?? null, 300)) !== null) $x['alt'] = $v;
+                    $x['fit'] = self::pick($e['fit'] ?? '', ['cover', 'contain', 'fill'], 'cover');
+                    if ($v = self::position($e['pos'] ?? null)) $x['pos'] = $v;
+                    if (isset($e['radius']) && is_numeric($e['radius'])) $x['radius'] = self::num($e['radius'], 0, 50, 0, true);
+                    if ($v = self::href($e['href'] ?? null)) { $x['href'] = $v; if (self::bool($e['new_tab'] ?? false)) $x['new_tab'] = true; }
+                    break;
+                case 'video':
+                    if ($v = self::url($e['src'] ?? null)) $x['src'] = $v;
+                    if ($v = self::url($e['poster'] ?? null)) $x['poster'] = $v;
+                    foreach (['autoplay', 'loop', 'muted', 'controls'] as $k) $x[$k] = self::bool($e[$k] ?? ($k === 'controls'));
+                    if ($x['autoplay']) $x['muted'] = true;   // browsers only start a video by themselves without sound
+                    if (!$x['autoplay'] && !$x['controls']) $x['controls'] = true;   // a video must be playable
+                    $x['fit'] = self::pick($e['fit'] ?? '', ['cover', 'contain'], 'cover');
+                    if (($v = self::str($e['title'] ?? null, 200)) !== null) $x['title'] = $v;
+                    break;
+                case 'slideshow':
+                    $slides = [];
+                    foreach (is_array($e['slides'] ?? null) ? array_slice(array_values($e['slides']), 0, 12) : [] as $sl) {
+                        if (!is_array($sl) || !($src = self::url($sl['src'] ?? null))) continue;
+                        $one = ['src' => $src];
+                        if (($v = self::str($sl['alt'] ?? null, 300)) !== null) $one['alt'] = $v;
+                        $slides[] = $one;
+                    }
+                    $x['slides'] = $slides;
+                    $x['interval'] = self::num($e['interval'] ?? 5, 2, 20, 5, true);
+                    $x['transition'] = self::pick($e['transition'] ?? '', ['fade', 'slide'], 'fade');
+                    $x['fit'] = self::pick($e['fit'] ?? '', ['cover', 'contain'], 'cover');
+                    foreach (['autoplay' => true, 'arrows' => true, 'dots' => true] as $k => $def) $x[$k] = array_key_exists($k, $e) ? self::bool($e[$k]) : $def;
+                    if (isset($e['radius']) && is_numeric($e['radius'])) $x['radius'] = self::num($e['radius'], 0, 50, 0, true);
+                    break;
+                case 'button':
+                    $label = self::str($e['label'] ?? null, 80);
+                    $href = self::href($e['href'] ?? null);
+                    if ($label === null) continue 2;
+                    $x['label'] = $label;
+                    if ($href !== null) $x['href'] = $href;
+                    $x['style'] = self::pick($e['style'] ?? '', ['solid', 'ghost', 'gold'], 'solid');
+                    if (self::bool($e['new_tab'] ?? false)) $x['new_tab'] = true;
+                    self::sizes($x, $e['size'] ?? null, 8, 60);
+                    if (self::font($e['font'] ?? null)) $x['font'] = $e['font'];
+                    break;
+                case 'shape':
+                    foreach (['fill', 'border'] as $k) if ($v = self::color($e[$k] ?? null)) $x[$k] = $v;
+                    if (isset($e['border_w']) && is_numeric($e['border_w'])) $x['border_w'] = self::num($e['border_w'], 0, 40, 0, true);
+                    if (isset($e['radius']) && is_numeric($e['radius'])) $x['radius'] = self::num($e['radius'], 0, 50, 0, true);
+                    if ($v = self::href($e['href'] ?? null)) { $x['href'] = $v; if (self::bool($e['new_tab'] ?? false)) $x['new_tab'] = true; }
+                    break;
+            }
+            $o['elements'][] = $x;
+        }
+        return $o;
+    }
+
+    /** Text sizes per device, in px at that device's layout width. */
+    private static function sizes(array &$x, mixed $s, int $lo, int $hi): void
+    {
+        if (!is_array($s)) return;
+        $o = [];
+        foreach (array_keys(self::REF) as $dev) if (isset($s[$dev]) && is_numeric($s[$dev])) $o[$dev] = self::num($s[$dev], $lo, $hi, 16);
+        if ($o) $x['size'] = $o;
+    }
+
+    private static ?array $facesCache = null;
+    private static function faces(): array
+    {
+        return self::$facesCache ??= Fonts::availableFaces();
+    }
+
     /** Every picture and video address used by a design. */
     public static function mediaOf(array $d): array
     {
@@ -247,6 +393,10 @@ final class Design
         foreach ($d['sections'] ?? [] as $s) {
             foreach (['image', 'image_mobile'] as $k) if (!empty($s['style']['bg'][$k])) $out[] = $s['style']['bg'][$k];
             foreach (['src', 'poster'] as $k) if (!empty($s['content'][$k])) $out[] = $s['content'][$k];
+            foreach ($s['content']['elements'] ?? [] as $e) {
+                foreach (['src', 'poster'] as $k) if (!empty($e[$k])) $out[] = $e[$k];
+                foreach ($e['slides'] ?? [] as $sl) if (!empty($sl['src'])) $out[] = $sl['src'];
+            }
         }
         $out = array_values(array_unique($out));
         sort($out);
@@ -421,6 +571,8 @@ final class Design
                 $s['locked'] = false;
                 foreach (['image', 'image_mobile'] as $k) if (isset($s['style']['bg'][$k]) && !isset($known[$s['style']['bg'][$k]])) unset($s['style']['bg'][$k]);
                 foreach (['src', 'poster'] as $k) if (isset($s['content'][$k]) && !isset($known[$s['content'][$k]])) unset($s['content'][$k]);
+                // A free-layout section is arranged by hand: the assistant may move, hide or restyle it, never change what is in it.
+                if ($s['type'] === 'canvas') $s['content'] = isset($cur[$s['id']]) ? $cur[$s['id']]['content'] : self::canvas([]);
                 if (isset($s['style']['bg']) && !$s['style']['bg']) unset($s['style']['bg']);
             }
             $have[$s['id']] = true;
@@ -452,6 +604,7 @@ A section: {"id", "type", "key" (builtin only), "label", "hidden": bool, "conten
  - type "video": content {src, poster, eyebrow, title, text, autoplay: bool, buttons}
  - type "feed": live content from the website. content {source, ref, limit 1-12, layout: grid|rail|list, eyebrow, title, text, link_label}. source is one of: artworks (featured artworks), artwork_category (ref = category slug), artwork_series (ref = series slug), artwork_categories (all categories), collaborators (featured collaborator stories), students (Student Collaboration work), journal (Daily Journal), services (consultancy services), workshops (courses and workshops), research (research projects), exhibitions (exhibitions and events).
  - type "spacer": empty space; use style.min_height.
+ - type "canvas": a free-layout section arranged by hand in the studio. Keep its content exactly as it is; you may move, hide or restyle the section itself. Do not create new ones.
  - New sections need a new unique id: a letter followed by letters, digits, - or _ (e.g. "ai-intro-2").
 Section style (all optional): {"surface": marble|ivory|parchment|dark|lapis, "colors": {bg, heading, text, muted, accent, button_bg, button_text, button_hover_bg, button_hover_text, border, link_hover}, "bg": {image, image_mobile, pos, pos_mobile, size: cover|contain|auto, blur 0-30, brightness 20-200, contrast 20-200, saturate 0-200, opacity 0-100, overlay: colour, gradient: {from, to, angle}, fixed: bool}, "pad_top"/"pad_bottom"/"pad_top_m"/"pad_bottom_m": rem 0-20 (the _m values are for phones), "min_height": vh 0-100, "align": left|center|right, "width": narrow|normal|wide|full, "hide_mobile": bool, "hide_desktop": bool}
 

@@ -8,6 +8,7 @@ import DOMPurify from './vendor/purify.es.mjs';
 import { CONFIG, isConfigured } from './config.js';
 import { getSetting, getNav, subscribeNewsletter, NotConfiguredError } from './database.js';
 import { captchaToken } from './captcha.js';
+import { applyCachedTypography, applyTypography, typographyPreview } from './typography.js';
 
 /* ----------------------------------------------------------- basics ----- */
 export const $ = (sel, root = document) => root.querySelector(sel);
@@ -180,6 +181,8 @@ export function reveal(scope = document) {
   $$('.reveal:not(.is-in), .reveal-line:not(.is-in), [data-reveal]:not(.is-in)', scope).forEach((el) => io.observe(el));
 }
 
+applyCachedTypography();
+
 /* ------------------------------------------------------ header/footer --- */
 const cartCount = () => { try { return JSON.parse(localStorage.getItem('crdc.cart') || '[]').length; } catch { return 0; } };
 export const updateCartCount = () => $$('[data-cart-count]').forEach((el) => { const n = cartCount(); el.textContent = n; el.hidden = !n; });
@@ -259,6 +262,7 @@ export async function renderLayout() {
   }
   updateCartCount();
   applyTheme();
+  if (!typographyPreview()) applyTypography(getSetting);
 }
 
 function wireHeader() {

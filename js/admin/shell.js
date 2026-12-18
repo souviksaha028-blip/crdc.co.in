@@ -39,6 +39,7 @@ export const NAV = [
   ['admin-courses', 'courses.html', 'Courses', 'courses'],
   ['admin-media', 'media.html', 'Media Library', 'media'],
   ['admin-design', 'design.html', 'Homepage Design Studio', 'design'],
+  ['admin-fonts', 'fonts.html', 'Fonts & typography', 'fonts'],
   ['admin-structure', 'structure.html', 'Site structure', 'structure'],
   ['admin-customers', 'customers.html', 'Customers', 'customers'],
   ['admin-collab-requests', 'collab-requests.html', 'Collaboration requests', 'collaborators'],
@@ -53,7 +54,7 @@ const MODULE = {
   'admin-account': './account.js', 'admin-approvals': './approvals.js', 'admin-activity': './activity.js',
   'admin-journal': './journal.js', 'admin-media': './media.js', 'admin-custom-booking': './custombooking.js',
   'admin-collaborators': './collaborators.js', 'admin-students': './students.js', 'admin-bills': './bills.js',
-  'admin-design': './design.js', 'admin-consultants': './consultants.js', 'admin-structure': './structure.js',
+  'admin-design': './design.js', 'admin-fonts': './fonts.js', 'admin-consultants': './consultants.js', 'admin-structure': './structure.js',
   'admin-gallery': './gallery.js', 'admin-classes': './classes.js', 'admin-paylinks': './paylinks.js', 'admin-emails': './emails.js',
   'admin-collab-requests': './collabrequests.js', 'admin-people': './people.js', 'admin-reviews': './reviews.js',
 };
@@ -64,7 +65,7 @@ const MODULE = {
 const FIXED = [
   ['', ['admin-dashboard', 'admin-approvals', 'admin-activity', 'admin-emails']],
   ['Bookings & clients', ['admin-classes', 'admin-bookings', 'admin-calendar', 'admin-consultants', 'admin-requests', 'admin-paylinks', 'admin-orders', 'admin-bills', 'admin-customers', 'admin-reviews', 'admin-students', 'admin-collab-requests']],
-  ['Website', ['admin-design', 'admin-structure', 'admin-media', 'admin-people', 'admin-settings', 'admin-account']],
+  ['Website', ['admin-design', 'admin-fonts', 'admin-structure', 'admin-media', 'admin-people', 'admin-settings', 'admin-account']],
 ];
 /** Which permission category opens an admin address such as "content.html?c=faqs". */
 const catOf = (href) => {

@@ -43,7 +43,7 @@ export function editorUrl(r) {
     case 'collaborators': return `admin/collaborators.html?${q}`;
     case 'services': case 'service_categories': return `admin/pricing.html?${q}`;
     case 'courses': return `admin/courses.html?${q}`;
-    case 'site_settings': return r.target_id === 'design:home' ? `admin/design.html?${q}` : `admin/settings.html?${q}`;
+    case 'site_settings': return r.target_id === 'design:home' ? `admin/design.html?${q}` : r.target_id === 'typography' ? `admin/fonts.html?${q}` : `admin/settings.html?${q}`;
     case 'import': return 'admin/settings.html';
     default: return null;
   }

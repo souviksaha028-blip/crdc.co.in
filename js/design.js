@@ -16,6 +16,8 @@
    always undo what it did before.
    ========================================================================== */
 import { $, $$, esc, url, thumb, icon, reveal, fmtDate } from './components.js';
+import { canvasHTML, canvasCss, canvasFonts, startSlides, stopSlides } from './canvas.js';
+import { fontStack, ensureFonts } from './typography.js';
 
 /** The homepage's own sections, in their order in index.html (folio numbers follow the order shown). */
 export const BUILTIN = [
@@ -30,10 +32,13 @@ export const FEEDS = [
   ['artwork_categories', 'All artwork categories'], ['collaborators', 'Collaborator stories'], ['students', 'Student Collaboration'],
   ['journal', 'Daily Journal'], ['services', 'Consultancy services'], ['teaching', 'Art classes (teaching services)'], ['classes', 'Upcoming classes & workshops'], ['workshops', 'Workshops & courses'], ['research', 'Research'], ['exhibitions', 'Exhibitions & events'],
 ];
-export const TYPES = { text: 'Text & buttons', image: 'Picture', video: 'Video', feed: 'Live content', spacer: 'Spacer' };
+export const TYPES = { canvas: 'Free layout', text: 'Text & buttons', image: 'Picture', video: 'Video', feed: 'Live content', spacer: 'Spacer' };
 export const SURFACES = [['', 'As designed'], ['marble', 'Marble (light)'], ['ivory', 'Ivory'], ['parchment', 'Parchment'], ['dark', 'Midnight (dark)'], ['lapis', 'Lapis (blue)']];
 const SURFACE_CLASS = { marble: '', ivory: 'is-ivory', parchment: 'is-parchment', dark: 'is-dark', lapis: 'is-lapis' };
 const FONT = { serif: 'var(--f-serif)', sans: 'var(--f-sans)', matra: 'var(--f-matra)' };
+/** A font key as CSS: built-in, or an uploaded font from the published font list. */
+const fontCss = (k, manifest) => FONT[k] || (k ? fontStack(k, manifest) : null);
+let fontManifest = null;   // the published font list, once a design needs an uploaded font
 
 export const builtinLabel = (k) => BUILTIN.find(([x]) => x === k)?.[1] || k;
 export const sectionLabel = (s) => s.label || (s.type === 'builtin' ? builtinLabel(s.key) : s.content?.title || TYPES[s.type] || s.type);
@@ -95,7 +100,7 @@ function bgRules(sel, bg = {}) {
 const hasBg = (bg = {}) => !!(safeUrl(bg.image) || safeUrl(bg.image_mobile) || col(bg.overlay) || (bg.gradient && col(bg.gradient.from) && col(bg.gradient.to)));
 
 /** All CSS for a design. */
-export function designCss(d) {
+export function designCss(d, manifest = fontManifest) {
   const r = [];
   const t = d.theme || {};
   const c = t.colors || {};
@@ -105,14 +110,17 @@ export function designCss(d) {
   if (col(c.nav_text)) r.push(`.site-header.is-solid, .site-header.is-solid.on-dark { color: ${col(c.nav_text)}; }`);
   if (col(c.footer_bg)) r.push(`.site-footer { background: ${col(c.footer_bg)}; }`);
   if (col(c.footer_text)) r.push(`.site-footer, .site-footer a, .site-footer p, .site-footer h2, .site-footer h3 { color: ${col(c.footer_text)}; }`);
-  if (FONT[t.heading_font]) r.push(`#main h1, #main h2, #main h3, #main h4, #main blockquote { font-family: ${FONT[t.heading_font]}; }`);
-  if (FONT[t.body_font]) r.push(`#main { font-family: ${FONT[t.body_font]}; }`);
+  if (fontCss(t.heading_font, manifest)) r.push(`#main h1, #main h2, #main h3, #main h4, #main blockquote { font-family: ${fontCss(t.heading_font, manifest)}; }`);
+  if (fontCss(t.body_font, manifest)) r.push(`#main { font-family: ${fontCss(t.body_font, manifest)}; }`);
   if (num(t.scale, 0.8, 1.3) && t.scale !== 1) r.push(`body[data-page="home"] #main { font-size: ${t.scale * 100}%; }`);
   for (const s of d.sections || []) {
     const st = s.style || {};
     const sel = `#main [data-ds="${s.id}"]`;
     r.push(...colorRules(sel, st.colors));
     r.push(...bgRules(sel, st.bg));
+    if (fontCss(st.heading_font, manifest)) r.push(`${sel} h1, ${sel} h2, ${sel} h3, ${sel} h4, ${sel} blockquote { font-family: ${fontCss(st.heading_font, manifest)}; }`);
+    if (fontCss(st.body_font, manifest)) r.push(`${sel} { font-family: ${fontCss(st.body_font, manifest)}; }`);
+    if (s.type === 'canvas') r.push(canvasCss(s.content || {}, sel, { manifest }));
     const decl = [];
     if (num(st.pad_top, 0, 20) !== null) decl.push(`padding-top: ${st.pad_top}rem`);
     if (num(st.pad_bottom, 0, 20) !== null) decl.push(`padding-bottom: ${st.pad_bottom}rem`);
@@ -179,6 +187,8 @@ function customHTML(s) {
     }
     case 'spacer':
       return '<div class="ds-spacer" aria-hidden="true"></div>';
+    case 'canvas':
+      return canvasHTML(c);
     default: return '';
   }
 }
@@ -261,9 +271,17 @@ function snapshot(main) {
   saved = { order: [...main.children], classes: new Map([...main.children].map((el) => [el, el.className])), hero: document.body.dataset.hero };
 }
 
+/** Uploaded fonts a design uses (theme, sections, free-layout elements). */
+export function usedFontKeys(d) {
+  const k = [d.theme?.heading_font, d.theme?.body_font];
+  for (const s of d.sections || []) { k.push(s.style?.heading_font, s.style?.body_font); if (s.type === 'canvas') k.push(...canvasFonts(s.content || {})); }
+  return [...new Set(k.filter((x) => /^cf-[0-9a-f]{8}$/.test(x || '')))];
+}
+
 /** Undo everything applyDesign() did. */
 export function resetDesign(main = $('#main')) {
   if (!saved) return;
+  stopSlides();
   $$('[data-ds-custom]', main).forEach((el) => el.remove());
   $$('.ds-bg', main).forEach((el) => el.remove());
   for (const el of saved.order) {
@@ -317,6 +335,15 @@ export function applyDesign(d, { main = $('#main'), preview = false, selected = 
   window.crdcHeaderRefresh?.();
   const style = document.createElement('style'); style.id = 'ds-style'; style.textContent = designCss(d);
   document.head.appendChild(style);
+  startSlides(main, { auto: !preview });
+  // Uploaded fonts in the design: load their faces, then write the CSS again with them.
+  const keys = usedFontKeys(d);
+  if (keys.length && keys.some((k) => !fontManifest?.fonts?.some((f) => f.id === k))) {
+    import('./database.js').then(({ getSetting }) => ensureFonts(keys, getSetting)).then((m) => {
+      if (m) fontManifest = m;
+      if (style.isConnected) style.textContent = designCss(d);
+    }).catch((e) => console.warn('[crdc] design fonts', e.message));
+  }
   for (const [el, c] of feeds) {
     feedCards(c).then((cards) => {
       const box = $('[data-ds-feed]', el); if (!box) return;

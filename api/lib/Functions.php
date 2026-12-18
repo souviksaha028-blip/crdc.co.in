@@ -55,6 +55,7 @@ final class Functions
             'collab-requests' => Accounts::route(),
             'bookings' => Bookings::route(),
             'reviews' => Reviews::route(),
+            'fonts' => Fonts::route(),
             default => throw new HttpError(404, 'Function not found'),
         };
     }

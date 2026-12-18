@@ -18,6 +18,7 @@ import { ctx, area, setActions } from './shell.js';
 import { drafts, review, usesDrafts, openDraft, draftBar, draftButtons, wireDraft, historyPanel, statusPill, logVisit } from './review.js';
 import { BUILTIN, FEEDS, TYPES, SURFACES, defaultDesign, sectionLabel, isColor, safeUrl } from '../design.js';
 import { openColorPicker, contrast } from './colorpicker.js';
+import { fontChoices } from '../typography.js';
 
 const KEY = 'design:home';
 const LOCAL = 'crdc-design-work';
@@ -26,7 +27,9 @@ const THEME_COLORS = [['bg', 'Page background'], ['heading', 'Headings'], ['text
   ['button_bg', 'Button'], ['button_text', 'Button text'], ['button_hover_bg', 'Button on hover'], ['button_hover_text', 'Button text on hover'],
   ['border', 'Borders & lines'], ['link_hover', 'Links on hover'], ['nav_bg', 'Navigation bar'], ['nav_text', 'Navigation text'], ['footer_bg', 'Footer'], ['footer_text', 'Footer text']];
 const SECTION_COLORS = THEME_COLORS.slice(0, 11).map(([k, l]) => [k, k === 'bg' ? 'Section background' : l]);
-const FONTS = [['', 'As designed'], ['serif', 'Cormorant Garamond (serif)'], ['sans', 'Hanken Grotesk (sans-serif)'], ['matra', 'CRDC Matra (display)']];
+/** Fonts to choose from: the built-in ones and the uploaded ones that are switched on (Fonts & typography). */
+let fontManifest = null;
+const FONTS = () => [['', 'As designed'], ...fontChoices(fontManifest).map((c) => [c.key, `${c.name}${c.builtin ? '' : ' (uploaded)'}`])];
 const POSITIONS = [['center', 'Centre'], ['top', 'Top'], ['bottom', 'Bottom'], ['left', 'Left'], ['right', 'Right'], ['top left', 'Top left'], ['top right', 'Top right'], ['bottom left', 'Bottom left'], ['bottom right', 'Bottom right']];
 const EXAMPLES = ['Create an elegant art museum homepage', 'Use dark navy, antique gold and warm ivory', 'Make the homepage feel calm and minimal, with more space between sections',
   'Put the Daily Journal and student work near the top', 'Give the opening a darker, more dramatic look'];
@@ -59,7 +62,8 @@ const sec = () => S.work.sections.find((s) => s.id === S.selected) || null;
 // ================================================================= render --
 export async function render() {
   logVisit('admin/design.html', 'design');
-  const live = await getSetting(KEY).catch(() => ({}));
+  const [live, fonts] = await Promise.all([getSetting(KEY).catch(() => ({})), getSetting('fonts').catch(() => ({}))]);
+  fontManifest = fonts;
   S.live = normal(live?.sections?.length ? live : defaultDesign());
   S.work = clone(S.live);
 
@@ -309,6 +313,12 @@ function contentFields(s) {
         + '<p class="small muted">Shows what is published on the website now, and updates by itself.</p>';
     }
     case 'spacer': return `${label}<p class="small muted">Empty space. Set its height in Layout & spacing.</p>`;
+    case 'canvas': {
+      const n = (c.elements || []).length;
+      return `${label}<p class="small">A free layout: ${n} element${n === 1 ? '' : 's'} placed by hand. Tablets: ${c.tablet === 'free' ? 'their own layout' : 'the computer layout, scaled'}. Phones: ${c.mobile === 'free' ? 'their own layout' : 'one column in reading order'}.</p>
+        <button type="button" class="btn small" data-canvas-open>${editable(s) ? 'Open the free-layout editor' : 'Look at the layout'}</button>
+        <p class="small muted mt-1">Drag, resize and align text, pictures, videos, slideshows, buttons and shapes, for computers, tablets and phones separately.</p>`;
+    }
     default: return label;
   }
 }
@@ -321,7 +331,9 @@ function layoutFields(s) {
     + range('style.min_height', st.min_height, 0, 100, 5, 'vh', 'Minimum height (% of the screen)', 0)
     + field('Alignment', select('style.align', st.align || '', [['', 'As designed'], ['left', 'Left'], ['center', 'Centre'], ['right', 'Right']]))
     + field('Width', select('style.width', st.width || '', [['', 'Normal'], ['narrow', 'Narrow'], ['wide', 'Wide'], ['full', 'Full width']]))
-    + check('style.hide_mobile', st.hide_mobile, 'Hide on phones') + check('style.hide_desktop', st.hide_desktop, 'Hide on computers and tablets');
+    + check('style.hide_mobile', st.hide_mobile, 'Hide on phones') + check('style.hide_desktop', st.hide_desktop, 'Hide on computers and tablets')
+    + `<div class="ds-group"><p class="eyebrow mb-0">Fonts in this section</p>${field('Headings', select('style.heading_font', st.heading_font || '', FONTS()))}${field('Text', select('style.body_font', st.body_font || '', FONTS()))}
+      <small class="muted">Upload fonts and set the whole website's type in <a href="${url('admin/fonts.html')}">Fonts &amp; typography</a>.</small></div>`;
 }
 
 function bgFields(s) {
@@ -363,8 +375,8 @@ function themePane() {
     <fieldset ${ro ? 'disabled' : ''} class="ds-fields">
     <p class="small muted">These apply to the whole homepage. A section’s own colours (Edit section → Colours) win over these.</p>
     <div class="cp-fields">${THEME_COLORS.map(([k, l]) => colourBtn(`theme.colors.${k}`, t.colors?.[k], l)).join('')}</div>${contrastNotes(t.colors || {})}
-    ${field('Heading font', `<select data-tk="heading_font">${FONTS.map(([o, l]) => `<option value="${o}" ${(t.heading_font || '') === o ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`)}
-    ${field('Body font', `<select data-tk="body_font">${FONTS.map(([o, l]) => `<option value="${o}" ${(t.body_font || '') === o ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`)}
+    ${field('Heading font', `<select data-tk="heading_font">${FONTS().map(([o, l]) => `<option value="${o}" ${(t.heading_font || '') === o ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`)}
+    ${field('Body font', `<select data-tk="body_font">${FONTS().map(([o, l]) => `<option value="${o}" ${(t.body_font || '') === o ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`)}
     <div class="ds-range"><span>Text size</span><input type="range" min="0.8" max="1.3" step="0.05" value="${t.scale ?? 1}" data-tk="scale"><output>${Math.round((t.scale ?? 1) * 100)}%</output></div>
     <div class="ds-group"><p class="eyebrow mb-0">Saved palettes</p>
       ${S.work.palettes.map((p, i) => `<div class="cp-list"><span class="small">${esc(p.name)} <button type="button" class="link small" data-pal-rm="${i}">remove</button></span><div>${p.colors.map((c, j) => `<button type="button" class="cp-swatch" style="--c:${esc(c)}" data-pal-colour="${i}.${j}" title="${esc(c)} (click to remove)"></button>`).join('')}</div></div>`).join('') || '<p class="small muted">None yet. In any colour picker, “Add to palette” saves a colour here.</p>'}
@@ -425,7 +437,12 @@ function wire() {
       const add = t.closest('[data-add]');
       if (add) {
         const type = add.dataset.add;
-        const content = { text: { title: 'A new heading', text: 'Write the text here.' }, image: { layout: 'left', title: 'A new heading' }, video: { title: 'A new video' }, feed: { source: 'artworks', limit: 4, layout: 'grid', title: 'Featured artworks' }, spacer: {} }[type];
+        const content = { text: { title: 'A new heading', text: 'Write the text here.' }, image: { layout: 'left', title: 'A new heading' }, video: { title: 'A new video' }, feed: { source: 'artworks', limit: 4, layout: 'grid', title: 'Featured artworks' }, spacer: {},
+          canvas: { width: 'contained', tablet: 'scale', mobile: 'stack', h: { d: 560 }, elements: [
+            { id: 'e1', type: 'text', tag: 'h2', text: 'A new heading', size: { d: 56 }, box: { d: { x: 8, y: 18, w: 55, h: 20, z: 1 } } },
+            { id: 'e2', type: 'text', tag: 'p', text: 'Write the text here. Drag anything to move it, and drag its corners to resize it.', size: { d: 20 }, box: { d: { x: 8, y: 42, w: 45, h: 22, z: 2 } } },
+            { id: 'e3', type: 'button', label: 'Find out more', href: 'about.html', style: 'solid', size: { d: 13 }, box: { d: { x: 8, y: 70, w: 18, h: 9, z: 3 } } },
+            { id: 'e4', type: 'shape', fill: '#b0935a33', radius: 2, box: { d: { x: 62, y: 12, w: 30, h: 76, z: 0 } } }] } }[type];
         const s = { id: newId(type), type, hidden: false, locked: false, content, style: type === 'spacer' ? { min_height: 10 } : {} };
         const at = S.work.sections.findIndex((x) => x.id === S.selected);
         S.work.sections.splice(at < 0 ? S.work.sections.length : at + 1, 0, s);
@@ -438,6 +455,12 @@ function wire() {
       if (t.closest('[data-gradient]')) { set(sec(), 'style.bg.gradient', { from: '#0d153000', to: '#0d1530cc', angle: 180 }); return changed({ redraw: true }); }
       if (t.closest('[data-btn-add]')) { const c = sec().content; c.buttons = [...(c.buttons || []), { label: 'Read more', href: 'pages/about/about.html', style: 'solid' }]; return changed({ redraw: true }); }
       const brm = t.closest('[data-btn-rm]'); if (brm) { sec().content.buttons.splice(+brm.dataset.btnRm, 1); return changed({ redraw: true }); }
+      if (t.closest('[data-canvas-open]')) {
+        const s = sec(); const { openCanvasEditor } = await import('./canvas.js');
+        return openCanvasEditor(s, { readonly: !editable(s), canMedia: canMediaHere(),
+          onChange: (c) => { const cur = S.work.sections.find((x) => x.id === s.id); if (cur) { cur.content = c; changed(); } },
+          onClose: () => draw() });
+      }
       const up = t.closest('[data-upload]'); if (up) return upload(up.dataset.upload, up.dataset.kind);
       const re = t.closest('[data-reedit]'); if (re) return reedit(re.dataset.reedit);
       const cb = t.closest('[data-colour]'); if (cb) return pickColour(cb);

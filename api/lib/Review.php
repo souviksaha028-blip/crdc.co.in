@@ -520,6 +520,7 @@ final class Review
             if (!is_array($data)) throw new HttpError(400, 'The section content is missing');
             if ($target === 'tax') foreach (Access::BANK_KEYS as $k) unset($data[$k]);   // bank account, UPI and signature stay administrator-only
             if ($target === Design::KEY) return Design::clean($data);   // only known section types, colours and safe addresses
+            if ($target === Fonts::TYPO_KEY) return Fonts::cleanTypography($data);   // only real weights and styles
             return $data;
         }
         if (!is_array($data) || array_is_list($data)) throw new HttpError(400, 'The draft content is missing');
