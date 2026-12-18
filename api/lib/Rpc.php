@@ -12,12 +12,14 @@ final class Rpc
         $a = Http::method() === 'POST' ? Http::json() : array_column(Http::query(), 1, 0);
         $str = fn(string $k) => is_scalar($a[$k] ?? null) ? (string) $a[$k] : '';
         $signedIn = fn() => Ctx::requireUser();
+        // Booking page options (addendum C): a teacher the client chose, a demo class.
+        $bookOpt = fn() => ['consultant_id' => Db::isUuid($str('p_consultant')) ? $str('p_consultant') : null, 'demo' => $str('p_demo') === 'true' || $str('p_demo') === '1'];
 
         $result = match ($name) {
             // visitors and signed-in users
-            'get_available_slots' => Booking::availableSlots($str('p_service'), $str('p_date')),
+            'get_available_slots' => Booking::availableSlots($str('p_service'), $str('p_date'), $bookOpt()),
             'get_available_dates' => Booking::availableDates($str('p_service'), $str('p_from'), $str('p_to')),
-            'get_booking_calendar' => Booking::calendar($str('p_service'), $str('p_month')),
+            'get_booking_calendar' => Booking::calendar($str('p_service'), $str('p_month'), $bookOpt()),
             'track_view' => self::trackView($str('p_path'), $str('p_ref'), $str('p_visitor')),
             'is_staff' => Ctx::isStaff(),
             'is_admin' => Ctx::isAdmin(),

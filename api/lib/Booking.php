@@ -112,6 +112,7 @@ final class Booking
     {
         $tz = self::tz($cfg);
         $today = new \DateTimeImmutable(self::today($cfg), $tz);
+        if (!empty($s['_staff'])) return $today->modify('+366 days')->format('Y-m-d');   // staff book for a customer: a year ahead
         $window = (int) ($s['window_days'] ?? 0) ?: (int) $cfg['max_advance_days'];
         $last = $today->modify("+$window days");
         $end = match ($cfg['release_mode'] ?? 'rolling') {
@@ -202,6 +203,12 @@ final class Booking
     /** Consultants who may take this service: [fixed one] / [the automatic pool] / null (unassigned: the whole studio). */
     public static function pool(array $s, array $cfg): ?array
     {
+        if (!empty($s['_pick'])) {
+            // The client (or staff) chose a teacher or consultant: only them, and only if they take this service.
+            $c = Db::one('SELECT c.* FROM consultants c WHERE c.id = ? AND c.is_active = 1 AND (c.id = ? OR EXISTS (SELECT 1 FROM consultant_services cs WHERE cs.consultant_id = c.id AND cs.service_id = ?))',
+                [$s['_pick'], $s['consultant_id'] ?? '', $s['id']]);
+            return $c ? [Db::out('consultants', $c)] : [];
+        }
         if (!empty($s['consultant_id'])) {
             $c = Db::one('SELECT * FROM consultants WHERE id = ? AND is_active = 1', [$s['consultant_id']]);
             if ($c) return [Db::out('consultants', $c)];
@@ -343,18 +350,41 @@ final class Booking
         return $out;
     }
 
+    /**
+     * The service as one booking sees it (addendum C):
+     *   consultant_id - a teacher the client chose (only where the service lets clients choose; staff may always choose);
+     *   demo          - a demo class: its own length;
+     *   staff         - staff booking for a customer: no minimum notice, a year ahead, release rules do not apply.
+     * Keys starting with _ never reach the database.
+     */
+    public static function variant(array $s, array $opt): array
+    {
+        $staff = !empty($opt['staff']);
+        $pick = is_string($opt['consultant_id'] ?? null) && Db::isUuid($opt['consultant_id']) ? $opt['consultant_id'] : null;
+        if ($pick && !$staff && ($s['teacher_choice'] ?? 'assign') === 'assign') self::raise('This service does not let you choose your teacher or consultant.');
+        if ($pick) $s['_pick'] = $pick;
+        if (!empty($opt['demo'])) {
+            if ($s['format'] !== 'appointment' || ($s['demo'] ?? 'none') === 'none') self::raise('This service has no demo class.');
+            $s['duration_min'] = (int) ($s['demo_duration_min'] ?: $s['duration_min']);
+            $s['_demo'] = true;
+        }
+        if ($staff) { $s['_staff'] = true; $s['min_notice_hours'] = 0; }
+        return $s;
+    }
+
     /** Free appointment times (or class sessions) for one service on one date, for the booking page. */
-    public static function availableSlots(string $serviceId, string $date): array
+    public static function availableSlots(string $serviceId, string $date, array $opt = []): array
     {
         if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) return [];
         $s = self::service($serviceId);
         if (!$s) return [];
+        $s = self::variant($s, $opt);
         $cfg = self::settings();
         if ($s['format'] !== 'appointment') return self::classSessions($s, $date, $cfg);
         $names = self::consultantNames();
         return array_map(function ($x) use ($s, $names) {
             $o = ['starts_at' => Db::isoOut($x['start']->format('Y-m-d H:i:s.u')), 'ends_at' => Db::isoOut($x['end']->format('Y-m-d H:i:s.u'))];
-            if (!empty($s['consultant_id']) && $x['free']) $o['consultant'] = $names[$x['free'][0]] ?? null;   // a fixed consultant is shown
+            if ((!empty($s['consultant_id']) || !empty($s['_pick'])) && $x['free']) $o['consultant'] = $names[$x['free'][0]] ?? null;   // a fixed or chosen consultant is shown
             return $o;
         }, self::daySlots($s, $date, $cfg));
     }
@@ -380,10 +410,11 @@ final class Booking
 
     // ------------------------------------------------------ the calendar --
     /** One month of the booking calendar with the state of every date (see the top of this section). */
-    public static function calendar(string $serviceId, string $month): array
+    public static function calendar(string $serviceId, string $month, array $opt = []): array
     {
         $s = self::service($serviceId);
         if (!$s || !preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $month)) throw new HttpError(400, 'Choose a service and a month', 'P0001');
+        $s = self::variant($s, $opt);
         $cfg = self::settings();
         $today = self::today($cfg);
         $last = self::lastOpenDate($cfg, $s);
@@ -501,23 +532,69 @@ final class Booking
     }
 
     // -------------------------------------------------------------- holds --
-    /**
-     * create_booking_hold: reserve an appointment time, a class session or a course place for payment.
-     * $opt: session_id (classes and courses), pay_option ('deposit' | 'full'), participant ['name', 'age'].
-     */
+    /** create_booking_hold for one time (older callers): the first booking of createBooking. */
     public static function createHold(string $userId, string $serviceId, string $start, string $mode, string $name, string $email,
                                       string $phone, string $tz, string $requirement, array $attachments, array $opt = []): array
     {
-        return Db::tx(function () use ($userId, $serviceId, $start, $mode, $name, $email, $phone, $tz, $requirement, $attachments, $opt) {
+        return self::createBooking($userId, $serviceId, [$start], $mode, $name, $email, $phone, $tz, $requirement, $attachments, $opt)[0];
+    }
+
+    /**
+     * Reserve one or more appointment times (a multi-day booking), a class session or a course place.
+     * Every time is checked and written in one transaction under the booking lock, so a group is booked
+     * whole or not at all, and never overlaps another booking or itself.
+     * $opt:
+     *   session_id (classes and courses), pay_option ('deposit' | 'full'), participant ['name', 'age'], city_id,
+     *   consultant_id  - the teacher or consultant the client chose (services that allow it),
+     *   type           - 'regular' | 'demo' (a paid or free demo class, as the service is set up),
+     *   pay_method     - 'online' (Razorpay) | 'cash' (paid at CRDC; counted only when staff confirm it),
+     *   staff          - true when staff book for a customer (Bookings::staffCreate): pay_method may also be 'none',
+     *                    amount_paise sets the price of each session, created_by is the staff member.
+     * Returns the bookings, in time order; a group shares group_id and is paid through the first one.
+     */
+    public static function createBooking(?string $userId, string $serviceId, array $starts, string $mode, string $name, string $email,
+                                         string $phone, string $tz, string $requirement, array $attachments, array $opt = []): array
+    {
+        return Db::tx(function () use ($userId, $serviceId, $starts, $mode, $name, $email, $phone, $tz, $requirement, $attachments, $opt) {
             $cfg = self::settings(true);
             self::expireStaleHolds();
             self::resetCache();
-            $s = self::service($serviceId);
-            if (!$s) self::raise('Service not available');
-            if ($s['pricing_type'] === 'quote') self::raise('This service is priced by quotation. Please send an enquiry.');
+            $staff = !empty($opt['staff']);
+            $base = self::service($serviceId, !$staff);
+            if (!$base) self::raise('Service not available');
+            $demo = ($opt['type'] ?? 'regular') === 'demo';
+            $pick = is_string($opt['consultant_id'] ?? null) && $opt['consultant_id'] !== '' ? $opt['consultant_id'] : null;
+            if ($pick !== null && !Db::isUuid($pick)) self::raise('Choose a teacher from the list.');
+            if (!$staff && !$pick && ($base['teacher_choice'] ?? 'assign') === 'choose' && $base['format'] === 'appointment') self::raise('Choose your teacher first.');
+            $s = self::variant($base, ['consultant_id' => $pick, 'demo' => $demo, 'staff' => $staff]);
+
+            // What each session costs, and how it is paid.
+            $method = (string) ($opt['pay_method'] ?? 'online');
+            if (!in_array($method, $staff ? ['online', 'cash', 'none'] : ['online', 'cash'], true)) self::raise('Choose how to pay.');
+            if ($method === 'cash' && !$staff && empty($base['cash_allowed'])) self::raise('This service is paid online only.');
             $pay = ($opt['pay_option'] ?? null) === 'full' ? 'full' : 'deposit';
-            $amount = self::serviceCharge($s, $pay);
-            if ($amount === null) self::raise('This service has no price set. Please send an enquiry.');
+            if ($staff && isset($opt['amount_paise']) && $opt['amount_paise'] !== null && $opt['amount_paise'] !== '') {
+                $amount = filter_var($opt['amount_paise'], FILTER_VALIDATE_INT);
+                if ($amount === false || $amount < 0 || $amount > 100000000) self::raise('Enter the price of each session in rupees.');
+            } elseif ($demo) {
+                $amount = $base['demo'] === 'free' ? 0 : (int) ($base['demo_price_paise'] ?? 0);
+                if ($base['demo'] === 'paid' && $amount <= 0) self::raise('The demo class has no price set. Please send an enquiry.');
+            } else {
+                if ($base['pricing_type'] === 'quote') self::raise('This service is priced by quotation. Please send an enquiry.');
+                $amount = self::serviceCharge($base, $pay);
+                if ($amount === null) self::raise('This service has no price set. Please send an enquiry.');
+            }
+            if ($method === 'none' && $amount > 0) self::raise('A booking without payment must have the price 0.');
+            if ($amount === 0) $method = 'none';
+            if ($method === 'online' && $staff) self::raise('For online payment, create a custom booking: it sends the client a private payment link.');
+
+            // Demo classes: as many per client and service as the service allows (1 by default).
+            if ($demo) {
+                $limit = max(1, (int) ($base['demo_limit'] ?? 1));
+                $who = $userId ? ['user_id = ?', $userId] : ['LOWER(customer_email) = ?', strtolower($email)];
+                $had = (int) Db::value("SELECT COUNT(*) FROM bookings WHERE {$who[0]} AND service_id = ? AND booking_type = 'demo' AND status NOT IN ('cancelled','expired','rejected')", [$who[1], $base['id']]);
+                if ($had >= $limit) self::raise($limit === 1 ? 'You have already booked the demo class for this service.' : "You have already booked $limit demo classes for this service.");
+            }
 
             // Age requirement (children's and other age-limited classes): who will attend, and their age.
             $participant = null;
@@ -531,14 +608,22 @@ final class Booking
                 }
                 $participant = ['name' => $pName, 'age' => $age];
             }
+            // Online: held for payment. Cash: waits for approval (staff bookings are approved by the person making them); the
+            // money counts only when someone allowed to confirms it was received. Free: approval as for paid bookings.
+            $status = match ($method) {
+                'online' => 'pending_payment',
+                'cash' => $staff ? 'confirmed' : 'pending_approval',
+                default => $staff ? 'confirmed' : (self::needsApproval($base, $cfg) ? 'pending_approval' : 'confirmed'),
+            };
             $row = [
-                'user_id' => $userId, 'service_id' => $s['id'], 'service_title' => $s['title'],
+                'user_id' => $userId, 'service_id' => $base['id'], 'service_title' => $base['title'] . ($demo ? ' — demo class' : ''),
                 'customer_name' => mb_substr($name, 0, 200), 'customer_email' => mb_substr($email, 0, 200), 'customer_phone' => mb_substr($phone, 0, 40) ?: null,
                 'customer_timezone' => mb_substr($tz, 0, 64) ?: null, 'requirement' => mb_substr($requirement, 0, 5000) ?: null, 'attachments' => array_values($attachments),
-                'amount_paise' => $amount, 'currency' => $s['currency'], 'participant' => $participant, 'pay_option' => $s['payment_choice'] === 'choice' ? $pay : null,
-                'status' => $amount > 0 ? 'pending_payment' : (self::needsApproval($s, $cfg) ? 'pending_approval' : 'confirmed'),
-                'payment_status' => $amount > 0 ? 'unpaid' : 'not_required',
-                'hold_expires_at' => Db::utc(new \DateTimeImmutable('+' . (int) $cfg['hold_minutes'] . ' minutes')),
+                'amount_paise' => $amount, 'currency' => $base['currency'], 'participant' => $participant,
+                'pay_option' => !$demo && $base['payment_choice'] === 'choice' && $method !== 'none' ? $pay : null,
+                'status' => $status, 'payment_status' => $method === 'none' ? 'not_required' : 'unpaid', 'payment_method' => $method,
+                'booking_type' => $demo ? 'demo' : 'regular', 'created_by' => $staff ? ($opt['created_by'] ?? null) : null,
+                'hold_expires_at' => $method === 'online' ? Db::utc(new \DateTimeImmutable('+' . (int) $cfg['hold_minutes'] . ' minutes')) : null,
             ];
 
             if ($s['format'] !== 'appointment') {
@@ -557,31 +642,47 @@ final class Booking
                 if ($when < (new \DateTimeImmutable('now'))->modify("+$notice hours")) self::raise('SLOT_UNAVAILABLE: This class starts too soon to book online.');
                 if ($when->setTimezone(self::tz($cfg))->format('Y-m-d') > self::lastOpenDate($cfg, $s)) self::raise('SLOT_UNAVAILABLE: Bookings for this date open soon.');
                 if (self::seatsTaken($course ? null : $x['id'], $series['id']) + 1 > (int) $series['capacity']) self::raise('SLOT_UNAVAILABLE: This class is full.');
-                return Store::insert('bookings', $row + [
+                return [Store::insert('bookings', $row + [
                     'mode' => $series['mode'], 'session_id' => $course ? null : $x['id'], 'series_id' => $series['id'], 'seats' => 1,
                     'starts_at' => Db::utc((string) $x['starts_at']), 'ends_at' => Db::utc((string) $x['ends_at']), 'blocked_until' => Db::utc((string) $x['ends_at']),
                     'consultant_id' => $series['consultant_id'], 'assigned_at' => $series['consultant_id'] ? Db::now() : null,
-                ]);
+                ])];
             }
 
             if (!in_array($mode, (array) $s['modes'], true)) self::raise('This service is not offered ' . str_replace('_', '-', $mode));
-            $when = Db::parseTime($start);
-            // In person: an open city that offers this service on that date (Cities.php), when CRDC has cities.
-            if ($mode === 'in_person') {
-                $city = Cities::forBooking($s['id'], is_string($opt['city_id'] ?? null) ? $opt['city_id'] : null, $when->setTimezone(self::tz($cfg))->format('Y-m-d'));
-                if ($city) $row['city_id'] = $city['id'];
-            }
-            $slot = self::findSlot($s, $when, $cfg);
-            if (!$slot) self::raise('SLOT_UNAVAILABLE: This time is no longer available. Please choose another slot.');
-            $consultant = $slot['free'] !== null ? self::pickConsultant($slot['free'], $when, $cfg) : null;
+            // Several times: as many as the service allows in one booking; a demo class is always one.
+            $starts = array_values(array_unique(array_filter(array_map(fn($x) => is_string($x) ? trim($x) : '', $starts))));
+            $max = $demo ? 1 : max(1, (int) ($base['max_sessions'] ?? 1));
+            if (!$starts) self::raise('Choose a date and time');
+            if (count($starts) > $max) self::raise($max === 1 ? 'This service is booked one session at a time.' : "Choose at most $max sessions in one booking.");
+            $times = array_map(fn($x) => Db::parseTime($x), $starts);
+            usort($times, fn($a, $b) => $a <=> $b);
             $buffer = (int) ($s['buffer_min'] ?? $cfg['buffer_min']);
-            $startsAt = Db::utc($when);
-            $blocked = Db::utc($when->modify('+' . ((int) $s['duration_min'] + $buffer) . ' minutes'));
-            if (self::overlaps($startsAt, $blocked, null, $consultant)) self::raise('SLOT_UNAVAILABLE: This time was just taken. Please choose another slot.');
-            return Store::insert('bookings', $row + [
-                'mode' => $mode, 'starts_at' => $startsAt, 'ends_at' => Db::utc($when->modify('+' . (int) $s['duration_min'] . ' minutes')), 'blocked_until' => $blocked,
-                'consultant_id' => $consultant, 'assigned_at' => $consultant ? Db::now() : null,
-            ]);
+            $group = count($times) > 1 ? Db::uuid() : null;
+            $out = [];
+            $prev = null;
+            foreach ($times as $i => $when) {
+                $extra = [];
+                // In person: an open city that offers this service on that date (Cities.php), when CRDC has cities.
+                if ($mode === 'in_person') {
+                    $city = Cities::forBooking($s['id'], is_string($opt['city_id'] ?? null) ? $opt['city_id'] : null, $when->setTimezone(self::tz($cfg))->format('Y-m-d'));
+                    if ($city) $extra['city_id'] = $city['id'];
+                }
+                $slot = self::findSlot($s, $when, $cfg);
+                $at = count($times) > 1 ? ' (' . $when->setTimezone(self::tz($cfg))->format('d M, H:i') . ')' : '';
+                if (!$slot) self::raise("SLOT_UNAVAILABLE: This time is no longer available$at. Please choose another slot.");
+                // The same teacher for every session of a group when they are free (the earlier sessions are already written).
+                $consultant = $slot['free'] === null ? null : ($prev && in_array($prev, $slot['free'], true) ? $prev : self::pickConsultant($slot['free'], $when, $cfg));
+                $startsAt = Db::utc($when);
+                $blocked = Db::utc($when->modify('+' . ((int) $s['duration_min'] + $buffer) . ' minutes'));
+                if (self::overlaps($startsAt, $blocked, null, $consultant)) self::raise("SLOT_UNAVAILABLE: This time was just taken$at. Please choose another slot.");
+                $out[] = Store::insert('bookings', $row + $extra + [
+                    'mode' => $mode, 'starts_at' => $startsAt, 'ends_at' => Db::utc($when->modify('+' . (int) $s['duration_min'] . ' minutes')), 'blocked_until' => $blocked,
+                    'consultant_id' => $consultant, 'assigned_at' => $consultant ? Db::now() : null, 'group_id' => $group, 'group_seq' => $group ? $i + 1 : null,
+                ]);
+                $prev = $consultant;
+            }
+            return $out;
         });
     }
 

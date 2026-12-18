@@ -2372,4 +2372,132 @@ await step('staff directory: real counts, sections per person and the history of
   await denied(manage(quinn, { action: 'directory' }), 'reviewers cannot open the directory');
 });
 
+// ------------------------------------------------- addendum C: Book a Teacher, demo, cash, multi-day --
+const bkf = (c, body) => c.functions.invoke('bookings', { body });
+const slotsOf = async (service, date, extra = {}) => ok(await anon.rpc('get_available_slots', { p_service: service, p_date: date, ...extra }));
+let pc, pat, patId;
+const pcDays = [];
+await step('Book a Teacher: clients choose a teacher, see only their times, and book several days with one payment', async () => {
+  ok(await settings(boss, { approval_all: false, auto_assign: false, max_advance_days: 40, release_mode: 'rolling', release_until: null, min_notice_hours: 24 }));
+  pc = ok(await boss.from('services').insert({ slug: 'pc-teacher', title: 'Book a Teacher — Hobby', duration_min: 60, price_paise: 80000, modes: ['online'],
+    teacher_choice: 'choose', max_sessions: 3, demo: 'free', demo_duration_min: 30, cash_allowed: true }).select().single());
+  ok(await boss.from('consultant_services').insert([{ consultant_id: ravi.id, service_id: pc.id }, { consultant_id: sita.id, service_id: pc.id }]));
+  pat = client();
+  ok(await pat.auth.signUp({ email: 'pat@example.com', password: pw, options: reg('Pat') }));
+  ok(await pat.auth.signInWithPassword({ email: 'pat@example.com', password: pw }));
+  patId = (await pat.auth.getUser()).data.user.id;
+  const t = ok(await bkf(anon, { action: 'teachers', service_id: pc.id }));
+  assert.equal(t.choice, 'choose');
+  assert.deepEqual(t.teachers.map((x) => x.name), ['Ravi', 'Sita'], 'only teachers linked to the service');
+  assert.ok(t.teachers.every((x) => !('email' in x) && !('phone' in x)), 'no contact details');
+  // Days with free times for Ravi, well inside the window
+  for (let i = 25; i < 40 && pcDays.length < 4; i++) if ((await slotsOf(pc.id, ist(i), { p_consultant: ravi.id })).length) pcDays.push(ist(i));
+  assert.equal(pcDays.length, 4);
+  const first = (await slotsOf(pc.id, pcDays[0], { p_consultant: ravi.id }))[0];
+  assert.equal(first.consultant, 'Ravi', 'the chosen teacher is shown on each time');
+  assert.equal((await slotsOf(pc.id, pcDays[0], { p_consultant: uma.id })).length, 0, 'a teacher who does not take the service has no times');
+  assert.match(await msgOf(await hold(pat, { service_id: pc.id, starts_at: first.starts_at })), /Choose your teacher/);
+  // Leave: Ravi is away on the second day; a group with that day is refused whole
+  ok(await boss.from('availability_exceptions').insert({ date: pcDays[1], kind: 'blocked', consultant_id: ravi.id, note: 'Leave' }));
+  assert.equal((await slotsOf(pc.id, pcDays[1], { p_consultant: ravi.id })).length, 0);
+  const sitaDay1 = (await slotsOf(pc.id, pcDays[1], { p_consultant: sita.id }))[0];
+  assert.ok(sitaDay1, 'the other teacher is still free that day');
+  const pick = async (d) => (await slotsOf(pc.id, d, { p_consultant: ravi.id }))[0].starts_at;
+  const before = await mysql(`SELECT COUNT(*) FROM bookings WHERE user_id = '${patId}'`);
+  const bad = await hold(pat, { service_id: pc.id, consultant_id: ravi.id, starts: [await pick(pcDays[0]), sitaDay1.starts_at] });
+  assert.equal(await codeOf(bad), 'SLOT_UNAVAILABLE');
+  assert.equal(await mysql(`SELECT COUNT(*) FROM bookings WHERE user_id = '${patId}'`), before, 'nothing of a refused group is kept');
+  assert.match(await msgOf(await hold(pat, { service_id: pc.id, consultant_id: ravi.id, starts: [pcDays[0], pcDays[2], pcDays[3], pcDays[1]].map((d) => `${d}T05:00:00Z`) })), /at most 3/);
+  // Three days with Ravi: one payment for all three
+  const starts = [await pick(pcDays[0]), await pick(pcDays[2]), await pick(pcDays[3])];
+  const r = ok(await hold(pat, { service_id: pc.id, consultant_id: ravi.id, starts }));
+  assert.equal(r.checkout.amount, 240000, 'the total of the three sessions');
+  assert.equal(r.booking.sessions, 3);
+  const rows = ok(await admin.from('bookings').select('*').eq('user_id', patId).order('starts_at'));
+  assert.equal(rows.length, 3);
+  assert.ok(rows.every((x) => x.group_id && x.group_id === rows[0].group_id && x.consultant_id === ravi.id && x.status === 'pending_payment'));
+  // Nobody else gets Ravi at those times, but Sita is still free then
+  assert.equal(await codeOf(await hold(bob, { service_id: pc.id, consultant_id: ravi.id, starts_at: starts[1] })), 'SLOT_UNAVAILABLE');
+  assert.ok((await slotsOf(pc.id, pcDays[2], { p_consultant: sita.id })).some((x) => x.starts_at === starts[1]));
+  const paid = await payHold(pat, r);
+  assert.equal(paid.status, 'paid');
+  const after = ok(await admin.from('bookings').select('status, payment_status').eq('group_id', rows[0].group_id));
+  assert.ok(after.every((x) => x.status === 'confirmed' && x.payment_status === 'paid'), 'every session is confirmed by the one payment');
+  assert.equal(await mysql(`SELECT JSON_LENGTH(items) FROM invoices WHERE ref_id = '${rows[0].id}'`), '3', 'one invoice line per session');
+  const g = ok(await bkf(pat, { action: 'group', booking_id: rows[1].id }));
+  assert.equal(g.sessions.length, 3);
+  assert.equal((await bkf(bob, { action: 'group', booking_id: rows[1].id })).error?.context?.status, 404, 'not someone else’s');
+  const mail = await mailTo('pat@example.com', /booking is confirmed/i);
+  assert.ok(mail && starts.every((x) => mail.HTML.includes(new Date(x).toLocaleString('en-GB', { timeZone: 'Asia/Kolkata', day: 'numeric' }))), 'the email lists the sessions');
+});
+
+let cashBk;
+await step('demo classes (free or paid, one per client) and cash that counts only when staff confirm it', async () => {
+  const d = pcDays[1];
+  const demo = (await slotsOf(pc.id, d, { p_consultant: sita.id, p_demo: true }))[0];
+  assert.equal(Date.parse(demo.ends_at) - Date.parse(demo.starts_at), 30 * 60e3, 'a demo class has its own length');
+  const fr = ok(await hold(pat, { service_id: pc.id, consultant_id: sita.id, starts_at: demo.starts_at, booking_type: 'demo' }));
+  assert.equal(fr.free, true);
+  const db = ok(await admin.from('bookings').select('*').eq('id', fr.booking.id).single());
+  assert.deepEqual([db.booking_type, db.amount_paise, db.payment_status, db.payment_method, db.status], ['demo', 0, 'not_required', 'none', 'confirmed']);
+  assert.equal(Number(await mysql(`SELECT COUNT(*) FROM payments WHERE ref_id = '${db.id}'`)), 0, 'no payment for a free demo');
+  assert.match(await msgOf(await hold(pat, { service_id: pc.id, consultant_id: sita.id, starts_at: (await slotsOf(pc.id, pcDays[3], { p_consultant: sita.id, p_demo: true }))[0].starts_at, booking_type: 'demo' })), /already booked the demo/);
+  assert.match(await msgOf(await hold(pat, { service_id: p7.id, starts_at: (await slotsOf(p7.id, ist(3)))[0]?.starts_at || `${ist(3)}T05:00:00Z`, booking_type: 'demo' })), /no demo class/);
+  ok(await boss.from('services').update({ demo: 'paid', demo_price_paise: 20000 }).eq('id', pc.id));
+  const pd = ok(await hold(bob, { service_id: pc.id, consultant_id: sita.id, starts_at: (await slotsOf(pc.id, pcDays[3], { p_consultant: sita.id, p_demo: true }))[0].starts_at, booking_type: 'demo' }));
+  assert.equal(pd.checkout.amount, 20000, 'a paid demo class has its own price');
+  // Cash: booked, waits for approval, stays unpaid
+  const cs = (await slotsOf(pc.id, d, { p_consultant: sita.id })).at(-1);
+  const c = ok(await hold(pat, { service_id: pc.id, consultant_id: sita.id, starts_at: cs.starts_at, pay_method: 'cash' }));
+  assert.equal(c.cash, true);
+  cashBk = ok(await admin.from('bookings').select('*').eq('id', c.booking.id).single());
+  assert.deepEqual([cashBk.status, cashBk.payment_status, cashBk.payment_method, cashBk.hold_expires_at], ['pending_approval', 'unpaid', 'cash', null]);
+  assert.equal(Number(await mysql(`SELECT COUNT(*) FROM payments WHERE ref_id = '${cashBk.id}'`)), 0);
+  assert.ok(await mailTo('pat@example.com', /awaiting approval/i), 'the client is told how to pay');
+  ok(await boss.from('services').update({ cash_allowed: false }).eq('id', pc.id));
+  assert.match(await msgOf(await hold(bob, { service_id: pc.id, consultant_id: sita.id, starts_at: (await slotsOf(pc.id, pcDays[3], { p_consultant: sita.id })).at(-1).starts_at, pay_method: 'cash' })), /paid online only/);
+  // Nobody marks it paid by editing the booking, not even the administrator
+  await denied(boss.from('bookings').update({ payment_status: 'paid' }).eq('id', cashBk.id).select(), 'payment status');
+  await denied(boss.from('bookings').update({ amount_paise: 1 }).eq('id', cashBk.id).select(), 'the price');
+  // Confirming cash needs its own permission and the exact amount
+  assert.equal((await bkf(nina, { action: 'cash_confirm', booking_id: cashBk.id, amount_paise: 80000 })).error?.context?.status, 403);
+  ok(await manage(boss, { action: 'update', user_id: ninaId, category: 'bookings', actions: ['bookings.view', 'bookings.cash', 'bookings.create'] }));
+  assert.match(await msgOf(await bkf(nina, { action: 'cash_confirm', booking_id: cashBk.id, amount_paise: 8000 })), /must be/);
+  const cc = ok(await bkf(nina, { action: 'cash_confirm', booking_id: cashBk.id, amount_paise: 80000, receipt: 'R-17' }));
+  assert.ok(cc.invoice, 'an invoice is issued');
+  const now = ok(await admin.from('bookings').select('payment_status, cash_confirmed_by, cash_receipt').eq('id', cashBk.id).single());
+  assert.deepEqual([now.payment_status, now.cash_confirmed_by, now.cash_receipt], ['paid', ninaId, 'R-17']);
+  assert.equal(await mysql(`SELECT CONCAT(method, ',', status, ',', amount_paise) FROM payments WHERE ref_id = '${cashBk.id}'`), 'cash,paid,80000');
+  assert.equal(Number(await mysql(`SELECT COUNT(*) FROM audit_log WHERE action = 'payment.cash_received' AND actor = '${ninaId}'`)), 1, 'who received it is logged');
+  assert.ok(await mailTo('pat@example.com', /^Invoice/), 'the invoice is emailed');
+  assert.match(await msgOf(await bkf(nina, { action: 'cash_confirm', booking_id: cashBk.id, amount_paise: 80000 })), /already recorded/);
+  // A cash refund is recorded without Razorpay
+  const payId = await mysql(`SELECT id FROM payments WHERE ref_id = '${cashBk.id}'`);
+  ok(await boss.functions.invoke('admin-refund', { body: { payment_id: payId } }));
+  assert.equal(await mysql(`SELECT status FROM payments WHERE id = '${payId}'`), 'refunded');
+});
+
+await step('staff book for a customer: cash or free, several dates, a year ahead; online goes through a private link', async () => {
+  assert.equal((await bkf(bob, { action: 'staff_create', service_id: pc.id, starts: [], name: 'X', email: 'x@example.com' })).error?.context?.status, 403, 'customers cannot');
+  const days = [];
+  for (let i = 45; i < 70 && days.length < 2; i++) { const sl = ok(await bkf(nina, { action: 'staff_slots', service_id: pc.id, date: ist(i), consultant_id: uma.id })).slots; if (sl.length) days.push(sl[0].starts_at); }
+  assert.equal(days.length, 0, 'a teacher not linked to the service has no times, for staff too');
+  for (let i = 45; i < 70 && days.length < 2; i++) { const sl = ok(await bkf(nina, { action: 'staff_slots', service_id: pc.id, date: ist(i) })).slots; if (sl.length) days.push(sl[0].starts_at); }
+  assert.equal(days.length, 2, 'staff see times beyond the booking window');
+  const r = ok(await bkf(nina, { action: 'staff_create', service_id: pc.id, starts: days, name: 'Newcomer', email: 'newcomer@example.com', mode: 'online', pay_method: 'none', amount_paise: 0 }));
+  assert.equal(r.bookings.length, 2);
+  const rows = ok(await admin.from('bookings').select('*').in('id', r.bookings.map((x) => x.id)));
+  assert.ok(rows.every((x) => x.status === 'confirmed' && x.payment_status === 'not_required' && x.created_by === ninaId && x.user_id === null && x.group_id));
+  const m = await mailTo('newcomer@example.com', /booking is confirmed/i);
+  assert.ok(m && /Open your CRDC account/.test(m.HTML), 'someone without an account is invited');
+  assert.match(await msgOf(await bkf(nina, { action: 'staff_create', service_id: pc.id, starts: [days[0]], name: 'Again', email: 'again@example.com', pay_method: 'none', amount_paise: 0 })), /no longer available|just taken/, 'never two bookings at once');
+  assert.match(await msgOf(await bkf(nina, { action: 'staff_create', service_id: pc.id, starts: [days[1]], name: 'Online', email: 'online@example.com', pay_method: 'online' })), /custom booking/);
+  assert.match(await msgOf(await bkf(nina, { action: 'staff_create', service_id: pc.id, starts: [days[1]], name: 'Odd', email: 'odd@example.com', pay_method: 'none', amount_paise: 5000 })), /price 0/);
+  const later = ok(await bkf(nina, { action: 'staff_slots', service_id: pc.id, date: days[1].slice(0, 10) })).slots.at(-1);
+  const c = ok(await bkf(nina, { action: 'staff_create', service_id: pc.id, starts: [later.starts_at], name: 'Cash Client', email: 'cashclient@example.com', pay_method: 'cash', amount_paise: 50000 }));
+  const cb = ok(await admin.from('bookings').select('status, payment_status, amount_paise').eq('id', c.bookings[0].id).single());
+  assert.deepEqual([cb.status, cb.payment_status, cb.amount_paise], ['confirmed', 'unpaid', 50000], 'booked by staff, the cash still waits for confirmation');
+  assert.equal(Number(await mysql(`SELECT COUNT(*) FROM audit_log WHERE action = 'booking.staff_created'`)), 2);
+});
+
 console.log(`${passed} checks passed`);

@@ -107,7 +107,9 @@ async function bookings() {
         ${b.participant?.name ? `<dt>Attending</dt><dd>${esc(b.participant.name)}</dd>` : ''}
         ${b.city_id && cities.get(b.city_id) ? `<dt>City</dt><dd>${esc(cities.get(b.city_id).name)}</dd>` : ''}
         ${stage(b) ? `<dt>Progress</dt><dd>${esc(stage(b))}</dd>` : ''}
-        <dt>Paid</dt><dd>${money(b.amount_paise, b.currency)}</dd>
+        ${b.booking_type === 'demo' ? '<dt>Booking</dt><dd>Demo class</dd>' : ''}
+        ${b.group_id ? `<dt>Sessions</dt><dd>Session ${esc(b.group_seq || '?')} of ${rows.filter((x) => x.group_id === b.group_id).length} in this booking (one payment for all)</dd>` : ''}
+        <dt>${b.payment_method === 'cash' && b.payment_status === 'unpaid' ? 'To pay in cash' : b.payment_status === 'not_required' ? 'Price' : 'Paid'}</dt><dd>${b.payment_status === 'not_required' ? 'Free' : money(b.amount_paise, b.currency)}${b.payment_method === 'cash' ? (b.payment_status === 'paid' ? ' · paid in cash' : b.payment_status === 'unpaid' ? ' · at CRDC; your invoice is sent when CRDC receives it' : '') : ''}</dd>
         ${b.rescheduled_from ? `<dt>Rescheduled</dt><dd>from ${esc(fmtDateTime(b.rescheduled_from, tz))}</dd>` : ''}
         ${b.cancel_reason ? `<dt>Cancelled</dt><dd>${esc(b.cancel_reason)}</dd>` : ''}</dl>
       ${canChange ? `<div class="flex mt-1">

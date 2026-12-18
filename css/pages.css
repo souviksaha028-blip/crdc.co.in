@@ -318,3 +318,10 @@ dialog.modal.modal-wide { max-width: min(1200px, calc(100vw - 2rem)); }
 .wf-confirm{border:1px solid rgba(13,21,48,.15);border-radius:6px;padding:.75rem 1rem;margin-top:.75rem}
 .city-pick{margin-top:.75rem}
 .booking-terms{font-size:.85rem;color:rgba(13,21,48,.75)}
+/* Book a Teacher (addendum C): teacher cards and the list of chosen sessions */
+.teacher-card span { display: grid; grid-template-columns: auto 1fr; column-gap: .8rem; align-content: start; }
+.teacher-card img { grid-row: span 3; width: 56px; height: 56px; border-radius: 50%; object-fit: cover; }
+.teacher-card span > :not(img) { grid-column: 2; }
+.picks { margin: .4rem 0 0; padding-left: 1.2rem; }
+.picks li { margin: .2rem 0; }
+.booking h2.opt-h { margin-top: 2.2rem; }

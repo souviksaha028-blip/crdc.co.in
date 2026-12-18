@@ -294,13 +294,15 @@ export async function availableDates(serviceId, from, to) {
   return must(await db.rpc('get_available_dates', { p_service: serviceId, p_from: from, p_to: to }));
 }
 /** One month of the booking calendar: every visible date with its state (open, soon, full, holiday, blocked, closed, past). */
-export async function bookingCalendar(serviceId, month) {
+/* opts: { consultant: a teacher the client chose, demo: true for a demo class } (addendum C). */
+const bookOpts = (o = {}) => ({ ...(o.consultant ? { p_consultant: o.consultant } : {}), ...(o.demo ? { p_demo: true } : {}) });
+export async function bookingCalendar(serviceId, month, opts) {
   const db = await supabase();
-  return must(await db.rpc('get_booking_calendar', { p_service: serviceId, p_month: month }));
+  return must(await db.rpc('get_booking_calendar', { p_service: serviceId, p_month: month, ...bookOpts(opts) }));
 }
-export async function availableSlots(serviceId, date) {
+export async function availableSlots(serviceId, date, opts) {
   const db = await supabase();
-  return must(await db.rpc('get_available_slots', { p_service: serviceId, p_date: date }));
+  return must(await db.rpc('get_available_slots', { p_service: serviceId, p_date: date, ...bookOpts(opts) }));
 }
 
 /** The next scheduled class sessions that can be booked (homepage block): one per class, soonest first. */

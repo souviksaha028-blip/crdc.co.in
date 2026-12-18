@@ -460,6 +460,43 @@ try {
     ]);
     $addedA += $addCols('users', ['email_verified_at' => 'DATETIME(6) NULL']);
     if ($addedA || !$hadCollab) $say('database upgraded: registration details, verified email addresses, collaboration requests');
+    // Addendum phase C: Book a Teacher (a client may choose the teacher), paid and free demo classes, cash billing
+    // that counts only once staff confirm the money was received, multi-day bookings (one group, one payment).
+    $addedC2 = $addCols('services', [
+        'teacher_choice' => "VARCHAR(10) NOT NULL DEFAULT 'assign'",   // assign (CRDC assigns) | choose (the client must choose) | either
+        'demo' => "VARCHAR(10) NOT NULL DEFAULT 'none'",               // none | free | paid
+        'demo_price_paise' => 'INT NULL', 'demo_duration_min' => 'INT NULL',
+        'demo_limit' => 'INT NOT NULL DEFAULT 1',                      // demo classes per client and service
+        'max_sessions' => 'INT NOT NULL DEFAULT 1',                    // times a client may book at once (multi-day booking)
+        'cash_allowed' => 'TINYINT(1) NOT NULL DEFAULT 0',             // clients may choose to pay in cash at CRDC
+    ]);
+    $addedC2 += $addCols('bookings', [
+        'booking_type' => "VARCHAR(10) NOT NULL DEFAULT 'regular'",    // regular | demo
+        'payment_method' => 'VARCHAR(10) NULL',                         // online | cash | none (older bookings: NULL = online)
+        'group_id' => 'CHAR(36) NULL', 'group_seq' => 'INT NULL',       // the sessions of one multi-day booking
+        'cash_confirmed_by' => 'CHAR(36) NULL', 'cash_confirmed_at' => 'DATETIME(6) NULL', 'cash_receipt' => 'VARCHAR(120) NULL',
+    ]);
+    $addCheck('services', 'services_teacher_choice_chk', "teacher_choice IN ('assign', 'choose', 'either')");
+    $addCheck('services', 'services_demo_chk', "demo IN ('none', 'free', 'paid') AND (demo_price_paise IS NULL OR demo_price_paise >= 0) AND demo_limit >= 1 AND max_sessions BETWEEN 1 AND 60");
+    $addCheck('bookings', 'bookings_type_chk', "booking_type IN ('regular', 'demo')");
+    $addCheck('bookings', 'bookings_method_chk', "payment_method IS NULL OR payment_method IN ('online', 'cash', 'none')");
+    $addIndex('bookings', 'bookings_group_idx', '(group_id)');
+    if ($addedC2) $say('database upgraded: Book a Teacher, demo classes, cash billing and multi-day bookings');
+    // Once: a hidden "Book a Teacher" service in each teaching category (Hobby, Kids, School Students), unpriced until CRDC sets it.
+    if (!(int) $pdo->query("SELECT COUNT(*) FROM counters WHERE name = 'upgrade:book-a-teacher'")->fetchColumn()) {
+        $n = 0;
+        foreach ([['hobby-art', 'Hobby', 16, null], ['children-art', 'Kids', 5, 12], ['student-art', 'School Students', 10, 18]] as [$cat, $label, $min, $max]) {
+            if (!(int) $pdo->query('SELECT COUNT(*) FROM service_categories WHERE slug = ' . $pdo->quote($cat))->fetchColumn()) continue;
+            $slug = $cat . '-book-a-teacher';
+            if ((int) $pdo->query('SELECT COUNT(*) FROM services WHERE slug = ' . $pdo->quote($slug))->fetchColumn()) continue;
+            $pdo->prepare("INSERT INTO services (id, category, slug, title, summary, duration_min, pricing_type, modes, is_active, sort, format, group_mode, age_min, age_max, teacher_choice, max_sessions)
+                           VALUES (UUID(), ?, ?, ?, ?, 60, 'quote', ?, 0, 0, 'appointment', 'individual', ?, ?, 'either', 10)")
+                ->execute([$cat, $slug, "Book a Teacher — $label", "Choose a CRDC teacher for one-to-one $label lessons, on one day or several.", json_encode(['in_person', 'online']), $min, $max]);
+            $n++;
+        }
+        $pdo->exec("INSERT INTO counters (name, value) VALUES ('upgrade:book-a-teacher', 1)");
+        if ($n) $say("teaching: $n hidden “Book a Teacher” services added (set the fee and teachers, then make them visible)");
+    }
     // Once: staff who managed bookings and the calendar may also see consultants and assign them.
     if (!(int) $pdo->query("SELECT COUNT(*) FROM counters WHERE name = 'upgrade:consultant-perms'")->fetchColumn()) {
         $n = 0;

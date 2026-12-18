@@ -34,23 +34,34 @@ final class Payments
                         $billed = ['name' => $b['customer_name'], 'email' => $b['customer_email'], 'phone' => $b['customer_phone']];
                         break;
                     }
-                    if (in_array($b['status'], ['pending_payment', 'expired'], true)) {
-                        if (Booking::canConfirm($b)) {
-                            $approval = Booking::needsApproval(['requires_approval' => (bool) Db::value('SELECT requires_approval FROM services WHERE id = ?', [$b['service_id']])]);
-                            $b = Db::updateRow('bookings', 'id', $b['id'], ['payment_status' => 'paid', 'status' => $approval ? 'pending_approval' : 'confirmed']);
-                        } else {
-                            // The hold expired and the slot was taken before payment arrived:
-                            // keep the money on record and flag the booking for refund.
-                            $b = Db::updateRow('bookings', 'id', $b['id'], [
-                                'payment_status' => 'refund_pending',
-                                'admin_notes' => ($b['admin_notes'] ? $b['admin_notes'] . "\n" : '') . 'Paid after hold expired; slot taken. Refund required.',
-                            ]);
+                    // A multi-day booking is paid through its first session: every session of the group is confirmed together.
+                    $group = $b['group_id'] ? array_map(fn($r) => Db::out('bookings', $r), Db::all('SELECT * FROM bookings WHERE group_id = ? ORDER BY starts_at FOR UPDATE', [$b['group_id']])) : [$b];
+                    $approval = Booking::needsApproval(['requires_approval' => (bool) Db::value('SELECT requires_approval FROM services WHERE id = ?', [$b['service_id']])]);
+                    $cash = $method === 'cash';
+                    foreach ($group as $g) {
+                        if (in_array($g['status'], ['pending_payment', 'expired'], true)) {
+                            if (Booking::canConfirm($g)) {
+                                $g = Db::updateRow('bookings', 'id', $g['id'], ['payment_status' => 'paid', 'status' => $approval ? 'pending_approval' : 'confirmed']);
+                            } else {
+                                // The hold expired and the slot was taken before payment arrived:
+                                // keep the money on record and flag the booking for refund.
+                                $g = Db::updateRow('bookings', 'id', $g['id'], [
+                                    'payment_status' => 'refund_pending',
+                                    'admin_notes' => ($g['admin_notes'] ? $g['admin_notes'] . "\n" : '') . 'Paid after hold expired; slot taken. Refund required.',
+                                ]);
+                            }
+                        } elseif (!in_array($g['status'], ['cancelled', 'rejected'], true) || $cash) {
+                            $g = Db::updateRow('bookings', 'id', $g['id'], ['payment_status' => 'paid']);
                         }
-                    } else {
-                        $b = Db::updateRow('bookings', 'id', $b['id'], ['payment_status' => 'paid']);
+                        $when = (new \DateTimeImmutable($g['starts_at']))->setTimezone(new \DateTimeZone('Asia/Kolkata'))->format('d M Y H:i');
+                        $items[] = ['label' => $g['service_title'] . ' — ' . $when . ' IST' . ($cash ? ' (paid in cash)' : ''), 'amount_paise' => (int) $g['amount_paise']];
+                        if ($g['id'] === $b['id']) $b = $g;
                     }
-                    $when = (new \DateTimeImmutable($b['starts_at']))->setTimezone(new \DateTimeZone('Asia/Kolkata'))->format('d M Y H:i');
-                    $items = [['label' => $b['service_title'] . ' — ' . $when . ' IST', 'amount_paise' => $p['amount_paise']]];
+                    // A refund flag on any session of a group is reported on the first one, which carries the payment.
+                    if ($b['group_id'] && $b['payment_status'] !== 'refund_pending' && Db::value("SELECT 1 FROM bookings WHERE group_id = ? AND payment_status = 'refund_pending' LIMIT 1", [$b['group_id']])) {
+                        $b = Db::updateRow('bookings', 'id', $b['id'], ['payment_status' => 'refund_pending']);
+                    }
+                    if (array_sum(array_column($items, 'amount_paise')) !== (int) $p['amount_paise']) $items = [['label' => $b['service_title'] . ' — ' . count($group) . ' sessions', 'amount_paise' => $p['amount_paise']]];
                     $billed = ['name' => $b['customer_name'], 'email' => $b['customer_email'], 'phone' => $b['customer_phone']];
                     Hooks::notify($p['user_id'], $b['status'] === 'pending_approval' ? 'Payment received – awaiting approval' : 'Booking confirmed', $b['service_title'] . ' · ' . $b['code'], 'customer/bookings.html');
                     break;
@@ -179,18 +190,20 @@ final class Payments
                     $local = $b['customer_timezone'] && $b['customer_timezone'] !== 'Asia/Kolkata' ? Mail::istTime($b['starts_at'], $b['customer_timezone']) . ' (' . $b['customer_timezone'] . ')' : '';
                     $pending = $b['status'] === 'pending_approval';
                     $c = Consult::publicConsultant($b['consultant_id']);
-                    $course = $b['series_id'] && !$b['session_id']
+                    $course = $b['group_id']
+                        ? implode(', ', array_map(fn($r) => Mail::istTime(Db::isoOut((string) $r['starts_at'])), Db::all("SELECT starts_at FROM bookings WHERE group_id = ? AND status NOT IN ('cancelled','expired','rejected') ORDER BY starts_at", [$b['group_id']])))
+                        : ($b['series_id'] && !$b['session_id']
                         ? implode(', ', array_map(fn($r) => Mail::istTime(Db::isoOut((string) $r['starts_at'])), Db::all("SELECT starts_at FROM class_sessions WHERE series_id = ? AND status = 'scheduled' ORDER BY starts_at", [$b['series_id']])))
-                        : '';
+                        : '');
                     $who = is_array($b['participant']) ? ($b['participant']['name'] ?? '') . ' (age ' . ($b['participant']['age'] ?? '?') . ')' : '';
                     $svc = $b['service_id'] ? Booking::service((string) $b['service_id'], false) : null;
                     $full = $svc ? Booking::servicePrice($svc) : null;
-                    $balance = $full !== null && (int) $b['amount_paise'] < $full;
+                    $balance = $full !== null && ($b['booking_type'] ?? 'regular') === 'regular' && (int) $b['amount_paise'] < $full;
                     Mail::send($b['customer_email'], $pending ? 'Payment received – awaiting administrative approval · ' . $b['code'] : 'Your booking is confirmed · ' . $b['code'],
                         '<p>Dear ' . Mail::esc($b['customer_name']) . ',</p><p>' . ($pending ? 'Thank you. Your booking and payment are received. Status: <strong>Payment received – awaiting administrative approval</strong>. CRDC will review the session and write to you when it is approved; if it cannot be approved, your payment is refunded in full.' : 'Thank you. Your booking is confirmed.') . '</p>'
                         . Mail::rows([['Booking ID', $b['code']], ['Service', $b['service_title']], ['Date & time (IST)', $when], ['All sessions', $course], ['Your local time', $local],
                             ['Consultant', $c ? $c['name'] : ''], ['Attending', $who],
-                            ['Mode', $b['mode'] === 'online' ? 'Online (video link will be sent)' : 'In person'], ['Amount paid', $R($p['amount_paise']) . ($balance ? ' (advance)' : '')], ['Invoice', $inv]])
+                            ['Mode', $b['mode'] === 'online' ? 'Online (video link will be sent)' : 'In person'], ['Amount paid', $R($p['amount_paise']) . ($balance ? ' (advance)' : '') . ($p['method'] === 'cash' ? ' — in cash' : '')], ['Invoice', $inv]])
                         . Mail::button(Mail::siteUrl('customer/bookings.html'), 'Manage booking'));
                     if ($admin) Mail::send($admin, 'New booking ' . $b['code'], Mail::rows([['Service', $b['service_title']], ['When', $when], ['Consultant', $c ? $c['name'] : 'Not assigned yet'],
                         ['Client', $b['customer_name'] . ' <' . $b['customer_email'] . '> ' . ($b['customer_phone'] ?? '')], ['Attending', $who], ['Mode', $b['mode']], ['Requirement', $b['requirement']], ['Status', $b['status']]]));

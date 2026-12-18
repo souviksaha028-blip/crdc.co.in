@@ -492,6 +492,7 @@ Runs on Hostinger beside the pages and replaces Supabase. Secrets are never in t
 | **1049** | [`api/lib/PayLinks.php`](../api/lib/PayLinks.php) | API: payment links (functions/v1/paylinks staff, pay-link public) | #944 #1013 | 31.7 KB |
 | **1050** | [`api/lib/Notify.php`](../api/lib/Notify.php) | API: in-app plus email notices, email log (functions/v1/email-log) | #1014 #944 | 5.2 KB |
 | **1051** | [`api/lib/Accounts.php`](../api/lib/Accounts.php) | API: registration details, verified email and linking invited bookings, collaboration requests (functions/v1/collab-requests) | #968 #1014 | 14 KB |
+| **1052** | [`api/lib/Bookings.php`](../api/lib/Bookings.php) | API: Book a Teacher choices, staff bookings for customers (cash or free), confirming cash received, booking emails (functions/v1/bookings) | #1010 #1011 | 11 KB |
 
 ## Uploading changes to GitHub
 

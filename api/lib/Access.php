@@ -61,6 +61,8 @@ final class Access
             'settings' => 'Manage booking-related settings (notice, buffers, limits)',
             'custom' => 'Create custom bookings with a private client payment link (sees the ones they made or are assigned)',
             'links' => 'Send, resend, extend, replace and cancel client booking links',
+            'create' => 'Book sessions for a customer (paid in cash or free), including several dates and demo classes',
+            'cash' => 'Confirm cash received for bookings paid in cash (records the payment and sends the invoice)',
         ], 'Work'],
         'calendar' => ['Booking Availability', 'The booking calendar: weekly working hours of the studio, of each service and of each consultant; holidays, blocked dates and time slots, and personal leave. The advance booking window, how dates are released and automatic consultant assignment stay with the administrator.', [
             'view' => 'View the booking calendar and availability',
@@ -454,7 +456,14 @@ final class Access
     /** A changed row from the data API: each changed column needs its own permission. */
     public static function checkUpdate(string $table, array $old, array $new): void
     {
-        if (Ctx::$service || Ctx::isAdmin()) return;
+        if (Ctx::$service) return;
+        // Money on a booking changes only through a verified payment, “Confirm cash received” or a refund: for the administrator too.
+        if ($table === 'bookings') {
+            $m = self::changed($old, $new);
+            if (array_intersect(['amount_paise', 'payment_method', 'booking_type', 'group_id', 'group_seq', 'cash_confirmed_by', 'cash_confirmed_at', 'cash_receipt', 'paid_paise'], $m)) self::deny('The price and payment of a booking cannot be changed here');
+            if (in_array('payment_status', $m, true) && $new['payment_status'] !== 'refund_pending') self::deny('Payments are recorded by the payment itself, or with “Confirm cash received”');
+        }
+        if (Ctx::isAdmin()) return;
         $ch = self::changed($old, $new);
         if (!$ch) return;
         $only = fn(array $allowed) => array_diff($ch, $allowed) === [];

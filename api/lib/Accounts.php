@@ -95,7 +95,7 @@ final class Accounts
         $u = Db::one("SELECT u.email, u.email_verified_at, p.role FROM users u JOIN profiles p ON p.id = u.id WHERE u.id = ?", [$uid]);
         if (!$u || !$u['email_verified_at'] || $u['role'] !== 'customer') return 0;
         $email = strtolower((string) $u['email']);
-        $n = Db::run("UPDATE bookings SET user_id = ? WHERE user_id IS NULL AND kind = 'custom' AND LOWER(customer_email) = ?", [$uid, $email])->rowCount();
+        $n = Db::run("UPDATE bookings SET user_id = ? WHERE user_id IS NULL AND (kind = 'custom' OR created_by IS NOT NULL) AND LOWER(customer_email) = ?", [$uid, $email])->rowCount();
         $n += Db::run('UPDATE payment_links SET user_id = ? WHERE user_id IS NULL AND LOWER(customer_email) = ?', [$uid, $email])->rowCount();
         $n += Db::run('UPDATE requests SET user_id = ? WHERE user_id IS NULL AND LOWER(email) = ?', [$uid, $email])->rowCount();
         $n += Db::run('UPDATE quotes q JOIN requests r ON r.id = q.request_id SET q.user_id = ? WHERE q.user_id IS NULL AND r.user_id = ?', [$uid, $uid])->rowCount();

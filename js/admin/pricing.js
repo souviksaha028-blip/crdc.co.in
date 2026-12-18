@@ -46,6 +46,15 @@ export async function render() {
     { key: 'start_times', label: 'Fixed start times (appointments)', type: 'tags', hint: 'e.g. 10:00, 14:30. Blank: every slot interval inside the working hours.' },
     { key: 'window_days', label: 'Bookable up to (days ahead)', type: 'number', hint: 'Blank: the studio’s booking window. Never longer than it.' },
     { key: 'min_notice_hours', label: 'Minimum notice (hours)', type: 'number', hint: 'Blank: the studio rule.' },
+    { section: 'Book a Teacher, demo classes, cash and several dates' },
+    { key: 'teacher_choice', label: 'Teacher or consultant', type: 'select', required: true, full: true,
+      options: [['assign', 'CRDC assigns one'], ['either', 'The client may choose one, or let CRDC assign'], ['choose', 'The client must choose one']],
+      hint: 'Clients choose among the teachers linked to this service in Consultants. They see only that teacher’s free times.' },
+    { key: 'max_sessions', label: 'Sessions a client may book at once', type: 'number', hint: '1 = one at a time. More: clients pick several dates and times and pay once.' },
+    { key: 'cash_allowed', label: 'Clients may pay in cash at CRDC', type: 'checkbox', hint: 'Cash bookings wait for approval and count as paid only when someone confirms the cash was received.' },
+    { key: 'demo', label: 'Demo class (appointments)', type: 'select', required: true, options: [['none', 'No demo class'], ['free', 'Free demo class'], ['paid', 'Paid demo class']] },
+    { key: 'demo_price_paise', label: 'Demo class price (₹)', type: 'money' }, { key: 'demo_duration_min', label: 'Demo class length (minutes, blank = same)', type: 'number' },
+    { key: 'demo_limit', label: 'Demo classes per client', type: 'number' },
     { section: 'Price' },
     { key: 'pricing_type', label: 'Pricing', type: 'select', required: true, options: [['fixed', 'Fixed price per session'], ['hourly', 'Hourly rate × duration'], ['quote', 'Custom quotation (no online booking)']] },
     { key: 'price_paise', label: 'Price (₹)', type: 'money' }, { key: 'hourly_rate_paise', label: 'Hourly rate (₹)', type: 'money' },
@@ -60,11 +69,12 @@ export async function render() {
     { key: 'gst_rate', label: 'GST rate (included in the price)', type: 'select', options: GST_RATES.map((r) => [String(r), `${r}%`]), hint: 'Used when “Consultation invoices include GST” is on in Settings → GST & PAN.' },
   ];
   await crud({ el: $('[data-pane=svc]'), table: 'services', noun: 'service', fields: FIELDS, order: [['category', true], ['sort', true]], drafts: true, canEdit: may, canCreate: may, canDelete: may,
-    defaults: { duration_min: 60, modes: ['online', 'in_person'], pricing_type: 'fixed', discount_percent: 0, deposit_percent: 100, is_active: true, sort: 0, format: 'appointment', group_mode: 'individual', payment_choice: 'deposit' },
+    defaults: { duration_min: 60, modes: ['online', 'in_person'], pricing_type: 'fixed', discount_percent: 0, deposit_percent: 100, is_active: true, sort: 0, format: 'appointment', group_mode: 'individual', payment_choice: 'deposit', teacher_choice: 'assign', demo: 'none', demo_limit: 1, max_sessions: 1, cash_allowed: false },
     columns: [{ label: 'Service', key: 'title' }, { label: 'Category', key: 'category' },
       { label: 'Type', html: (r) => esc(r.format === 'course' ? `Course${r.sessions_count ? ` · ${r.sessions_count} sessions` : ''}` : r.format === 'class' ? 'Class' : 'Appointment') + (r.capacity && r.format !== 'appointment' ? `<div class="small muted">${r.capacity} seats</div>` : '') },
-      { label: 'Duration', html: (r) => `${r.duration_min} min` },
+      { label: 'Duration', html: (r) => `${r.duration_min} min${r.max_sessions > 1 ? `<div class="small muted">up to ${r.max_sessions} at once</div>` : ''}` },
       { label: 'Price', html: (r) => (r.pricing_type === 'quote' ? 'Quotation' : `${money(servicePrice(r))}${r.pricing_type === 'hourly' ? ' <span class="muted small">(hourly)</span>' : ''}${Number(r.deposit_percent) < 100 ? ` <span class="muted small">· ${Number(r.deposit_percent)}% deposit</span>` : ''}`) },
+      { label: 'Options', html: (r) => [r.teacher_choice !== 'assign' ? 'Client picks teacher' : '', r.demo === 'free' ? 'Free demo' : r.demo === 'paid' ? `Demo ${money(r.demo_price_paise)}` : '', r.cash_allowed ? 'Cash' : ''].filter(Boolean).map((x) => `<span class="badge">${esc(x)}</span>`).join(' ') },
       { label: 'Status', html: (r) => statusBadge(r.is_active ? 'published' : 'draft') }],
     beforeSave: (v) => {
       if (!v.modes?.length) throw new Error('Choose online, in person or both');
@@ -81,6 +91,13 @@ export async function render() {
       if (v.format === 'course' && v.pricing_type === 'hourly') throw new Error('A course has one price for all its sessions: choose a fixed price');
       v.sac = cleanCode(v.sac, 'SAC code') || null; v.gst_rate = v.gst_rate == null || v.gst_rate === '' ? null : Number(v.gst_rate);
       if (v.deposit_percent < 1 || v.deposit_percent > 100) throw new Error('Deposit must be between 1 and 100%');
+      v.teacher_choice ||= 'assign'; v.demo ||= 'none'; v.max_sessions = v.max_sessions || 1; v.demo_limit = v.demo_limit || 1; v.cash_allowed = !!v.cash_allowed;
+      if (v.max_sessions < 1 || v.max_sessions > 60) throw new Error('Sessions at once must be between 1 and 60');
+      if (v.demo !== 'none' && v.format !== 'appointment') throw new Error('Demo classes are for appointment services (the client picks a time)');
+      if (v.demo === 'paid' && !(v.demo_price_paise > 0)) throw new Error('Enter the price of the paid demo class');
+      if (v.demo !== 'paid') v.demo_price_paise = null;
+      if (v.demo_duration_min != null && (v.demo_duration_min < 10 || v.demo_duration_min > 480)) throw new Error('The demo class length must be between 10 and 480 minutes');
+      if (v.format !== 'appointment' && v.max_sessions > 1) throw new Error('Several dates at once are for appointment services; classes and courses have their own sessions');
     } });
   await classes($('[data-pane=cls]'), consultants);
   await citiesPane($('[data-pane=city]'));

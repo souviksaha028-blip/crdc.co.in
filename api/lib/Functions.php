@@ -51,6 +51,7 @@ final class Functions
             'pay-link' => PayLinks::client(),
             'email-log' => Notify::log(),
             'collab-requests' => Accounts::route(),
+            'bookings' => Bookings::route(),
             default => throw new HttpError(404, 'Function not found'),
         };
     }
@@ -90,23 +91,31 @@ final class Functions
         $currency = 'INR';
         switch ($purpose) {
             case 'booking':
-                if (empty($b['service_id']) || (empty($b['starts_at']) && empty($b['session_id']))) throw new HttpError(400, 'Choose a service and a time');
-                $bk = Booking::createHold($uid, (string) $b['service_id'], (string) ($b['starts_at'] ?? ''), ($b['mode'] ?? '') === 'in_person' ? 'in_person' : 'online',
+                $starts = is_array($b['starts'] ?? null) ? array_slice(array_values(array_filter($b['starts'], 'is_string')), 0, 60) : [(string) ($b['starts_at'] ?? '')];
+                if (empty($b['service_id']) || (!array_filter($starts) && empty($b['session_id']))) throw new HttpError(400, 'Choose a service and a time');
+                $rows = Booking::createBooking($uid, (string) $b['service_id'], $starts, ($b['mode'] ?? '') === 'in_person' ? 'in_person' : 'online',
                     self::clean($b['name'] ?? null, 200) ?: (string) $user['email'], (string) $user['email'], self::clean($b['phone'] ?? null, 40),
                     self::clean($b['timezone'] ?? null, 64), self::clean($b['requirement'] ?? null, 5000), $attachments, [
                         'session_id' => is_string($b['session_id'] ?? null) ? $b['session_id'] : null,
                         'pay_option' => ($b['pay_option'] ?? null) === 'full' ? 'full' : 'deposit',
                         'participant' => is_array($b['participant'] ?? null) ? $b['participant'] : null,
                         'city_id' => is_string($b['city_id'] ?? null) ? $b['city_id'] : null,
+                        'consultant_id' => is_string($b['consultant_id'] ?? null) ? $b['consultant_id'] : null,
+                        'type' => ($b['booking_type'] ?? null) === 'demo' ? 'demo' : 'regular',
+                        'pay_method' => ($b['pay_method'] ?? null) === 'cash' ? 'cash' : 'online',
                     ]);
-                if ((int) $bk['amount_paise'] === 0) {
-                    if ($bk['consultant_id']) Consult::notifyAssigned($bk, null, true);
-                    Http::send(['status' => $bk['status'], 'free' => true, 'booking' => ['id' => $bk['id'], 'code' => $bk['code'], 'status' => $bk['status'], 'starts_at' => $bk['starts_at'],
-                        'consultant' => Consult::publicConsultant($bk['consultant_id'])]]);
+                $bk = $rows[0];
+                $amount = array_sum(array_map(fn($r) => (int) $r['amount_paise'], $rows));
+                if ($bk['payment_method'] !== 'online') {
+                    // Free, or paid in cash at CRDC: nothing to pay online now. The client and CRDC are told what happens next.
+                    Bookings::placed($rows);
+                    Http::send(['status' => $bk['status'], 'free' => true, 'cash' => $bk['payment_method'] === 'cash', 'amount_paise' => $amount,
+                        'booking' => ['id' => $bk['id'], 'code' => $bk['code'], 'status' => $bk['status'], 'starts_at' => $bk['starts_at'], 'payment_method' => $bk['payment_method'],
+                            'sessions' => array_map(fn($r) => ['code' => $r['code'], 'starts_at' => $r['starts_at']], $rows), 'consultant' => Consult::publicConsultant($bk['consultant_id'])]]);
                 }
-                [$amount, $currency, $refId, $receipt] = [(int) $bk['amount_paise'], $bk['currency'], $bk['id'], $bk['code']];
-                $description = $bk['service_title'] . ' · ' . $bk['code'];
-                $result = ['booking' => ['id' => $bk['id'], 'code' => $bk['code'], 'hold_expires_at' => $bk['hold_expires_at']]];
+                [$currency, $refId, $receipt] = [$bk['currency'], $bk['id'], $bk['code']];
+                $description = $bk['service_title'] . ' · ' . $bk['code'] . (count($rows) > 1 ? ' · ' . count($rows) . ' sessions' : '');
+                $result = ['booking' => ['id' => $bk['id'], 'code' => $bk['code'], 'hold_expires_at' => $bk['hold_expires_at'], 'sessions' => count($rows)]];
                 break;
             case 'order':
                 $ids = array_slice(is_array($b['artwork_ids'] ?? null) ? array_values($b['artwork_ids']) : [], 0, 20);
@@ -145,7 +154,7 @@ final class Functions
             $order = Razorpay::createOrder($amount, $currency, $receipt, ['purpose' => $purpose, 'ref_id' => $refId, 'user_id' => $uid]);
         } catch (\Throwable $e) {
             // Release the hold so the slot / artwork is not blocked by a gateway failure
-            if ($purpose === 'booking') Db::run("UPDATE bookings SET status = 'expired' WHERE id = ?", [$refId]);
+            if ($purpose === 'booking') Db::run("UPDATE bookings SET status = 'expired' WHERE id = ? OR (group_id IS NOT NULL AND group_id = (SELECT g FROM (SELECT group_id AS g FROM bookings WHERE id = ?) x))", [$refId, $refId]);
             if ($purpose === 'order') {
                 Db::run("UPDATE orders SET status = 'expired' WHERE id = ?", [$refId]);
                 $ids = array_values(array_filter($b['artwork_ids'] ?? [], [Db::class, 'isUuid']));
@@ -237,7 +246,8 @@ final class Functions
         if (!$p) throw new HttpError(404, 'Payment not found');
         if (!in_array($p['status'], ['paid', 'refund_pending'], true)) throw new HttpError(400, 'Only paid payments can be refunded');
         $amount = !empty($b['amount_paise']) ? min((int) $b['amount_paise'], (int) $p['amount_paise']) : null;
-        Razorpay::refundPayment((string) $p['razorpay_payment_id'], $amount);
+        // Cash is returned by hand: the refund is recorded here, nothing goes through Razorpay.
+        if ($p['method'] !== 'cash') Razorpay::refundPayment((string) $p['razorpay_payment_id'], $amount);
         Db::run("UPDATE payments SET status = 'refunded' WHERE id = ?", [$p['id']]);
         if ($p['purpose'] === 'booking') {
             $bk = Db::find('bookings', 'id', $p['ref_id']);
