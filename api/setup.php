@@ -501,6 +501,24 @@ try {
     if (!(int) $pdo->query("SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = 'bill_customers' AND index_name = 'bill_customers_user_uq'")->fetchColumn()) {
         $pdo->exec('ALTER TABLE bill_customers ADD UNIQUE KEY bill_customers_user_uq (user_id)'); $addedD++;
     }
+    // Addendum phase E, once: Custom Material Development becomes its own menu heading (not under Research) with the
+    // Material Catalogue and Request a Material; an administrator's own renames and moves are kept.
+    if (!(int) $pdo->query("SELECT COUNT(*) FROM counters WHERE name = 'upgrade:material-catalogue'")->fetchColumn()) {
+        $top = $pdo->query("SELECT * FROM site_categories WHERE slug = 'custom-material-development'")->fetch(\PDO::FETCH_ASSOC);
+        $list = $pdo->query("SELECT c.*, p.folder AS parent_folder FROM site_categories c LEFT JOIN site_categories p ON p.id = c.parent_id WHERE c.slug = 'custom-material-list'")->fetch(\PDO::FETCH_ASSOC);
+        if ($top) {
+            if ($top['kind'] === 'page') $pdo->prepare("UPDATE site_categories SET kind = 'heading', href = NULL, admin_href = NULL WHERE id = ?")->execute([$top['id']]);
+            if ($list && ($list['parent_folder'] ?? null) === 'research') {
+                $pdo->prepare("UPDATE site_categories SET parent_id = ?, sort = 5, href = 'materials.html#catalogue', title = IF(title = 'Custom Material List', 'Material Catalogue', title) WHERE id = ?")->execute([$top['id'], $list['id']]);
+            }
+            $say('database upgraded: Custom Material Development has its own menu (Material Catalogue, Request a Material)');
+        }
+        $pdo->exec("INSERT INTO counters (name, value) VALUES ('upgrade:material-catalogue', 1)");
+    }
+    // Addendum phase E: client reviews and ratings (only from completed bookings, shown once approved).
+    $hadReviews = (int) $pdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'reviews'")->fetchColumn();
+    $pdo->exec((string) file_get_contents(dirname(__DIR__) . '/database/mysql/reviews.sql'));
+    if (!$hadReviews) $say('database upgraded: client reviews and ratings');
     $addCheck('bill_customers', 'bill_customers_source_chk', "source IN ('staff', 'customer') AND (source = 'staff' OR user_id IS NOT NULL)");
     foreach (['services', 'artworks', 'courses'] as $t) $addedD += $addCols($t, ['tax_treatment' => 'VARCHAR(24) NULL']);
     $addedD += $addCols('courses', ['sac' => 'VARCHAR(8) NULL', 'gst_rate' => 'DECIMAL(5,2) NULL']);

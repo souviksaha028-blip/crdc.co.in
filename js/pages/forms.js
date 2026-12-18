@@ -8,7 +8,7 @@
    automatically: staff build a quotation, the client accepts and pays it
    from their account.
    ========================================================================== */
-import { $, $$, esc, url, thumb, reveal, arrowLink, safeHTML } from '../components.js';
+import { $, $$, esc, url, thumb, reveal, arrowLink, safeHTML, bindLightbox } from '../components.js';
 import { getSetting, listArtworks, artCover, listEntries } from '../database.js';
 import { formHTML, bindRequestForm, contactFields, collect } from '../formkit.js';
 
@@ -254,8 +254,16 @@ const MATERIAL_TYPES = [
   ['ground', 'Ground / gesso', 'Prepared surfaces'], ['surface_treatment', 'Surface treatment', 'Patinas, etches, finishes'], ['medium', 'Custom medium', 'Binders and varnishes'],
 ];
 async function materials() {
+  // The catalogue (Admin → Custom Material Development → Material Catalogue): published entries, in their order.
+  const [rows, { materialCard }] = await Promise.all([listEntries('material_list').catch(() => []), import('./topic.js')]);
   view().innerHTML = `
-    <section class="section is-ivory folio" data-folio="FOLIO 01"><div class="wrap">
+    ${rows.length ? `<section class="section is-ivory" id="catalogue"><div class="wrap">
+      <p class="eyebrow">Developed at CRDC</p><h2>Materials we have developed.</h2>
+      <p class="lede">Pigments, colourings, grounds and surfaces developed in the CRDC laboratory, the techniques behind them, and the artists and projects they were made for.</p>
+      <nav class="filters mt-1" aria-label="Materials">${rows.map((m) => `<a class="chip" href="#${esc(m.slug)}">${esc(m.title)}</a>`).join('')}</nav>
+      <div class="mt-2">${rows.map((m) => materialCard(m, { enquire: true })).join('')}</div>
+    </div></section>` : ''}
+    <section class="section is-ivory folio" data-folio="FOLIO 01" id="process"><div class="wrap">
       <p class="eyebrow"><span class="folio-n">01</span> From request to material</p>
       ${processSteps([
         ['Specify', 'Use the form below to describe the material, surface, colour and quantity.'],
@@ -266,7 +274,7 @@ async function materials() {
         ['Deliver', 'Delivered with preparation and application notes.'],
       ])}
     </div></section>
-    <section class="section is-parchment folio" data-folio="FOLIO 02"><div class="wrap">
+    <section class="section is-parchment folio" data-folio="FOLIO 02" id="request"><div class="wrap">
       <p class="eyebrow"><span class="folio-n">02</span> Customise</p><h2>Specify your material.</h2>
       <div class="configurator mt-2"><div data-form></div>
         <aside class="summary sticky" data-spec aria-live="polite"></aside></div>
@@ -301,9 +309,22 @@ async function materials() {
       <p class="small muted">Priced by the laboratory after review: materials, labour, research time, quantity, complexity and delivery. You approve the quotation before paying.</p>`;
   };
   form.addEventListener('input', update); form.addEventListener('change', update); update();
+  // "Ask about <material>": note it in the request, then go to the form.
+  let about = null;
+  const ask = (slug) => {
+    const m = rows.find((x) => x.slug === slug); if (!m || m.data?.enquiry === 'closed') return;
+    about = m;
+    const t = form.elements.technical; if (t && !t.value.includes(m.title)) t.value = `Enquiry about: ${m.title}\n${t.value}`.trim();
+    $('#request').scrollIntoView({ behavior: 'smooth' }); update();
+  };
+  view().addEventListener('click', (e) => { const b = e.target.closest('[data-enquire]'); if (b) ask(b.dataset.enquire); });
+  const pre = new URLSearchParams(location.search).get('material'); if (pre) ask(pre);
+  if (location.hash && location.hash !== '#request') document.getElementById(location.hash.slice(1))?.scrollIntoView();
+  bindLightbox();
   bindRequestForm(form, 'material', (v) => ({
     subject: `${(MATERIAL_TYPES.find((m) => m[0] === v.material_type) || [])[1] || 'Material'} — ${v.quantity} ${v.unit}`,
-    data: { material_type: v.material_type, surface: v.surface, application: v.application, colour: v.colour, colour_notes: v.colour_notes, quantity: Number(v.quantity), unit: v.unit, requirements: v.requirements, technical: v.technical, delivery_location: v.delivery_location, needed_by: v.needed_by },
+    data: { material_type: v.material_type, surface: v.surface, application: v.application, colour: v.colour, colour_notes: v.colour_notes, quantity: Number(v.quantity), unit: v.unit, requirements: v.requirements, technical: v.technical, delivery_location: v.delivery_location, needed_by: v.needed_by,
+      ...(about && v.technical?.includes(about.title) ? { catalogue_material: about.title } : {}) },
   }), 'Thank you — your specification has been received. The laboratory will review it and send a quotation to your account.');
 }
 

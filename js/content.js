@@ -54,10 +54,13 @@ export const SETTINGS = {
       { label: 'Material Encyclopedia', href: 'encyclopedia.html', note: 'Pigments, dyes, stone' },
       { label: 'Research Library', href: 'library.html', note: 'Papers, notes, references' },
       { label: 'Artist Interviews', href: 'interviews.html', note: 'Conversations on making' },
-      { label: 'Custom Materials', href: 'materials.html', note: 'Pigments & surfaces made to order' },
       { label: 'Publications', href: 'publications.html', note: 'Texts and catalogues' },
     ] },
     { label: 'Consultancy', href: 'consultancy.html' },
+    { label: 'Custom Material Development', children: [
+      { label: 'Material Catalogue', href: 'materials.html#catalogue', note: 'Materials CRDC has developed' },
+      { label: 'Request a Material', href: 'materials.html#request', note: 'Pigments & surfaces made to order' },
+    ] },
     { label: 'Learn', children: [
       { label: 'Education & Workshops', href: 'education.html', note: 'Classes and programmes' },
       { label: 'Research Fellowship', href: 'fellowship.html', note: 'Open research submissions' },

@@ -29,13 +29,16 @@ return [
         ['publications', 'Publications', 'page', 'publications.html', 'publications', 'content.html?c=publications', 'Texts and catalogues'],
         ['concepts-and-philosophy', 'Concepts and Philosophy', 'page', 'concepts.html', 'concepts', 'content.html?c=concepts', 'A philosophical archive'],
         ['research-library', 'Research Library', 'page', 'library.html', 'library', 'content.html?c=library', 'Papers, notes, references'],
-        ['custom-material-list', 'Custom Material List', 'page', 'topic.html?c=custom-material-list', 'material_list', 'content.html?c=material_list', 'Materials CRDC has developed'],
     ]],
     ['slug' => 'consultancy-and-teaching', 'title' => 'Consultancy and Teaching', 'children' => [
         ['consultancy', 'Consultancy', 'page', 'consultancy.html?area=consultancy', null, 'pricing.html', 'Studio, material and project advice'],
         ['teaching', 'Teaching', 'page', 'consultancy.html?area=teaching', null, 'pricing.html', 'Hobby classes, kids and schools'],
     ]],
-    ['slug' => 'custom-material-development', 'title' => 'Custom Material Development', 'href' => 'materials.html', 'admin' => 'requests.html?kind=material', 'children' => []],
+    // A service of its own, not part of Research (addendum section 7): the catalogue of materials CRDC developed, and requests.
+    ['slug' => 'custom-material-development', 'title' => 'Custom Material Development', 'children' => [
+        ['custom-material-list', 'Material Catalogue', 'page', 'materials.html#catalogue', 'material_list', 'content.html?c=material_list', 'Materials CRDC has developed'],
+        ['custom-material-request', 'Request a Material', 'page', 'materials.html#request', null, 'requests.html?kind=material', 'Pigments & surfaces made to order'],
+    ]],
     ['folder' => 'learn', 'slug' => 'learn', 'title' => 'Learn', 'children' => [
         ['education-and-workshop', 'Education and Workshop', 'page', 'education.html', null, 'courses.html', 'Courses, workshops, programmes'],
         ['research-fellowship', 'Research Fellowship', 'page', 'fellowship.html', 'fellowships', 'content.html?c=fellowships', 'Opportunities and guidelines'],

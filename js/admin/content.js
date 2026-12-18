@@ -72,13 +72,23 @@ export const COLLECTIONS = {
   interviews: { label: 'Interviews', view: (e) => `interviews.html#${e.slug}`, fields: [
     { key: 'subtitle', label: 'Interviewee / with', full: true }, { key: 'summary', label: 'Summary', type: 'textarea', full: true }, { key: 'cover', label: 'Image', type: 'image' },
     { key: 'data.video', label: 'Video (YouTube/Vimeo/file URL)', type: 'url' }, { key: 'body', label: 'Transcript / text', type: 'richtext' }] },
-  material_list: { label: 'Custom Material List', view: (e) => `topic.html?c=custom-material-list#${e.slug}`, fields: [
-    { key: 'category', label: 'Material family', placeholder: 'e.g. Pigment, Plaster, Stone surface' }, { key: 'summary', label: 'Short description', type: 'textarea', rows: 2, full: true },
+  // Custom Material Development catalogue (addendum section 7): published entries appear on the public
+  // Custom Material Development page (materials.html), in their Order; Archived ones are kept but not shown.
+  material_list: { label: 'Material Catalogue', view: (e) => `materials.html#${e.slug}`, fields: [
+    { key: 'category', label: 'Category', placeholder: 'e.g. Natural pigment, Marble colouring, Ground' }, { key: 'summary', label: 'Short description', type: 'textarea', rows: 2, full: true },
     { key: 'cover', label: 'Main photograph', type: 'image', full: true }, { key: 'gallery', label: 'More photographs', type: 'images' },
+    { key: 'data.videos', label: 'Videos', type: 'repeater', item: 'video', fields: [{ key: 'title', label: 'Caption' }, { key: 'url', label: 'Video', type: 'video' }] },
     { key: 'body', label: 'Description', type: 'richtext' },
+    { key: 'data.materials_used', label: 'Materials used', type: 'lines', hint: 'One per line, e.g. "Lazurite from Badakhshan" or "Casein binder".' },
+    { key: 'data.technique', label: 'Technique / process developed', type: 'richtext' },
+    { key: 'data.applications', label: 'Applications and possible uses', type: 'lines', hint: 'One use per line.' },
     { key: 'data.specifications', label: 'Specifications', type: 'lines', hint: 'One per line, e.g. "Binder: casein" or "Drying time: 24 hours".' },
+    { key: 'data.developed_for', label: 'Developed for (artist or project)', hint: 'Leave empty for a material CRDC developed on its own. Name an artist or project only with their agreement.' },
+    { key: 'data.examples', label: 'Project examples', type: 'repeater', item: 'example', fields: [{ key: 'title', label: 'Project' }, { key: 'for', label: 'Artist / client (optional)' },
+      { key: 'text', label: 'What was made', type: 'textarea', rows: 2, full: true }, { key: 'image', label: 'Photograph', type: 'image' }] },
     { key: 'data.history', label: 'Research history', type: 'richtext' },
-    { key: 'data.applications', label: 'Applications', type: 'lines', hint: 'One use per line.' },
+    { key: 'data.enquiry', label: 'Enquiries', type: 'select', options: [['open', 'Open: visitors can ask for this material'], ['closed', 'Not taking enquiries for this material']] },
+    { key: 'data.pricing', label: 'Quotation / pricing note', placeholder: 'e.g. Quoted per project; samples from ₹2,000', hint: 'Shown as written. Leave empty for “Quoted individually”.' },
     { key: 'data.documents', label: 'Documentation (PDFs, data sheets)', type: 'repeater', item: 'document', fields: [{ key: 'name', label: 'Name' }, { key: 'url', label: 'File', type: 'file' }] }] },
   fellowships: { label: 'Research Fellowships', view: () => 'fellowship.html', fields: [
     { key: 'subtitle', label: 'Programme / field', full: true }, { key: 'summary', label: 'Short description', type: 'textarea', rows: 2, full: true },

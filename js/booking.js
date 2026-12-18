@@ -74,13 +74,14 @@ function renderSummary() {
 function go(step) { state.step = step; save(); draw(); }
 
 /* ---------------------------------------------------------------- steps -- */
+let svcRating = () => '';
 function stepService() {
   const cat = state.category || state.service?.category || categories[0]?.slug;
   return `<h2>Choose a service</h2>
     <div class="filters mt-1" role="tablist">${categories.map((c) => `<button class="chip ${c.slug === cat ? 'is-active' : ''}" data-cat="${esc(c.slug)}">${esc(c.title.replace(' Consultancy', ''))}</button>`).join('')}</div>
     <div class="choice-grid wide">${services.filter((s) => s.category === cat).map((s) => `
       <label class="choice"><input type="radio" name="service" value="${esc(s.slug)}" ${state.service?.slug === s.slug ? 'checked' : ''} ${s.pricing_type === 'quote' ? 'disabled' : ''}>
-        <span><strong>${esc(s.title)}</strong><small>${s.format === 'course' ? `Course${s.sessions_count ? ` · ${s.sessions_count} sessions of ${esc(duration(s.duration_min))}` : ''}` : esc(duration(s.duration_min))}${s.format === 'class' ? ' · class' : ''}${ages(s) ? ' · ' + ageText(s) : ''} · ${s.pricing_type === 'quote' ? 'By quotation — <a href="' + url('service.html?slug=' + s.slug) + '#enquire">request</a>' : priceLabel(s)}</small><small class="d-block">${esc(s.summary || '')}</small></span></label>`).join('')}</div>
+        <span><strong>${esc(s.title)}</strong><small class="d-block" data-svc-rating="${esc(s.id)}" ${svcRating(s.id) ? '' : 'hidden'}>${svcRating(s.id)}</small><small>${s.format === 'course' ? `Course${s.sessions_count ? ` · ${s.sessions_count} sessions of ${esc(duration(s.duration_min))}` : ''}` : esc(duration(s.duration_min))}${s.format === 'class' ? ' · class' : ''}${ages(s) ? ' · ' + ageText(s) : ''} · ${s.pricing_type === 'quote' ? 'By quotation — <a href="' + url('service.html?slug=' + s.slug) + '#enquire">request</a>' : priceLabel(s)}</small><small class="d-block">${esc(s.summary || '')}</small></span></label>`).join('')}</div>
     <div class="flex between mt-2"><span></span><button class="btn" data-next ${state.service ? '' : 'disabled'}>Continue</button></div>`;
 }
 
@@ -126,12 +127,15 @@ async function loadTeachers() {
   const box = $('[data-teachers]'); if (!box) return;
   const s = state.service;
   if (teachers?.service !== s.id) {
-    try { const r = await invoke('bookings', { action: 'teachers', service_id: s.id }); teachers = { service: s.id, choice: r.choice, list: r.teachers || [] }; }
-    catch (err) { showError(err, box); return; }
+    try {
+      const r = await invoke('bookings', { action: 'teachers', service_id: s.id }); teachers = { service: s.id, choice: r.choice, list: r.teachers || [] };
+      // Ratings only from approved client reviews; a teacher with none shows no stars.
+      if (teachers.list.length) { const { loadSummary, ratingLine } = await import('./reviews.js'); const sum = await loadSummary({ consultants: teachers.list.map((t) => t.id) }); teachers.rating = (id) => ratingLine(sum.consultants?.[id], sum.rule, sum.label); }
+    } catch (err) { showError(err, box); return; }
   }
   if (state.teacher && !teachers.list.some((t) => t.id === state.teacher)) state.teacher = null;
   const card = (t) => `<label class="choice teacher-card"><input type="radio" name="teacher" value="${esc(t.id)}" ${state.teacher === t.id ? 'checked' : ''}>
-    <span>${t.photo ? `<img src="${esc(t.photo)}" alt="" width="56" height="56" loading="lazy">` : ''}<strong>${esc(t.name)}</strong>${t.title ? `<small>${esc(t.title)}</small>` : ''}${t.bio ? `<small class="d-block muted">${esc(t.bio.length > 160 ? t.bio.slice(0, 157) + '…' : t.bio)}</small>` : ''}</span></label>`;
+    <span>${t.photo ? `<img src="${esc(t.photo)}" alt="" width="56" height="56" loading="lazy">` : ''}<strong>${esc(t.name)}</strong>${t.title ? `<small>${esc(t.title)}</small>` : ''}${teachers.rating?.(t.id) ? `<small class="d-block">${teachers.rating(t.id)}</small>` : ''}${t.bio ? `<small class="d-block muted">${esc(t.bio.length > 160 ? t.bio.slice(0, 157) + '…' : t.bio)}</small>` : ''}</span></label>`;
   box.innerHTML = teachers.list.length ? `<div class="choice-grid wide">${teachers.list.map(card).join('')}
     ${teachers.choice === 'either' ? `<label class="choice"><input type="radio" name="teacher" value="" ${!state.teacher ? 'checked' : ''}><span><strong>Let CRDC assign a teacher</strong><small>Any free teacher for this service</small></span></label>` : ''}</div>`
     : teachers.choice === 'choose' ? notice('info', 'No teachers yet. ', 'No teacher is available for this service at the moment. Please contact us.') : '<p class="small muted">CRDC will assign a teacher.</p>';
@@ -422,6 +426,12 @@ let drawn = false;
 
 export async function render() {
   [categories, services, cfg] = await Promise.all([listServiceCategories(), listServices(), bookingSettings()]);
+  // Star ratings under each service in "Choose a service" (approved client reviews only); drawn again once loaded.
+  import('./reviews.js').then(async ({ loadSummary, ratingLine }) => {
+    const sum = await loadSummary({ services: services.map((x) => x.id) });
+    svcRating = (id) => ratingLine(sum.services?.[id], sum.rule, sum.label);
+    if (state.step === 0 || !state.step) document.querySelectorAll('[data-svc-rating]').forEach((el) => { const h = svcRating(el.dataset.svcRating); if (h) { el.innerHTML = h; el.hidden = false; } });
+  }).catch((e) => console.warn(e));
   cfg = { hold_minutes: 15, ...cfg };
   profile = await currentProfile().catch(() => null);
   const saved = restore();

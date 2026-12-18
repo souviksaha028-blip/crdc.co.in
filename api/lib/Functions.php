@@ -54,6 +54,7 @@ final class Functions
             'email-log' => Notify::log(),
             'collab-requests' => Accounts::route(),
             'bookings' => Bookings::route(),
+            'reviews' => Reviews::route(),
             default => throw new HttpError(404, 'Function not found'),
         };
     }

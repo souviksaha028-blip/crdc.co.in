@@ -34,6 +34,7 @@ export const NAV = [
   ['admin-students', 'students.html', 'Student Community', 'students'],
   ['admin-orders', 'orders.html', 'Orders', 'orders'],
   ['admin-bills', 'bills.html', 'GST & Invoice', 'billing'],
+  ['admin-reviews', 'reviews.html', 'Reviews & ratings', 'reviews'],
   ['admin-pricing', 'pricing.html', 'Consultancy & Teaching', 'pricing'],
   ['admin-courses', 'courses.html', 'Courses', 'courses'],
   ['admin-media', 'media.html', 'Media Library', 'media'],
@@ -54,7 +55,7 @@ const MODULE = {
   'admin-collaborators': './collaborators.js', 'admin-students': './students.js', 'admin-bills': './bills.js',
   'admin-design': './design.js', 'admin-consultants': './consultants.js', 'admin-structure': './structure.js',
   'admin-gallery': './gallery.js', 'admin-classes': './classes.js', 'admin-paylinks': './paylinks.js', 'admin-emails': './emails.js',
-  'admin-collab-requests': './collabrequests.js', 'admin-people': './people.js',
+  'admin-collab-requests': './collabrequests.js', 'admin-people': './people.js', 'admin-reviews': './reviews.js',
 };
 
 /* The left menu: the four content folders (Research, Art, Institution, Learn) and any main heading the
@@ -62,7 +63,7 @@ const MODULE = {
    person may open the screen behind it. */
 const FIXED = [
   ['', ['admin-dashboard', 'admin-approvals', 'admin-activity', 'admin-emails']],
-  ['Bookings & clients', ['admin-classes', 'admin-bookings', 'admin-calendar', 'admin-consultants', 'admin-requests', 'admin-paylinks', 'admin-orders', 'admin-bills', 'admin-customers', 'admin-students', 'admin-collab-requests']],
+  ['Bookings & clients', ['admin-classes', 'admin-bookings', 'admin-calendar', 'admin-consultants', 'admin-requests', 'admin-paylinks', 'admin-orders', 'admin-bills', 'admin-customers', 'admin-reviews', 'admin-students', 'admin-collab-requests']],
   ['Website', ['admin-design', 'admin-structure', 'admin-media', 'admin-people', 'admin-settings', 'admin-account']],
 ];
 /** Which permission category opens an admin address such as "content.html?c=faqs". */

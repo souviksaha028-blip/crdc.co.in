@@ -1810,7 +1810,9 @@ await step('site structure: the four folders and the menu are built from the dat
   const labels = nav.map((n) => n.label);
   for (const l of ['Institution', 'Art', 'Research', 'Consultancy and Teaching', 'Custom Material Development', 'Learn', 'Daily Journal']) assert.ok(labels.includes(l), l);
   const research = nav.find((n) => n.label === 'Research').children;
-  assert.ok(research.some((c) => c.label === 'Custom Material List' && c.href === 'topic.html?c=custom-material-list'));
+  assert.ok(!research.some((c) => /material list|catalogue/i.test(c.label)), 'the material catalogue is not under Research');
+  const cmd = nav.find((n) => n.label === 'Custom Material Development').children;
+  assert.deepEqual(cmd.map((c) => [c.label, c.href]), [['Material Catalogue', 'materials.html#catalogue'], ['Request a Material', 'materials.html#request']]);
   assert.deepEqual(nav.find((n) => n.label === 'Learn').children.map((c) => c.label), ['Education and Workshop', 'Research Fellowship', 'FAQ']);
   // visitors and customers never see the editing view
   assert.ok((await structure(anon, { action: 'tree' })).error, 'anonymous');
@@ -2690,6 +2692,61 @@ await step('customers keep their own billing details: only their own, seen and u
   ok(await bill(sam, { action: 'my_details_delete' }));
   assert.equal(ok(await bill(sam, { action: 'my_details' })).details, null);
   assert.equal(ok(await bill(nina, { action: 'customers', q: 'Sam Studio' })).customers.length, 0);
+});
+
+const rv = (c, body) => c.functions.invoke('reviews', { body });
+await step('reviews: only after a completed booking or an ended course, moderated, counted from approved reviews only', async () => {
+  // fresh sessions: earlier steps may have ended theirs on the server
+  // (Alice's account became a collaborator account earlier, so she signs in with a code like staff)
+  if ((await alice.auth.signInWithPassword({ email: 'alice@example.com', password: pw })).error?.code === 'mfa_required') await staffSignIn(alice, 'alice@example.com', pw);
+  if ((await bob.auth.signInWithPassword({ email: 'bob@example.com', password: pw })).error?.code === 'mfa_required') await staffSignIn(bob, 'bob@example.com', pw);
+  // nothing is shown or counted before any review exists: no invented ratings
+  assert.deepEqual(ok(await rv(anon, { action: 'list', type: 'service', id: p4.id })).reviews, []);
+  assert.equal(st(await rv(anon, { action: 'eligible' })), 401);
+  const el = ok(await rv(alice, { action: 'eligible' })).items;
+  assert.ok(el.some((i) => i.kind === 'booking' && i.id === p4Book), 'the completed booking can be reviewed');
+  const other = ok(await alice.from('bookings').select('id').neq('status', 'completed').limit(1)).at(0);
+  if (other) await denied(rv(alice, { action: 'submit', booking_id: other.id, rating: 5 }), 'only completed bookings');
+  await denied(rv(bob, { action: 'submit', booking_id: p4Book, rating: 5 }), 'not their booking');
+  await denied(rv(alice, { action: 'submit', booking_id: p4Book, rating: 6 }), 'rating 1 to 5');
+  const mine = ok(await rv(alice, { action: 'submit', booking_id: p4Book, rating: 4, body: 'Clear and patient.\nWould book again.' })).review;
+  assert.equal(mine.status, 'pending');
+  let sum = ok(await rv(anon, { action: 'summary', services: [p4.id] }));
+  assert.equal(sum.services[p4.id], undefined, 'pending reviews are not counted');
+  assert.equal(st(await rv(alice, { action: 'admin' })), 403, 'clients cannot moderate');
+  assert.equal(st(await rv(nina, { action: 'moderate', id: mine.id, do: 'approve' })), 403, 'staff need reviews.moderate');
+  await denied(rv(boss, { action: 'moderate', id: mine.id, do: 'hide' }), 'hiding needs a note');
+  ok(await rv(boss, { action: 'moderate', id: mine.id, do: 'approve' }));
+  sum = ok(await rv(anon, { action: 'summary', services: [p4.id] }));
+  assert.deepEqual(sum.services[p4.id], { count: 1, average: 4, highlight: false });
+  const pub = ok(await rv(anon, { action: 'list', type: 'service', id: p4.id })).reviews;
+  assert.equal(pub.length, 1); assert.equal(pub[0].name, 'Alice T.'); assert.ok(!('email' in pub[0]), 'no private details');
+  // the highlight follows the published rule and cannot be set below 3 reviews or a 4.0 average
+  await denied(rv(boss, { action: 'settings_save', settings: { enabled: true, highlight: true, min_reviews: 1, min_average: 4 } }), 'at least 3');
+  await denied(rv(nina, { action: 'settings_save', settings: { enabled: true } }), 'administrator only');
+  ok(await rv(boss, { action: 'settings_save', settings: { enabled: true, highlight: true, label: 'Highly rated', min_reviews: 3, min_average: 4 } }));
+  assert.equal(ok(await rv(anon, { action: 'summary', services: [p4.id] })).services[p4.id].highlight, false, 'one review is not enough');
+  // staff reply; the client's words stay theirs; an edit goes back to waiting
+  ok(await rv(boss, { action: 'moderate', id: mine.id, do: 'reply', reply: 'Thank you, Alice.' }));
+  assert.equal(ok(await rv(anon, { action: 'list', type: 'service', id: p4.id })).reviews[0].reply, 'Thank you, Alice.');
+  const ed = ok(await rv(alice, { action: 'submit', booking_id: p4Book, rating: 5, show_name: false })).review;
+  assert.equal(ed.id, mine.id, 'one review per booking'); assert.equal(ed.status, 'pending');
+  assert.equal(ok(await rv(anon, { action: 'summary', services: [p4.id] })).services[p4.id], undefined);
+  ok(await rv(boss, { action: 'moderate', id: mine.id, do: 'approve' }));
+  assert.equal(ok(await rv(anon, { action: 'list', type: 'service', id: p4.id })).reviews[0].name, 'A CRDC client');
+  // removed: gone from the site and the client cannot edit it
+  ok(await rv(boss, { action: 'moderate', id: mine.id, do: 'remove', note: 'test' }));
+  assert.equal(ok(await rv(anon, { action: 'summary', services: [p4.id] })).services[p4.id], undefined);
+  await denied(rv(alice, { action: 'submit', booking_id: p4Book, rating: 5 }), 'removed reviews stay removed');
+  const list = ok(await rv(boss, { action: 'admin', status: 'removed' }));
+  assert.equal(list.reviews[0].note, 'test');
+  // a course place counts once the course has ended
+  await mysql(`INSERT INTO courses (id, slug, title, status, starts_on, ends_on) VALUES ('c0000000-0000-4000-8000-000000000001', 'past-course', 'Past course', 'closed', '2026-01-05', '2026-01-09')`);
+  await mysql(`INSERT INTO course_registrations (id, code, course_id, user_id, name, email, status) VALUES ('c0000000-0000-4000-8000-000000000002', 'CR-T1', 'c0000000-0000-4000-8000-000000000001', '${aliceId}', 'Alice', 'alice@example.com', 'confirmed')`);
+  const cr = ok(await rv(alice, { action: 'submit', registration_id: 'c0000000-0000-4000-8000-000000000002', rating: 5 })).review;
+  await denied(rv(bob, { action: 'submit', registration_id: 'c0000000-0000-4000-8000-000000000002', rating: 1 }), 'not their place');
+  ok(await rv(alice, { action: 'withdraw', id: cr.id }));
+  assert.ok((await boss.from('reviews').select('*')).error, 'not in the data API');
 });
 
 console.log(`${passed} checks passed`);

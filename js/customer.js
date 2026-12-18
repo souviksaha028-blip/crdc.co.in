@@ -125,7 +125,9 @@ async function bookings() {
   const past = rows.filter((b) => !up.includes(b));
   pane().innerHTML = `<div class="flex between"><p class="muted mb-0">Times shown in ${esc(tz)}.</p><a class="btn small" href="${url('booking.html')}">New booking</a></div>
     <h2 class="h3 mt-2">Upcoming</h2>${up.map(card).join('') || empty('No upcoming sessions.')}
-    <h2 class="h3 mt-3">Past & cancelled</h2>${past.map(card).join('') || empty('None yet.')}`;
+    <h2 class="h3 mt-3">Past & cancelled</h2>${past.map(card).join('') || empty('None yet.')}
+    <div data-reviews></div>`;
+  myReviews($('[data-reviews]'));
   pane().onclick = async (e) => {
     const c = e.target.closest('[data-cancel]');
     if (c) {
@@ -441,6 +443,33 @@ async function profilePage() {
   };
   pane().addEventListener('click', async (e) => { const o = e.target.closest('[data-open]'); if (o) { try { open(await signedUrl(o.dataset.open), '_blank', 'noopener'); } catch (err) { showError(err); } } });
   list();
+}
+
+/* --------------------------------------------- reviews of my sessions -- */
+async function myReviews(box) {
+  let res;
+  try { res = await invoke('reviews', { action: 'eligible' }); } catch (e) { console.warn(e); return; }
+  if (!res.enabled || !res.items.length) { box.innerHTML = ''; return; }
+  const { stars, reviewDialog, REVIEW_STATUS } = await import('./reviews.js');
+  const draw = () => {
+    box.innerHTML = `<h2 class="h3 mt-3" id="reviews">Your reviews</h2>
+      <p class="small muted">Tell others about a completed session or course. CRDC checks each review before it appears on the website.</p>
+      <ul class="file-list">${res.items.map((it, n) => `<li><span><strong>${esc(it.title)}</strong>${it.teacher ? ` · ${esc(it.teacher)}` : ''} <span class="muted small">· ${esc(fmtDate(it.date, { dateStyle: 'medium' }))}</span>
+        ${it.review ? `<br>${stars(it.review.rating)} <span class="small muted">${esc(REVIEW_STATUS[it.review.status] || it.review.status)}</span>` : ''}</span>
+        <span class="flex">${!it.review ? `<button class="btn small" data-rv="${n}">Write a review</button>` : it.review.status !== 'removed' ? `<button class="chip" data-rv="${n}">Edit</button><button class="chip" data-rv-del="${n}">Withdraw</button>` : ''}</span></li>`).join('')}</ul>`;
+  };
+  draw();
+  if (location.hash === '#reviews') $('#reviews')?.scrollIntoView();
+  box.addEventListener('click', async (e) => {
+    const w = e.target.closest('[data-rv]');
+    if (w) { const it = res.items[+w.dataset.rv]; const out = await reviewDialog(it); if (out) { it.review = out; draw(); } return; }
+    const d = e.target.closest('[data-rv-del]');
+    if (d) {
+      const it = res.items[+d.dataset.rvDel];
+      if (!(await confirmDialog('Withdraw your review?', 'It is deleted and no longer shown or counted. You can write a new one later.', 'Withdraw'))) return;
+      try { await invoke('reviews', { action: 'withdraw', id: it.review.id }); it.review = null; draw(); toast('Review withdrawn.'); } catch (err) { showError(err); }
+    }
+  });
 }
 
 /* ------------------------------------- my billing details (for invoices) -- */

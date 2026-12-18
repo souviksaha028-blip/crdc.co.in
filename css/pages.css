@@ -293,6 +293,13 @@ dialog.modal.modal-wide { max-width: min(1200px, calc(100vw - 2rem)); }
 .material-photos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; align-content: start; }
 .material-photos .tile:first-child { grid-column: 1 / -1; }
 .material-photos img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; display: block; }
+.material-examples { display: grid; gap: .8rem; }
+.material-example { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: .8rem; align-items: start; }
+.material-example:not(:has(img)) { grid-template-columns: 1fr; }
+.material-example img { width: 96px; aspect-ratio: 1; object-fit: cover; display: block; }
+.material-example p { margin: .2rem 0 0; }
+.material-video video { width: 100%; max-height: 420px; background: #000; display: block; }
+.svc-rating { margin: -.2rem 0 .4rem; }
 .spec-list { display: grid; grid-template-columns: max-content 1fr; gap: .35rem 1.25rem; margin: .5rem 0 0; }
 .spec-list dt { color: var(--muted); }
 .spec-list dd { margin: 0; }
