@@ -223,7 +223,20 @@ final class CustomBooking
         $uid = Accounts::verifiedCustomer((string) $email);   // otherwise linked when they verify the address (Accounts::claim)
         $row['user_id'] = $uid ?: null;
 
-        $pricing = self::price(is_array($in['pricing'] ?? null) ? $in['pricing'] : ($old['pricing'] ?? []));
+        // GST treatment (set by someone who approves tax details). With one, the tax line follows it:
+        // its approved rate when it charges GST, none when it does not. Without one, the old free tax % stays.
+        $pin = is_array($in['pricing'] ?? null) ? $in['pricing'] : (array) ($old['pricing'] ?? []);
+        $tx = [$old['tax_treatment'] ?? null, $old['hsn'] ?? null, isset($old['gst_rate']) ? (float) $old['gst_rate'] : null];
+        if (array_key_exists('tax_treatment', $in)) {
+            $want = [trim((string) $in['tax_treatment']) ?: null, trim((string) ($in['hsn'] ?? '')) ?: null, ($in['gst_rate'] ?? '') === '' || $in['gst_rate'] === null ? null : (float) $in['gst_rate']];
+            if ($want != $tx) {
+                if (!Tax::canTax()) throw new HttpError(403, 'Only someone who approves tax details can set GST on a booking');
+                $tx = $want[0] === null ? [null, null, null] : Tax::config($want[0], $want[1], $want[2], 'GST');
+            }
+        }
+        [$row['tax_treatment'], $row['hsn'], $row['gst_rate']] = $tx;
+        if ($tx[0] !== null) { $pin['tax_percent'] = $tx[2] ?? 0; $pin['tax_label'] = ($tx[2] ?? 0) > 0 ? 'GST' : null; }
+        $pricing = self::price($pin);
         $row['pricing'] = $pricing;
         $row['currency'] = $pricing['currency'];
         $row['amount_paise'] = $pricing['total_paise'];

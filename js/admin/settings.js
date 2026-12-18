@@ -47,7 +47,7 @@ const EXTRA = {
     gstin: '', pan: '', udyam: '', state: 'West Bengal', signatory: '', signatory_title: '',
     account_name: '', bank_name: '', account_no: '', ifsc: '', branch: '', upi: '',
     terms: 'Payment due within 15 days. Thank you for supporting original art.',
-    gst_quotes: false, gst_consultations: false, gst_artworks: false },
+    calc_mode: 'line' },
   support: { phone: '+91 7558702489', email: 'crdcoffice01@gmail.com', email_alt: 'crdcoffice01@crdc.co.in', note: '' },
   payment_details: { bank_details: '', payment_link: '', note: 'Advance payments are non-refundable once work has begun, unless agreed otherwise in writing.' },
   stats: { show: true, title: 'CRDC in numbers', intro: '', items: ['artworks', 'collaborators', 'students', 'research_completed', 'publications', 'classes_held'].map((k) => statItem(k)) },
@@ -64,9 +64,7 @@ const HINTS = {
   gstin: '15 characters, e.g. 19ABCDE1234F1Z5. Printed on every quotation and invoice.',
   pan: '10 characters, e.g. ABCDE1234F. Printed on bills. Only the administrator can see this setting; clients see it only on their own bills.',
   state: 'The state you are registered in. Decides CGST + SGST (same state) or IGST (other states).',
-  gst_quotes: 'New commission and artwork quotations start with “Add GST”. You can switch it off on any quotation.',
-  gst_consultations: 'Consultation prices include GST; their invoices show the SAC code and the GST inside the price. Set the SAC and rate on each service in Services & pricing.',
-  gst_artworks: 'Artwork prices include GST; order invoices show the HSN code and the GST inside the price. Set the HSN and rate on each artwork.',
+  calc_mode: 'Per line: GST is worked out and rounded on each line. Per group: once for all lines that share the same GST treatment and rate (never across different rates). GST itself is set on each line, service, artwork, course and payment link, from the approved codes in GST & Invoice.',
   bank_details: 'Shown to clients when you request a commission or artwork payment. One item per line, e.g. account name, bank, account number, IFSC, UPI ID. You can still change it for each quotation.',
   payment_link: 'Optional. Used as the default payment link. Do not use the Razorpay account that is registered for consultations only.',
   email_alt: 'Second support email, printed with the phone number on every quotation, receipt and invoice.',
@@ -83,7 +81,7 @@ const TAX_FIELDS = {
   logo: ['Logo on bills', 'Logo at the top left of every bill. A square PNG or JPG works best. Empty: the CRDC seal.'],
 };
 const LABELS = { legal_name: 'Legal name', gstin: 'GSTIN', pan: 'PAN', udyam: 'Udyam / MSME number', state: 'State of registration', signatory: 'Signatory name', signatory_title: 'Signatory title', account_name: 'Account holder name', bank_name: 'Bank', account_no: 'Account number', ifsc: 'IFSC', branch: 'Branch', upi: 'UPI ID', terms: 'Notes / terms on bills',
-  gst_quotes: 'Add GST to new commission & artwork quotations', gst_consultations: 'Consultation invoices include GST', gst_artworks: 'Artwork order invoices include GST' };
+  calc_mode: 'How GST is worked out' };
 const human = (k) => k.replace(/^data\./, '').replace(/_/g, ' ').replace(/\b\w/, (c) => c.toUpperCase());
 const isImg = (k, v) => /(image|portrait|logo|cover|poster)/.test(k) || (typeof v === 'string' && /\.(jpe?g|png|webp|svg|gif)$/i.test(v));
 
@@ -92,6 +90,7 @@ function schemaFrom(sample, prefix = '') {
   return Object.entries(sample).map(([k, v]) => {
     const key = prefix + k; const label = LABELS[k] || human(k); const hint = HINTS[k];
     if (k === 'state' && !prefix) return { key, label, type: 'select', options: STATES.map(([c, n]) => [n, `${n} (${c})`]), hint };
+    if (k === 'calc_mode' && !prefix) return { key, label, type: 'select', required: true, options: [['line', 'Per line'], ['total', 'Per group of lines with the same treatment and rate']], hint };
     if (Array.isArray(v)) {
       if (v.length && typeof v[0] === 'object') {
         const merged = Object.assign({}, ...v.map((x) => Object.fromEntries(Object.entries(x).filter(([, y]) => !Array.isArray(y) || y.length))));
@@ -187,7 +186,8 @@ async function editSetting(key, rev = null) {
       : '<button type="button" class="btn small ghost" data-history>History</button><button type="button" class="btn small ghost" data-reset>Restore starter text</button><button class="btn small" type="submit">Save</button>';
   $('[data-pane]').innerHTML = `${staff ? (editable || rev ? draftBar(rev) : '<div class="draft-bar"><strong>View only.</strong> Ask the administrator if you need to change this section.</div>')
       : reviewing ? `<div class="draft-bar">${statusPill(rev.status)} <span class="small">Reviewing a submission. Correct it if needed, then “Approve & publish”.</span></div>` : ''}
-    ${counts}<form data-setting><fieldset class="plain" ${editable ? '' : 'disabled'}>${formHTML(fields, values)}${sig !== null ? sigHTML(sig) : ''}</fieldset>
+    ${counts}<form data-setting>${key === 'tax' && editable ? `<div class="notice small mb-1 flex between wrap-gap"><span>Have your GST registration certificate or PAN card? Fill your legal name, GSTIN, PAN, state and address from a photo of it, check them, then save.</span>
+      <button type="button" class="btn small ghost" data-fill-doc>Fill from a document…</button></div>` : ''}<fieldset class="plain" ${editable ? '' : 'disabled'}>${formHTML(fields, values)}${sig !== null ? sigHTML(sig) : ''}</fieldset>
     ${buttons ? `<div class="flex between mt-2 sticky-save"><span class="small muted">${note}${staff ? 'The website changes only after the administrator approves.' : reviewing ? '' : 'Changes appear on the website immediately after saving.'}</span>
     <div class="flex">${buttons}</div></div>` : ''}<div data-sp-status></div></form>`;
   const form = $('[data-setting]');
@@ -205,7 +205,9 @@ async function editSetting(key, rev = null) {
         if (v.pan && !PAN_RE.test(v.pan)) throw new Error('PAN is not valid (10 characters, e.g. ABCDE1234F)');
         if (v.gstin && v.pan && v.gstin.slice(2, 12) !== v.pan) throw new Error('The PAN does not match characters 3–12 of the GSTIN');
         if (v.gstin && v.state && v.gstin.slice(0, 2) !== stateCode(v.state)) throw new Error(`The GSTIN starts with ${v.gstin.slice(0, 2)}, but ${v.state} is state code ${stateCode(v.state)}`);
-        if ((v.gst_quotes || v.gst_consultations || v.gst_artworks) && (!v.gstin || !v.state)) throw new Error('Add your GSTIN and state before switching GST on');
+        v.calc_mode = v.calc_mode === 'total' ? 'total' : 'line';
+        // Older switches (GST on quotations / consultations / artworks) are replaced by a GST treatment on each item.
+        delete v.gst_quotes; delete v.gst_consultations; delete v.gst_artworks;
       }
       if (key === 'stats') v.items = (v.items || []).map((it) => ({ source: it.source, label: (it.label || '').trim(), add: Math.max(0, Math.round(+it.add || 0)), value: (it.value || '').trim(), show: !!it.show }))
         .filter((it) => it.source);
@@ -225,6 +227,15 @@ async function editSetting(key, rev = null) {
   };
   form.addEventListener('click', async (e) => {
     try {
+      if (e.target.closest('[data-fill-doc]')) {
+        const { fillFromDocument } = await import('./partyfill.js');
+        const v = await fillFromDocument({ title: 'Fill CRDC’s details from a document', want: ['name', 'gstin', 'pan', 'state', 'address'] });
+        if (v) {
+          const put = (k, val) => { const el = $(`[data-field="${k}"] input, [data-field="${k}"] textarea, [data-field="${k}"] select`, form); if (el && val) { el.value = val; el.classList.add('ocr-found'); el.dispatchEvent(new Event('input', { bubbles: true })); } };
+          put('legal_name', v.name); put('gstin', v.gstin); put('pan', v.pan); put('state', v.state); put('address', v.address);
+          toast('Details filled in. Check them, then press Save.', 'success');
+        }
+      }
       if (e.target.closest('[data-history]')) await historyPanel('site_settings', key, { title: `History — ${PAGES.find(([k]) => k === key)?.[1] || ADMIN_TABS.find(([k]) => k === key)?.[1] || key}`, onRestored: () => editSetting(key) });
       if (e.target.closest('[data-approve]')) { await review('approve', { id: rev.id, data: collect() }); toast('Approved and published.', 'success'); location.href = url('admin/approvals.html'); }
     } catch (err) { showError(err); }

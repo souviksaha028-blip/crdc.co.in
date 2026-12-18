@@ -196,10 +196,11 @@ final class PayLinks
         $uid = Accounts::verifiedCustomer($email);   // otherwise linked when they verify the address (Accounts::claim)
         $row = Hooks::beforeInsert('payment_links', $row + ['id' => Db::uuid(), 'token_hash' => hash('sha256', $token), 'token_enc' => self::encrypt($token),
             'user_id' => $row['user_id'] ?? ($uid ?: null), 'status' => 'pending', 'created_by' => Ctx::uid()]);
-        Db::run('INSERT INTO payment_links (id, code, kind, quote_id, part, user_id, customer_name, customer_email, customer_phone, title, description, amount_paise, currency, token_hash, token_enc, status, expires_at, created_by)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        Db::run('INSERT INTO payment_links (id, code, kind, quote_id, part, user_id, customer_name, customer_email, customer_phone, title, description, amount_paise, currency, token_hash, token_enc, status, expires_at, created_by, bill_id, tax_treatment, hsn, gst_rate)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
             [$row['id'], $row['code'], $row['kind'], $row['quote_id'] ?? null, $row['part'] ?? null, $row['user_id'], $row['customer_name'], $email, $row['customer_phone'] ?? null,
-                $row['title'], $row['description'] ?? null, $row['amount_paise'], $row['currency'], $row['token_hash'], $row['token_enc'], 'pending', $row['expires_at'], $row['created_by']]);
+                $row['title'], $row['description'] ?? null, $row['amount_paise'], $row['currency'], $row['token_hash'], $row['token_enc'], 'pending', $row['expires_at'], $row['created_by'],
+                $row['bill_id'] ?? null, $row['tax_treatment'] ?? null, $row['hsn'] ?? null, $row['gst_rate'] ?? null]);
         $l = Db::find('payment_links', 'id', $row['id']);
         Activity::log(['action' => 'paylink.create', 'section' => 'paylinks', 'entity' => 'payment_links', 'entity_id' => $l['id'],
             'detail' => ['code' => $l['code'], 'kind' => $l['kind'], 'amount' => $l['amount_paise'], 'to' => $email]]);
@@ -218,7 +219,14 @@ final class PayLinks
         if ($amount > 100000000) self::bad('The amount is too large for one payment link');
         $currency = strtoupper((string) ($b['currency'] ?? 'INR'));
         if (!in_array($currency, CustomBooking::CURRENCIES, true)) self::bad('Choose a supported currency');
+        // GST treatment for the invoice made after payment: set by someone who may approve tax details.
+        $tax = [null, null, null];
+        if (trim((string) ($b['tax_treatment'] ?? '')) !== '') {
+            if (!Tax::canTax()) self::bad('Only an administrator who approves tax details can set GST on a payment link', 403);
+            $tax = Tax::config($b['tax_treatment'], $b['hsn'] ?? null, $b['gst_rate'] ?? null, 'GST');
+        }
         $l = Db::tx(fn() => self::insert([
+            'tax_treatment' => $tax[0], 'hsn' => $tax[1], 'gst_rate' => $tax[2],
             'kind' => $kind, 'customer_name' => self::text($b['customer_name'] ?? '', 200) ?? self::bad('Enter the client’s name'), 'customer_email' => $email,
             'customer_phone' => self::text($b['customer_phone'] ?? '', 50), 'title' => self::text($b['title'] ?? '', 300) ?? self::bad('Describe what the payment is for'),
             'description' => self::text($b['description'] ?? '', 4000), 'amount_paise' => $amount, 'currency' => $currency, 'expires_at' => self::expiry($b['expires_at'] ?? ''),
@@ -433,8 +441,9 @@ final class PayLinks
         if (!$p['razorpay_order_id']) return null;
         $l = Db::one('SELECT * FROM payment_links WHERE order_id = ? FOR UPDATE', [$p['razorpay_order_id']]);
         if (!$l || $l['status'] === 'paid') return $l ? Db::out('payment_links', $l) : null;
-        // A quotation link needs no second approval: CRDC prepared and sent the quotation itself.
-        Db::run('UPDATE payment_links SET status = \'paid\', paid_at = UTC_TIMESTAMP(6), payment_id = ?, approval = ? WHERE id = ?', [$p['id'], $l['quote_id'] ? null : 'awaiting', $l['id']]);
+        // A quotation or bill link needs no second approval: CRDC prepared and sent the quotation or bill itself.
+        Db::run('UPDATE payment_links SET status = \'paid\', paid_at = UTC_TIMESTAMP(6), payment_id = ?, approval = ? WHERE id = ?', [$p['id'], $l['quote_id'] || $l['bill_id'] ? null : 'awaiting', $l['id']]);
+        if ($l['bill_id']) Bills::paidOnline($l['bill_id'], $p);
         return Db::find('payment_links', 'id', $l['id']);
     }
 
@@ -443,6 +452,17 @@ final class PayLinks
     {
         $l = Db::find('payment_links', 'payment_id', $p['id']);
         if (!$l) return [];
+        if ($l['bill_id']) {
+            // A bill is its own invoice: the client gets a receipt for it.
+            $num = (string) Db::value('SELECT number FROM bills WHERE id = ?', [$l['bill_id']]);
+            Mail::about('bill.paid', 'bills', $l['bill_id']);
+            Mail::send($l['customer_email'], 'Payment received · bill ' . $num, '<p>Dear ' . Mail::esc($l['customer_name']) . ',</p><p>Thank you. Your payment for bill ' . Mail::esc($num) . ' is received and verified.</p>'
+                . Mail::rows([['Bill', $num], ['Amount paid', Mail::rupees((int) $p['amount_paise'], $p['currency'])], ['Payment reference', $p['razorpay_payment_id'] ?? '']]));
+            $admin = Mail::adminEmail();
+            if ($admin) { Mail::about('bill.paid.admin', 'bills', $l['bill_id']); Mail::send($admin, 'Bill ' . $num . ' paid online', Mail::rows([['Client', $l['customer_name'] . ' <' . $l['customer_email'] . '>'], ['Amount', Mail::rupees((int) $p['amount_paise'], $p['currency'])], ['Payment reference', $p['razorpay_payment_id'] ?? '']])); }
+            if ($l['user_id']) Hooks::notify($l['user_id'], 'Payment received', 'Bill ' . $num . ' is paid.', 'customer/invoice.html?bill=' . $l['bill_id']);
+            return ['code' => $l['code'], 'title' => $l['title'], 'approval' => null, 'bill' => $num];
+        }
         Mail::about('paylink.paid', 'payment_links', $l['id']);
         Mail::send($l['customer_email'], 'Payment received – awaiting administrative approval · ' . $l['code'], '<p>Dear ' . Mail::esc($l['customer_name']) . ',</p>'
             . '<p>Thank you. Your payment is received and verified. CRDC will now review your request and write to you when it is approved; if it cannot be approved, your payment is refunded in full. Your invoice follows in a separate email.</p>'
@@ -455,6 +475,25 @@ final class PayLinks
         }
         if ($l['user_id']) Hooks::notify($l['user_id'], 'Payment received – awaiting approval', $l['title'], 'customer/dashboard.html');
         return ['code' => $l['code'], 'title' => $l['title'], 'approval' => $l['approval']];
+    }
+
+    /** Bills.php: the link for what is still due on an issued bill (the same pending link while the amount is the same). */
+    public static function forBill(array $bill): array
+    {
+        return Db::tx(function () use ($bill) {
+            $due = (int) $bill['total_paise'] - (int) $bill['paid_paise'];
+            if ($due < 100) self::bad('Nothing is due on this bill');
+            $old = Db::one("SELECT * FROM payment_links WHERE bill_id = ? AND status = 'pending' AND (expires_at IS NULL OR expires_at > UTC_TIMESTAMP(6)) FOR UPDATE", [$bill['id']]);
+            if ($old && (int) $old['amount_paise'] === $due) return $old;
+            if ($old) Db::run("UPDATE payment_links SET status = 'cancelled', cancelled_at = UTC_TIMESTAMP(6) WHERE id = ?", [$old['id']]);
+            $c = is_array($bill['customer']) ? $bill['customer'] : (json_decode((string) $bill['customer'], true) ?: []);
+            if (empty($c['email'])) self::bad('Add the customer’s email to the bill first: the payment link is private to them', 409);
+            $exp = $bill['due_date'] && $bill['due_date'] > gmdate('Y-m-d') ? $bill['due_date'] : gmdate('Y-m-d', time() + 30 * 86400);
+            $l = self::insert(['kind' => 'other', 'bill_id' => $bill['id'], 'user_id' => $bill['user_id'] ?? null, 'customer_name' => $c['name'] ?: 'Client', 'customer_email' => $c['email'],
+                'customer_phone' => $c['phone'] ?? null, 'title' => 'Bill ' . $bill['number'], 'amount_paise' => $due, 'currency' => 'INR', 'expires_at' => self::expiry($exp)]);
+            Db::updateRow('bills', 'id', $bill['id'], ['paylink_id' => $l['id']]);
+            return $l;
+        });
     }
 
     /** cron.php: pending links past their date become expired. */

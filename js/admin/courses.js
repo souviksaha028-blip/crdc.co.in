@@ -12,6 +12,7 @@ const FIELDS = [
   { key: 'starts_on', label: 'Starts', type: 'date' }, { key: 'ends_on', label: 'Ends', type: 'date' }, { key: 'schedule', label: 'Schedule', placeholder: 'e.g. Saturdays, 10:00–13:00 IST' },
   { key: 'mode', label: 'Mode', type: 'select', required: true, options: [['in_person', 'In person'], ['online', 'Online'], ['hybrid', 'Hybrid']] }, { key: 'location', label: 'Location' },
   { key: 'fee_paise', label: 'Fee (₹, 0 = free)', type: 'money' }, { key: 'seats', label: 'Seats', type: 'number' },
+  { key: 'tax', type: 'tax', codeKey: 'sac', hint: 'The fee includes this GST. Registration invoices use it.' },
   { key: 'status', label: 'Status', type: 'select', required: true, options: [['draft', 'Draft'], ['published', 'Open for registration'], ['closed', 'Registration closed'], ['archived', 'Archived']] }, { key: 'sort', label: 'Order', type: 'number' },
 ];
 

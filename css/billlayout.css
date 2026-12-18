@@ -1,0 +1,53 @@
+/* FILE #411 · Bill layout (bill designs, js/billlayout.js): A4 page, positioned elements, print · see docs/FILE-MAP.md */
+/* Bills drawn with a bill design (js/billlayout.js): an A4 page with each element where the
+   bill designer placed it, in millimetres. Shown at full size on wide screens, scrolled sideways on phones. */
+.invoice:has(.bl-sheet) { max-width: none; background: none; box-shadow: none; padding: 0; }
+.bl-sheet { overflow-x: auto; padding: .2rem 0 1rem; page: bill-a4; }
+.bl-page { --bl-teal: #2c5d63; --bl-gold: #7c6936; --bl-line: #dde1df; position: relative; width: 210mm; min-height: 297mm; margin: 0 auto; background: #fff; color: #1d2326;
+  box-shadow: 0 1px 3px rgba(0,0,0,.12), 0 8px 28px rgba(0,0,0,.08); font: 400 9pt/1.4 var(--f-sans); }
+.bl-el { position: absolute; box-sizing: border-box; overflow-wrap: anywhere; }
+.bl-el p { margin: 0; }
+.bl-el table { width: 100%; border-collapse: collapse; font-size: .92em; text-align: left; }
+img.bl-logo { width: 100%; height: auto; object-fit: contain; display: block; }
+.bl-el.bl-logo { display: flex; }
+.bl-title { font: inherit; font-size: 1em; font-weight: inherit; text-transform: uppercase; letter-spacing: .02em; margin: 0; }
+.bl-name { font: 700 1.45em/1.15 Georgia, "Times New Roman", serif; color: var(--bl-gold); text-transform: uppercase; margin-bottom: .15em !important; }
+.bl-tag { font-family: Georgia, "Times New Roman", serif; color: var(--bl-gold); }
+.bl-seller p:last-child { color: #4d5a5f; margin-top: .3em !important; }
+.bl-label { font-weight: 600; font-size: .78em; letter-spacing: .06em; text-transform: uppercase; color: #5f6b70; margin-bottom: .2em !important; }
+.bl-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 4mm; }
+.bl-muted { color: #6b7579; }
+.bl-small { font-size: .9em; }
+.bl-items th { background: var(--bl-teal); color: #fff; font-weight: 600; padding: 1.2mm 1.4mm; border: 1px solid var(--bl-teal); vertical-align: bottom; }
+.bl-items td { padding: 1.2mm 1.4mm; border: 1px solid var(--bl-line); vertical-align: top; }
+.bl-el .r { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.bl-el .c { width: 6mm; }
+.bl-item { display: block; font-weight: 500; }
+.bl-det { display: block; color: #3d4a4f; font-size: .9em; margin-top: .2mm; }
+.bl-totals td { padding: .8mm 1.6mm; color: #3d4a4f; }
+.bl-totals td.r { color: #1d2326; }
+.bl-totals tr.grand td { background: #e1ecec; font-weight: 700; font-size: 1.12em; color: #1d2326; padding: 1.6mm; }
+.bl-paid { margin-top: 1.5mm !important; color: #2f7a3d; font-weight: 600; }
+.bl-hsn th { background: #f3f4f2; font-weight: 600; padding: .9mm 1.4mm; border: 1px solid var(--bl-line); }
+.bl-hsn td { padding: .9mm 1.4mm; border: 1px solid var(--bl-line); }
+.bl-qr { display: flex; flex-direction: column; gap: 1mm; font-size: .85em; color: #4d5a5f; }
+.bl-qr-img { width: 26mm; height: 26mm; }
+.bl-qr-img svg { width: 100%; height: 100%; display: block; }
+.bl-el.bl-signature { display: flex; flex-direction: column; }
+.bl-sig { max-height: 14mm; max-width: 100%; object-fit: contain; margin: 1mm auto; }
+.bl-el[style*="text-align:left"] .bl-sig { margin-left: 0; }
+.bl-el[style*="text-align:right"] .bl-sig { margin-right: 0; }
+.bl-sig-space { height: 12mm; }
+.bl-sig-line { border-top: 1px solid #b9bfbd; padding-top: 1mm; }
+.bl-page .bill-stamp { z-index: 2; }
+.bl-page .nw { white-space: nowrap; }
+@page bill-a4 { size: A4; margin: 0; }
+@media print {
+  .bl-sheet { overflow: visible; padding: 0; }
+  .bl-page { box-shadow: none; margin: 0; }
+  .bl-items th, .bl-totals tr.grand td, .bl-hsn th { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .bl-items tr { break-inside: avoid; }
+}
+.bill-stamp { position: absolute; top: 38%; left: 50%; transform: translate(-50%, -50%) rotate(-18deg); font: 600 2.6rem/1 var(--f-sans); letter-spacing: .2em; text-transform: uppercase;
+  color: rgba(180, 60, 40, .22); border: 4px solid rgba(180, 60, 40, .22); padding: .6rem 1.4rem; pointer-events: none; white-space: nowrap; z-index: 2; }
+.bill-stamp.cancel { color: rgba(180, 40, 40, .35); border-color: rgba(180, 40, 40, .35); }

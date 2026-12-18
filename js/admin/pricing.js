@@ -9,7 +9,6 @@ import { servicePrice, must, invoke } from '../database.js';
 import { panel, formHTML, readForm } from './ui.js';
 import { area, ctx } from './shell.js';
 import { crud } from './crud.js';
-import { GST_RATES, cleanCode } from '../hsn.js';
 
 const AREAS = [['consultancy', 'Professional art consultancy'], ['hobby', 'Teaching: Hobby Classes'], ['children', 'Teaching: Teaching for Kids'], ['students', 'Teaching: Teaching for School Students'], ['other', 'Other']];
 const FORMATS = [['appointment', 'Appointment: the client picks a time'], ['class', 'Class or workshop: clients book a scheduled session'], ['course', 'Course: clients book all sessions together']];
@@ -65,8 +64,7 @@ export async function render() {
     { section: 'Policies (shown to clients)' },
     { key: 'cancel_policy', label: 'Cancellation policy', type: 'textarea', rows: 2, full: true }, { key: 'reschedule_policy', label: 'Rescheduling policy', type: 'textarea', rows: 2, full: true },
     { section: 'GST (on the invoice)' },
-    { key: 'sac', label: 'SAC code', type: 'hsn', kind: 'services', hint: 'Search or type, e.g. 998399 (art consultancy) or 999293 (workshops).' },
-    { key: 'gst_rate', label: 'GST rate (included in the price)', type: 'select', options: GST_RATES.map((r) => [String(r), `${r}%`]), hint: 'Used when “Consultation invoices include GST” is on in Settings → GST & PAN.' },
+    { key: 'tax', type: 'tax', codeKey: 'sac', hint: 'The price includes this GST. Invoices for bookings use it; clients can never change it.' },
   ];
   await crud({ el: $('[data-pane=svc]'), table: 'services', noun: 'service', fields: FIELDS, order: [['category', true], ['sort', true]], drafts: true, canEdit: may, canCreate: may, canDelete: may,
     defaults: { duration_min: 60, modes: ['online', 'in_person'], pricing_type: 'fixed', discount_percent: 0, deposit_percent: 100, is_active: true, sort: 0, format: 'appointment', group_mode: 'individual', payment_choice: 'deposit', teacher_choice: 'assign', demo: 'none', demo_limit: 1, max_sessions: 1, cash_allowed: false },
@@ -89,7 +87,6 @@ export async function render() {
       if (v.age_min != null && v.age_max != null && v.age_min > v.age_max) throw new Error('The youngest age must not be above the oldest');
       if (v.window_days != null && (v.window_days < 1 || v.window_days > 730)) throw new Error('Bookable days ahead must be between 1 and 730');
       if (v.format === 'course' && v.pricing_type === 'hourly') throw new Error('A course has one price for all its sessions: choose a fixed price');
-      v.sac = cleanCode(v.sac, 'SAC code') || null; v.gst_rate = v.gst_rate == null || v.gst_rate === '' ? null : Number(v.gst_rate);
       if (v.deposit_percent < 1 || v.deposit_percent > 100) throw new Error('Deposit must be between 1 and 100%');
       v.teacher_choice ||= 'assign'; v.demo ||= 'none'; v.max_sessions = v.max_sessions || 1; v.demo_limit = v.demo_limit || 1; v.cash_allowed = !!v.cash_allowed;
       if (v.max_sessions < 1 || v.max_sessions > 60) throw new Error('Sessions at once must be between 1 and 60');

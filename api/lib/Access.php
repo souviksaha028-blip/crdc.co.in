@@ -107,10 +107,13 @@ final class Access
             'process' => 'Process order-related updates (notes and emails to the client)',
             'cancel' => 'Cancel orders',
         ], 'Work'],
-        'billing' => ['GST & Invoice', 'Bills raised by hand: GST tax invoices and non-GST bills, with HSN/SAC codes. Issuing GST tax invoices, cancelling issued bills, the bill settings (GSTIN, state, bank) and importing HSN/SAC codes stay with the administrator.', [
+        'billing' => ['GST & Invoice', 'Bills raised by hand, with a GST treatment, HSN/SAC code and rate on every line, the documents kept with them and the bill designs. Cancelling issued bills, the bill settings (GSTIN, state, bank) and importing HSN/SAC codes stay with the administrator.', [
             'view' => 'View bills and HSN/SAC codes',
             'create' => 'Prepare and edit draft bills',
-            'issue' => 'Issue non-GST bills (a number is given and the bill is frozen)',
+            'issue' => 'Issue bills that charge no GST (a number is given and the bill is frozen)',
+            'tax' => 'Approve HSN/SAC codes, GST treatments and rates, set them on services, artworks and courses, and issue GST tax invoices',
+            'documents' => 'Upload, read and replace documents kept with bills (identity numbers stay masked unless shown on purpose, which is logged)',
+            'design' => 'Design bill layouts and choose the default one',
         ], 'Work'],
         'pricing' => ['Consultancy & Teaching Services', 'Consultancy services, children’s, student and hobby art classes: their categories, settings and prices, and the dates of group classes, workshops and courses.', [
             'view' => 'View services, prices and class dates',
@@ -212,7 +215,7 @@ final class Access
     private const FULL_ONLY = ['content.edit_all', 'content.delete', 'content.categories', 'research.edit_all', 'research.delete', 'research.settings',
         'bookings.cancel', 'bookings.settings', 'bookings.links', 'journal.edit_all', 'journal.categories',
         'media.edit_original', 'media.edit_all', 'media.delete', 'calendar.delete', 'calendar.settings', 'requests.quote_approve', 'requests.receipts', 'requests.delete',
-        'artworks.delete', 'artworks.price', 'artworks.taxonomy', 'collaborators.professions', 'collaborators.delete', 'students.delete', 'orders.cancel', 'billing.issue'];
+        'artworks.delete', 'artworks.price', 'artworks.taxonomy', 'collaborators.professions', 'collaborators.delete', 'students.delete', 'orders.cancel', 'billing.issue', 'billing.tax', 'billing.design'];
 
     public static function level(string $token): string
     {
@@ -422,6 +425,9 @@ final class Access
     public static function checkInsert(string $table, array $row): void
     {
         if (Ctx::$service || Ctx::isAdmin()) return;
+        if (isset(Hooks::TAX_COLS[$table]) && array_intersect(['tax_treatment', Hooks::TAX_COLS[$table], 'gst_rate'], self::filled($table, $row)) && !Tax::canTax()) {
+            self::deny('Only an administrator who approves tax details can set GST treatments, HSN/SAC codes or rates');
+        }
         switch ($table) {
             case 'entries':
                 $c = self::entryCat($row);
@@ -466,6 +472,9 @@ final class Access
         if (Ctx::isAdmin()) return;
         $ch = self::changed($old, $new);
         if (!$ch) return;
+        if (isset(Hooks::TAX_COLS[$table]) && array_intersect(['tax_treatment', Hooks::TAX_COLS[$table], 'gst_rate'], $ch) && !Tax::canTax()) {
+            self::deny('Only an administrator who approves tax details can change GST treatments, HSN/SAC codes or rates');
+        }
         $only = fn(array $allowed) => array_diff($ch, $allowed) === [];
         switch ($table) {
             case 'entries':

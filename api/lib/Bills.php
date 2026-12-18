@@ -35,7 +35,7 @@ final class Bills
         throw new HttpError($code, $msg, $code === 403 ? '42501' : 'P0001');
     }
 
-    public static function route(): never
+    public static function route(array $cfg = []): never
     {
         $b = Http::json();
         Http::send(match ((string) ($b['action'] ?? '')) {
@@ -52,6 +52,18 @@ final class Bills
             'code_save' => self::codeSave($b),
             'codes_import' => self::codesImport($b),
             'imports' => self::imports(),
+            'treatments' => Tax::treatmentsOut(),
+            'treatment_save' => Tax::treatmentSave($b),
+            'code_approve' => Tax::codeApprove($b),
+            'customers' => self::customers($b),
+            'customer_save' => ['customer' => self::customerSave($b)],
+            'customer_delete' => self::customerDelete((string) ($b['id'] ?? '')),
+            'my_details' => ['details' => self::myDetails()],
+            'my_details_save' => ['details' => self::myDetailsSave($b)],
+            'my_details_delete' => self::myDetailsDelete(),
+            'suggest' => Tax::suggest($b, $cfg),
+            'pay_link' => self::payLink((string) ($b['id'] ?? '')),
+            'record_payment' => self::recordPayment($b),
             default => self::raise('Unknown action'),
         });
     }
@@ -78,10 +90,7 @@ final class Bills
     /** CRDC's own state and whether it can issue GST tax invoices yet. */
     private static function supplierInfo(): array
     {
-        $c = self::taxCfg();
-        $gstin = strtoupper(trim((string) ($c['gstin'] ?? '')));
-        $state = trim((string) ($c['state'] ?? ''));
-        return ['gstin' => $gstin, 'state' => $state, 'registered' => $gstin !== '' && preg_match(self::GSTIN, $gstin) === 1 && isset(self::STATES[$state])];
+        return Tax::supplier();
     }
 
     private static function settingsOut(): array
@@ -89,8 +98,10 @@ final class Bills
         self::need('billing.view', 'You do not have permission to view bills');
         $s = self::supplierInfo();
         return ['registered' => $s['registered'], 'gstin' => $s['gstin'] ?: null, 'state' => $s['state'] ?: null, 'is_admin' => Ctx::isAdmin(),
-            'can_create' => Ctx::isAdmin() || Ctx::can('billing.create'), 'can_issue' => Ctx::isAdmin() || Ctx::can('billing.issue'), 'rates' => self::RATES,
-            'states' => array_keys(self::STATES), 'today' => self::today()];
+            'can_create' => Ctx::isAdmin() || Ctx::can('billing.create'), 'can_issue' => Ctx::isAdmin() || Ctx::can('billing.issue'), 'can_tax' => Tax::canTax(),
+            'can_docs' => Ctx::isAdmin() || Ctx::can('billing.documents'), 'can_design' => Ctx::isAdmin() || Ctx::can('billing.design'),
+            'rates' => self::RATES, 'treatments' => array_values(Tax::treatments(true)), 'calc_mode' => Tax::calcMode(), 'portal' => Tax::PORTAL, 'rates_page' => Tax::RATES_PAGE,
+            'online_pay' => PayLinks::onlineAllowed(['quote_id' => null, 'kind' => 'other']), 'states' => array_keys(self::STATES), 'today' => self::today()];
     }
 
     private static function today(): string
@@ -102,7 +113,7 @@ final class Bills
     private static function out(array $r, bool $full = true): array
     {
         $o = Db::out('bills', $r);
-        foreach (['discount_paise', 'taxable_paise', 'cgst_paise', 'sgst_paise', 'igst_paise', 'tax_paise', 'round_off_paise', 'total_paise'] as $k) $o[$k] = (int) $o[$k];
+        foreach (['discount_paise', 'taxable_paise', 'cgst_paise', 'sgst_paise', 'igst_paise', 'tax_paise', 'round_off_paise', 'total_paise', 'paid_paise'] as $k) $o[$k] = (int) ($o[$k] ?? 0);
         if (!$full) { unset($o['items'], $o['supplier'], $o['notes'], $o['ship_to']); }
         elseif (!Ctx::isAdmin() && isset($o['supplier'])) $o['supplier'] = Access::stripBank($o['supplier']);
         return $o;
@@ -138,6 +149,15 @@ final class Bills
         // Drafts show CRDC's current bill details; issued bills keep the details frozen at issue.
         if ($o['status'] === 'draft') $o['supplier'] = self::supplierSnapshot($o['kind']);
         if (!Ctx::isAdmin() && isset($o['supplier'])) $o['supplier'] = Access::stripBank($o['supplier']);
+        // Document references printed on the bill (masked when sensitive): live on drafts, frozen once issued.
+        $o['documents'] = $o['status'] === 'draft' ? BillDocs::forBill($id) : ($o['tax_meta']['documents'] ?? []);
+        $o['template'] = $o['status'] !== 'draft' && !empty($o['tax_meta']['layout']) ? $o['tax_meta']['layout'] : BillTemplates::forBill($o['template_id'] ?? null);
+        // How to pay an issued, unpaid bill: the pending payment link (its QR code goes on the bill).
+        $o['pay'] = null;
+        if ($o['status'] === 'issued' && $o['payment_status'] !== 'paid') {
+            $l = Db::one("SELECT * FROM payment_links WHERE bill_id = ? AND status = 'pending' AND (expires_at IS NULL OR expires_at > UTC_TIMESTAMP(6)) ORDER BY created_at DESC LIMIT 1", [$id]);
+            if ($l) $o['pay'] = ['url' => PayLinks::url($l), 'amount_paise' => (int) $l['amount_paise'], 'code' => $l['code'], 'expires_at' => Db::isoOut((string) $l['expires_at'])];
+        }
         if ($staff) $o['history'] = array_map(fn($h) => ['action' => $h['action'], 'by' => $h['actor_name'] ?: $h['actor_email'], 'at' => Db::isoOut((string) $h['created_at'])],
             Db::all("SELECT action, actor_name, actor_email, created_at FROM audit_log WHERE entity = 'bills' AND entity_id = ? ORDER BY created_at, id", [$id]));
         return ['bill' => $o];
@@ -163,10 +183,16 @@ final class Bills
         }, $rows)];
     }
 
-    /** Check and clean the editable part of a bill and work out every total. */
-    private static function compute(array $in, string $kind): array
+    /**
+     * Check and clean the editable part of a bill and work out every total.
+     * Each line has its own GST treatment (Tax.php). The bill type follows from the lines: a tax invoice when any
+     * line charges GST, otherwise a bill of supply (or, while CRDC is not registered, a bill).
+     * $strict (issuing): every line must be fully classified.
+     */
+    private static function compute(array $in, bool $strict = false): array
     {
-        $gst = $kind === 'gst';
+        $sup = Tax::supplier();
+        $reg = $sup['registered'];
         $str = fn($v, int $max) => mb_substr(trim((string) ($v ?? '')), 0, $max);
         $c = is_array($in['customer'] ?? null) ? $in['customer'] : [];
         $cust = ['name' => $str($c['name'] ?? '', 200), 'email' => strtolower($str($c['email'] ?? '', 255)), 'phone' => $str($c['phone'] ?? '', 40),
@@ -202,52 +228,35 @@ final class Bills
             if ($qty <= 0 || $qty > 1000000) self::raise("Line $line: the quantity must be more than 0");
             if ($rate < 0 || $rate > 100000000000) self::raise("Line $line: the rate is not valid");
             if ($dp < 0 || $dp > 100) self::raise("Line $line: the discount must be between 0 and 100%");
-            if ($hsn !== '' && !preg_match('/^[0-9]{4,8}$/', $hsn)) self::raise("Line $line: the HSN / SAC code must be 4 to 8 digits");
-            $g = null;
-            if ($gst) {
-                $gr = $it['gst_rate'] ?? null;
-                if ($gr === null || $gr === '') $g = null;
-                elseif (!in_array((float) $gr, self::RATES, true)) self::raise("Line $line: $gr% is not a GST rate");
-                else $g = (float) $gr;
-            }
-            $items[] = ['label' => $label, 'details' => $str($it['details'] ?? '', 2000), 'hsn' => $hsn, 'qty' => $qty, 'unit' => $str($it['unit'] ?? '', 20),
-                'rate_paise' => $rate, 'gst_rate' => $g];
+            $t = Tax::lineTax($it, $reg, "Line $line", $strict);
             // A line discount (percent) lowers the line amount; a bill-level discount is then shared over the lines.
             $gross = (int) round($qty * $rate);
-            $items[array_key_last($items)] += ['discount_percent' => $dp, 'gross_paise' => $gross, 'amount_paise' => $gross - (int) round($gross * $dp / 100)];
+            $items[] = ['label' => $label, 'details' => $str($it['details'] ?? '', 2000), 'hsn' => $t['hsn'], 'qty' => $qty, 'unit' => $str($it['unit'] ?? '', 20),
+                'rate_paise' => $rate, 'treatment' => $t['treatment'], 'gst_rate' => $t['gst_rate'], 'discount_percent' => $dp, 'gross_paise' => $gross,
+                'amount_paise' => $gross - (int) round($gross * $dp / 100)];
         }
-
-        // Same arithmetic as js/hsn.js gstBreakup: discount shared in proportion, half-up rounding, CGST = floor(half).
-        $rdiv = fn(int $a, int $b) => intdiv(2 * $a + $b, 2 * $b);
-        $sub = array_sum(array_map(fn($i) => $i['amount_paise'], $items));
-        $disc = min(max((int) ($in['discount_paise'] ?? 0), 0), $sub);
-        $home = self::supplierInfo()['state'];
+        $gst = $reg && (bool) array_filter($items, fn($i) => $i['gst_rate'] !== null && (Tax::treatment($i['treatment'])['charges_gst'] ?? false));
+        $kind = $gst ? 'gst' : 'non_gst';
+        $home = $sup['state'];
         $inter = $gst && $pos !== '' && $home !== '' && strcasecmp($pos, $home) !== 0;
-        $t = ['taxable' => 0, 'cgst' => 0, 'sgst' => 0, 'igst' => 0, 'tax' => 0];
-        foreach ($items as $i) {
-            $a = $i['amount_paise'];
-            $net = $sub > 0 ? $a - $rdiv($disc * $a, $sub) : $a;
-            $bp = (int) round(($i['gst_rate'] ?? 0) * 100);
-            $taxable = $net; $tax = 0;
-            if ($gst && $bp > 0) {
-                if ($mode === 'exclusive') $tax = $rdiv($net * $bp, 10000);
-                else { $taxable = $rdiv($net * 10000, 10000 + $bp); $tax = $net - $taxable; }
-            }
-            $cg = $inter ? 0 : intdiv($tax, 2);
-            $t['taxable'] += $taxable; $t['tax'] += $tax; $t['cgst'] += $cg; $t['sgst'] += $inter ? 0 : $tax - $cg; $t['igst'] += $inter ? $tax : 0;
-        }
-        $raw = $t['taxable'] + $t['tax'];
+        $calc = Tax::calcMode();
+        $r = Tax::compute(array_map(fn($i) => ['amount_paise' => $i['amount_paise'], 'gst_rate' => $gst ? $i['gst_rate'] : null, 'treatment' => $i['treatment']], $items),
+            (int) ($in['discount_paise'] ?? 0), $mode, $inter, $calc);
+        foreach ($items as $i => $it) $items[$i] += ['taxable_paise' => $r['lines'][$i]['taxable'], 'tax_paise' => $r['lines'][$i]['tax']];
+        $raw = $r['taxable'] + $r['tax'];
         $total = intdiv($raw + 50, 100) * 100;   // to the nearest rupee
         $due = $str($in['due_date'] ?? '', 10);
         $date = $str($in['bill_date'] ?? '', 10) ?: self::today();
-        foreach (['bill_date' => $date, 'due_date' => $due] as $k => $d) {
+        foreach (['bill_date' => $date, 'due_date' => $due] as $d) {
             if ($d !== '' && !preg_match('/^\d{4}-\d{2}-\d{2}$/', $d)) self::raise('Dates must be YYYY-MM-DD');
         }
         if ($due !== '' && $due < $date) self::raise('The due date is before the bill date');
-        return ['customer' => $cust, 'ship_to' => $ship, 'place_of_supply' => $pos !== '' ? $pos : null, 'price_mode' => $mode, 'items' => $items,
-            'discount_paise' => $disc, 'taxable_paise' => $t['taxable'], 'cgst_paise' => $t['cgst'], 'sgst_paise' => $t['sgst'], 'igst_paise' => $t['igst'],
-            'tax_paise' => $t['tax'], 'round_off_paise' => $total - $raw, 'total_paise' => $total, 'notes' => $str($in['notes'] ?? '', 4000) ?: null,
-            'bill_date' => $date, 'due_date' => $due !== '' ? $due : null];
+        $tpl = (string) ($in['template_id'] ?? '');
+        if ($tpl !== '' && !Db::value('SELECT 1 FROM bill_templates WHERE id = ?', [$tpl])) $tpl = '';
+        return ['kind' => $kind, 'customer' => $cust, 'ship_to' => $ship, 'place_of_supply' => $pos !== '' ? $pos : null, 'price_mode' => $mode, 'items' => $items,
+            'discount_paise' => $r['discount'], 'taxable_paise' => $r['taxable'], 'cgst_paise' => $r['cgst'], 'sgst_paise' => $r['sgst'], 'igst_paise' => $r['igst'],
+            'tax_paise' => $r['tax'], 'round_off_paise' => $total - $raw, 'total_paise' => $total, 'notes' => $str($in['notes'] ?? '', 4000) ?: null,
+            'bill_date' => $date, 'due_date' => $due !== '' ? $due : null, 'template_id' => $tpl !== '' ? $tpl : null, 'tax_meta' => ['calc' => $calc]];
     }
 
     private static function userFor(string $email): ?string
@@ -266,16 +275,13 @@ final class Bills
                 $old = Db::find('bills', 'id', $id, true);
                 if (!$old) self::raise('Bill not found', 404);
                 if ($old['status'] !== 'draft') self::raise('This bill is issued and can no longer be changed. Cancel it or make a copy instead.', 409);
-                $kind = $old['kind'];
-            } else {
-                $kind = (string) ($b['kind'] ?? '');
-                if (!in_array($kind, ['gst', 'non_gst'], true)) self::raise('Choose the bill type first: GST tax invoice or non-GST bill');
             }
-            $row = self::compute($b, $kind);
+            $row = self::compute($b);
+            $kind = $row['kind'];
             $row['user_id'] = self::userFor($row['customer']['email']);
             $row['updated_by'] = Ctx::uid();
             if ($id === '') {
-                $row += ['id' => Db::uuid(), 'kind' => $kind, 'status' => 'draft', 'created_by' => Ctx::uid()];
+                $row += ['id' => Db::uuid(), 'status' => 'draft', 'created_by' => Ctx::uid()];
                 $new = Db::insertRow('bills', $row);
                 Activity::log(['action' => 'bill.create', 'section' => 'billing', 'entity' => 'bills', 'entity_id' => $new['id'], 'status' => 'draft',
                     'new' => ['kind' => $kind, 'customer' => $row['customer']['name'], 'total_paise' => $row['total_paise']]]);
@@ -284,8 +290,160 @@ final class Bills
                 Activity::log(['action' => 'bill.edit', 'section' => 'billing', 'entity' => 'bills', 'entity_id' => $id, 'status' => 'draft',
                     'old' => ['customer' => $old['customer']['name'] ?? '', 'total_paise' => $old['total_paise']], 'new' => ['customer' => $row['customer']['name'], 'total_paise' => $row['total_paise']]]);
             }
+            // "Save this customer for next time": kept in the saved customers list, matched by GSTIN, email or name.
+            if (!empty($b['save_customer']) && $row['customer']['name'] !== '') self::remember($row['customer'], $row['ship_to'] ?? null);
             return self::get($new['id']);
         });
+    }
+
+    /* --------------------------------------------------- saved customers -- */
+    private static function custOut(array $r): array
+    {
+        return ['id' => $r['id'], 'name' => $r['name'], 'email' => $r['email'] ?? '', 'phone' => $r['phone'] ?? '', 'state' => $r['state'] ?? '', 'address' => $r['address'] ?? '',
+            'gstin' => $r['gstin'] ?? '', 'ship_to' => $r['ship_to'] ? (is_array($r['ship_to']) ? $r['ship_to'] : json_decode((string) $r['ship_to'], true)) : null,
+            'last_used_at' => $r['last_used_at'] ? Db::isoOut((string) $r['last_used_at']) : null,
+            // Kept by the customer in their own account: staff use them on bills, only the customer changes them.
+            'from_customer' => ($r['source'] ?? 'staff') === 'customer', 'checked_at' => !empty($r['checked_at']) ? Db::isoOut((string) $r['checked_at']) : null,
+            'updated_at' => !empty($r['updated_at']) ? Db::isoOut((string) $r['updated_at']) : null];
+    }
+
+    /** Saved customers, most recently used first; q matches name, GSTIN, email or phone. */
+    private static function customers(array $b): array
+    {
+        self::need('billing.create', 'You do not have permission to see saved customers');
+        $q = mb_substr(trim((string) ($b['q'] ?? '')), 0, 100);
+        $w = '1 = 1'; $p = [];
+        if ($q !== '') { $w = '(name LIKE ? OR gstin LIKE ? OR email LIKE ? OR phone LIKE ?)'; $like = '%' . addcslashes($q, '%_\\') . '%'; $p = [$like, strtoupper($like), strtolower($like), $like]; }
+        if (($b['source'] ?? '') === 'customer') $w .= " AND source = 'customer'";
+        // Details customers saved themselves come first until they are used on a bill.
+        return ['customers' => array_map([self::class, 'custOut'], Db::all("SELECT * FROM bill_customers WHERE $w ORDER BY (source = 'customer' AND last_used_at IS NULL) DESC, last_used_at IS NULL, last_used_at DESC, updated_at DESC, name LIMIT 30", $p))];
+    }
+
+    /** Checks a customer the same way a bill does (GSTIN, state code, email). */
+    private static function cleanCustomer(array $c): array
+    {
+        $row = self::compute(['customer' => $c, 'ship_to' => $c['ship_to'] ?? null, 'items' => []]);
+        $cust = $row['customer'];
+        if ($cust['name'] === '') self::raise('Add the customer’s name');
+        return ['name' => $cust['name'], 'email' => $cust['email'] ?: null, 'phone' => $cust['phone'] ?: null, 'state' => $cust['state'] ?: null,
+            'address' => $cust['address'] ?: null, 'gstin' => $cust['gstin'] ?: null, 'ship_to' => $row['ship_to'] ?? null];
+    }
+
+    private static function customerSave(array $b): array
+    {
+        self::need('billing.create', 'You do not have permission to save customers');
+        $row = self::cleanCustomer(is_array($b['customer'] ?? null) ? $b['customer'] : []);
+        $id = (string) ($b['id'] ?? '');
+        return Db::tx(function () use ($row, $id) {
+            if ($id !== '') {
+                $old = Db::isUuid($id) ? Db::one('SELECT * FROM bill_customers WHERE id = ? FOR UPDATE', [$id]) : null;
+                if (!$old) self::raise('Customer not found', 404);
+                if ($old['source'] === 'customer') self::raise('The customer keeps these details in their own account. Ask them to update them, or type changes on the bill itself.', 409);
+                if ($row['gstin'] && Db::value("SELECT id FROM bill_customers WHERE gstin = ? AND id <> ? AND source = 'staff'", [$row['gstin'], $id])) self::raise('Another saved customer has this GSTIN');
+                Db::updateRow('bill_customers', 'id', $id, $row + ['updated_by' => Ctx::uid()]);
+                Activity::log(['action' => 'bill_customer.edit', 'section' => 'billing', 'entity' => 'bill_customers', 'entity_id' => $id, 'old' => ['name' => $old['name'], 'gstin' => $old['gstin']], 'new' => ['name' => $row['name'], 'gstin' => $row['gstin']]]);
+                return self::custOut(Db::one('SELECT * FROM bill_customers WHERE id = ?', [$id]));
+            }
+            return self::remember($row, $row['ship_to'], false);
+        });
+    }
+
+    /** Add or update a saved customer from a bill's details; returns it. */
+    private static function remember(array $c, ?array $ship, bool $used = true): array
+    {
+        $row = ['name' => $c['name'], 'email' => ($c['email'] ?? '') ?: null, 'phone' => ($c['phone'] ?? '') ?: null, 'state' => ($c['state'] ?? '') ?: null,
+            'address' => ($c['address'] ?? '') ?: null, 'gstin' => ($c['gstin'] ?? '') ?: null, 'ship_to' => $ship, 'updated_by' => Ctx::uid()];
+        if ($used) $row['last_used_at'] = Db::now();
+        if ($used) {
+            // A bill using a customer's own details unchanged marks them as used (so they stop showing as new); nothing is copied.
+            $mine = Db::one("SELECT * FROM bill_customers WHERE source = 'customer' AND name = ? AND (gstin <=> ?) AND (email <=> ?) AND (state <=> ?) AND (address <=> ?) LIMIT 1",
+                [$row['name'], $row['gstin'], $row['email'], $row['state'], $row['address']]);
+            if ($mine) { Db::run('UPDATE bill_customers SET last_used_at = ? WHERE id = ?', [Db::now(), $mine['id']]); return self::custOut(Db::one('SELECT * FROM bill_customers WHERE id = ?', [$mine['id']])); }
+        }
+        // Otherwise only staff entries: details a customer keeps in their own account are never changed from a bill.
+        $old = $row['gstin'] ? Db::one("SELECT * FROM bill_customers WHERE gstin = ? AND source = 'staff' FOR UPDATE", [$row['gstin']]) : null;
+        $old ??= $row['email'] ? Db::one("SELECT * FROM bill_customers WHERE email = ? AND (gstin IS NULL OR gstin = ?) AND source = 'staff' ORDER BY updated_at DESC LIMIT 1 FOR UPDATE", [$row['email'], (string) $row['gstin']]) : null;
+        $old ??= Db::one("SELECT * FROM bill_customers WHERE name = ? AND gstin IS NULL AND email IS NULL AND source = 'staff' LIMIT 1 FOR UPDATE", [$row['name']]);
+        if ($old) {
+            Db::updateRow('bill_customers', 'id', $old['id'], $row);
+            $id = $old['id'];
+        } else {
+            $id = Db::uuid();
+            Db::insertRow('bill_customers', $row + ['id' => $id, 'created_by' => Ctx::uid()]);
+            Activity::log(['action' => 'bill_customer.add', 'section' => 'billing', 'entity' => 'bill_customers', 'entity_id' => $id, 'new' => ['name' => $row['name'], 'gstin' => $row['gstin']]]);
+        }
+        return self::custOut(Db::one('SELECT * FROM bill_customers WHERE id = ?', [$id]));
+    }
+
+    private static function customerDelete(string $id): array
+    {
+        self::need('billing.create', 'You do not have permission to remove saved customers');
+        $r = Db::isUuid($id) ? Db::one('SELECT * FROM bill_customers WHERE id = ?', [$id]) : null;
+        if (!$r) self::raise('Customer not found', 404);
+        if ($r['source'] === 'customer') self::raise('The customer keeps these details in their own account; only they can remove them.', 409);
+        Db::run('DELETE FROM bill_customers WHERE id = ?', [$id]);   // bills keep their own copy of the details
+        Activity::log(['action' => 'bill_customer.delete', 'section' => 'billing', 'entity' => 'bill_customers', 'entity_id' => $id, 'old' => ['name' => $r['name'], 'gstin' => $r['gstin']]]);
+        return ['ok' => true];
+    }
+
+    /* ------------------------------------- a customer's own billing details -- */
+    /** The signed-in person's own billing details (from their account), or null. */
+    private static function myDetails(): ?array
+    {
+        Ctx::requireUser();
+        $r = Db::one("SELECT * FROM bill_customers WHERE user_id = ? AND source = 'customer'", [Ctx::uid()]);
+        return $r ? self::custOut($r) : null;
+    }
+
+    /**
+     * Save the signed-in person's own billing details (name, GSTIN, state, address, contact). Checked like a bill's
+     * customer. Only their own row is ever touched; CRDC staff see it in Saved customers and pick it on bills.
+     */
+    private static function myDetailsSave(array $b): array
+    {
+        $u = Ctx::requireUser();
+        $in = is_array($b['details'] ?? null) ? $b['details'] : [];
+        $in['email'] = trim((string) ($in['email'] ?? '')) !== '' ? $in['email'] : ($u['email'] ?? '');
+        unset($in['ship_to']);
+        $row = self::cleanCustomer($in);
+        unset($row['ship_to']);
+        $checked = !empty($b['checked']);
+        return Db::tx(function () use ($row, $checked) {
+            $uid = Ctx::uid();
+            $old = Db::one('SELECT * FROM bill_customers WHERE user_id = ? FOR UPDATE', [$uid]);
+            $row += ['source' => 'customer', 'updated_by' => $uid];
+            // Ticked "I checked these details against my document": kept until the GSTIN, name or address change without it.
+            if ($checked) $row['checked_at'] = Db::now();
+            elseif ($old && ($old['gstin'] !== $row['gstin'] || $old['name'] !== $row['name'] || $old['address'] !== $row['address'])) $row['checked_at'] = null;
+            if ($old) {
+                Db::updateRow('bill_customers', 'id', $old['id'], $row + ['last_used_at' => null]);
+                $id = $old['id'];
+                Activity::log(['action' => 'bill_customer.self_edit', 'section' => 'billing', 'entity' => 'bill_customers', 'entity_id' => $id,
+                    'old' => ['name' => $old['name'], 'gstin' => $old['gstin'], 'state' => $old['state']], 'new' => ['name' => $row['name'], 'gstin' => $row['gstin'], 'state' => $row['state']]]);
+            } else {
+                $id = Db::uuid();
+                Db::insertRow('bill_customers', $row + ['id' => $id, 'user_id' => $uid, 'created_by' => $uid]);
+                Activity::log(['action' => 'bill_customer.self_add', 'section' => 'billing', 'entity' => 'bill_customers', 'entity_id' => $id, 'new' => ['name' => $row['name'], 'gstin' => $row['gstin'], 'state' => $row['state']]]);
+            }
+            // The administrator gets a notice in their CRDC account (not an email) so the details can be checked before billing.
+            if (!$old || $old['gstin'] !== $row['gstin'] || $old['name'] !== $row['name'] || $old['address'] !== $row['address'] || $old['state'] !== $row['state']) {
+                foreach (Db::all("SELECT id FROM profiles WHERE role = 'admin' AND is_active = 1 AND id <> ?", [$uid]) as $a) {
+                    Hooks::notify($a['id'], ($old ? 'Billing details changed: ' : 'New billing details: ') . $row['name'], 'Saved by the customer from their account' . ($row['gstin'] ? ' (GSTIN ' . $row['gstin'] . ')' : '') . '. Check them before billing.', 'admin/bills.html?tab=customers');
+                }
+            }
+            return self::custOut(Db::one('SELECT * FROM bill_customers WHERE id = ?', [$id]));
+        });
+    }
+
+    private static function myDetailsDelete(): array
+    {
+        Ctx::requireUser();
+        $r = Db::one("SELECT * FROM bill_customers WHERE user_id = ? AND source = 'customer'", [Ctx::uid()]);
+        if ($r) {
+            Db::run('DELETE FROM bill_customers WHERE id = ?', [$r['id']]);   // issued bills keep their own copy
+            Activity::log(['action' => 'bill_customer.self_delete', 'section' => 'billing', 'entity' => 'bill_customers', 'entity_id' => $r['id'], 'old' => ['name' => $r['name'], 'gstin' => $r['gstin']]]);
+        }
+        return ['ok' => true];
     }
 
     private static function delete(string $id): array
@@ -304,8 +462,10 @@ final class Bills
         self::need('billing.create', 'You do not have permission to prepare bills');
         $r = Db::find('bills', 'id', $id);
         if (!$r) self::raise('Bill not found', 404);
-        $copy = ['kind' => $r['kind'], 'customer' => $r['customer'], 'ship_to' => $r['ship_to'], 'place_of_supply' => $r['place_of_supply'], 'price_mode' => $r['price_mode'],
-            'items' => $r['items'], 'discount_paise' => $r['discount_paise'], 'notes' => $r['notes'], 'bill_date' => self::today()];
+        // The copy is a new draft: its lines are checked again against today's approved codes when it is issued.
+        $items = array_map(fn($i) => array_diff_key((array) $i, ['tax_ref' => 1]), (array) $r['items']);
+        $copy = ['customer' => $r['customer'], 'ship_to' => $r['ship_to'], 'place_of_supply' => $r['place_of_supply'], 'price_mode' => $r['price_mode'],
+            'items' => $items, 'discount_paise' => $r['discount_paise'], 'notes' => $r['notes'], 'bill_date' => self::today(), 'template_id' => $r['template_id'] ?? null];
         return self::save($copy);
     }
 
@@ -317,39 +477,44 @@ final class Bills
             $r = Db::find('bills', 'id', $id, true);
             if (!$r) self::raise('Bill not found', 404);
             if ($r['status'] !== 'draft') self::raise('This bill is already issued', 409);
-            $gst = $r['kind'] === 'gst';
-            if ($gst && !Ctx::isAdmin()) self::raise('Only the administrator can issue GST tax invoices', 403);
-            if (!$gst && !Ctx::isAdmin() && !Ctx::can('billing.issue')) self::raise('You do not have permission to issue bills', 403);
+            // Recalculate with today's settings (the home state decides CGST + SGST or IGST), every line fully classified.
+            $row = self::compute($r, true);
+            $gst = $row['kind'] === 'gst';
             $sup = self::supplierInfo();
-            if ($gst && !$sup['registered']) self::raise('Add CRDC’s GSTIN and state in Settings > Bills before issuing a GST tax invoice', 409);
-            // Recalculate with today's settings (the home state decides CGST + SGST or IGST).
-            $row = self::compute($r, $r['kind']);
+            if ($sup['registered'] && !Tax::canTax()) {
+                // Classification needs an authorised administrator's review: staff may issue a registered bill only
+                // when it charges no GST and every line uses codes that were already approved (checked below).
+                if ($gst) self::raise('Only an administrator who approves tax details can issue a GST tax invoice', 403);
+            }
+            if (!Tax::canTax() && !Ctx::can('billing.issue')) self::raise('You do not have permission to issue bills', 403);
             if ($row['customer']['name'] === '') self::raise('Add the customer’s name');
             if (!$row['items']) self::raise('Add at least one line');
             if ($row['total_paise'] <= 0) self::raise('The bill total must be more than ₹0');
-            if ($gst) {
-                if (!$row['place_of_supply']) self::raise('Choose the place of supply');
-                foreach ($row['items'] as $n => $i) {
-                    if ($i['hsn'] === '') self::raise('Line ' . ($n + 1) . ' needs an HSN / SAC code');
-                    if ($i['gst_rate'] === null) self::raise('Line ' . ($n + 1) . ' needs a GST rate (0% is allowed)');
-                }
-            }
+            if ($gst && !$row['place_of_supply']) self::raise('Choose the place of supply');
+            // Freeze the tax details each line was billed with: treatment, code, rate, source, verification and approval.
+            foreach ($row['items'] as $n => $i) $row['items'][$n]['tax_ref'] = Tax::ref($i, 'Line ' . ($n + 1));
+            $treat = [];
+            foreach ($row['items'] as $i) if ($i['treatment'] && ($t = Tax::treatment($i['treatment']))) $treat[$i['treatment']] = ['label' => $t['label'], 'note' => $t['note'], 'charges_gst' => $t['charges_gst']];
+            $row['tax_meta'] = ['calc' => $row['tax_meta']['calc'], 'mode' => $row['price_mode'], 'registered' => $sup['registered'], 'treatments' => $treat,
+                'documents' => BillDocs::forBill($id), 'layout' => BillTemplates::forBill($row['template_id']),
+                'issued_by' => Ctx::$user['email'] ?? null, 'checked_at' => Db::isoOut(Db::now())];
             $today = self::today();
             if ($row['bill_date'] > $today) self::raise('The bill date cannot be in the future');
             $series = $gst ? 'TI' : 'BL';
             $fy = self::fy($row['bill_date']);
-            $last = Db::value("SELECT MAX(bill_date) FROM bills WHERE kind = ? AND status <> 'draft' AND number LIKE ?", [$r['kind'], "$series/$fy/%"]);
+            $last = Db::value("SELECT MAX(bill_date) FROM bills WHERE kind = ? AND status <> 'draft' AND number LIKE ?", [$row['kind'], "$series/$fy/%"]);
             if ($last && $row['bill_date'] < $last) self::raise("Bills are numbered in date order. The last $series bill this year is dated $last, so this one cannot be dated earlier.");
             $name = "bill:$series:$fy";
             Db::run('INSERT IGNORE INTO counters (name, value) VALUES (?, 0)', [$name]);
             Db::run('UPDATE counters SET value = LAST_INSERT_ID(value + 1) WHERE name = ?', [$name]);
             $n = (int) Db::value('SELECT LAST_INSERT_ID()');
             $number = "$series/$fy/" . str_pad((string) $n, 5, '0', STR_PAD_LEFT);
-            $row += ['number' => $number, 'status' => 'issued', 'supplier' => self::supplierSnapshot($r['kind']), 'issued_by' => Ctx::uid(), 'issued_at' => Db::now(),
+            $row += ['number' => $number, 'status' => 'issued', 'supplier' => self::supplierSnapshot($row['kind']), 'issued_by' => Ctx::uid(), 'issued_at' => Db::now(),
                 'user_id' => self::userFor($row['customer']['email'])];
             Db::updateRow('bills', 'id', $id, $row);
             Activity::log(['action' => 'bill.issue', 'section' => 'billing', 'entity' => 'bills', 'entity_id' => $id, 'status' => 'issued',
-                'new' => ['number' => $number, 'kind' => $r['kind'], 'customer' => $row['customer']['name'], 'total_paise' => $row['total_paise']]]);
+                'new' => ['number' => $number, 'kind' => $row['kind'], 'customer' => $row['customer']['name'], 'total_paise' => $row['total_paise'],
+                    'lines' => array_map(fn($i) => [$i['treatment'], $i['hsn'], $i['gst_rate']], $row['items'])]]);
             if ($row['user_id']) Hooks::notify($row['user_id'], ($gst ? 'Tax invoice ' : 'Bill ') . $number, 'A new bill from CRDC is in your account.', 'customer/invoice.html?bill=' . $id);
             return self::get($id);
         });
@@ -380,27 +545,89 @@ final class Bills
         });
     }
 
+    /* ------------------------------------------------------------ payment -- */
+    /**
+     * A private payment link for what is still due on an issued bill. Its address goes into the QR code printed
+     * on the bill. The bill becomes paid only when Razorpay's payment is verified on the server (PayLinks::markPaid).
+     */
+    private static function payLink(string $id): array
+    {
+        Ctx::requireUser();
+        if (!Tax::canTax() && !Ctx::can('billing.issue')) self::raise('You do not have permission to request payment on bills', 403);
+        $r = Db::find('bills', 'id', $id);
+        if (!$r) self::raise('Bill not found', 404);
+        if ($r['status'] !== 'issued') self::raise('Only an issued bill can be paid', 409);
+        if ($r['payment_status'] === 'paid') self::raise('This bill is already paid', 409);
+        $l = PayLinks::forBill($r);
+        Activity::log(['action' => 'bill.pay_link', 'section' => 'billing', 'entity' => 'bills', 'entity_id' => $id, 'new' => ['link' => $l['code'], 'amount_paise' => (int) $l['amount_paise']]]);
+        return self::get($id);
+    }
+
+    /**
+     * Money received outside Razorpay (bank transfer, UPI to CRDC's account, cash) counts only when an authorised
+     * person confirms it here, with a reference. Logged with who confirmed it.
+     */
+    private static function recordPayment(array $b): array
+    {
+        Ctx::requireUser();
+        if (!Tax::canTax() && !Ctx::can('billing.issue')) self::raise('You do not have permission to record payments on bills', 403);
+        $id = (string) ($b['id'] ?? '');
+        $ref = mb_substr(trim((string) ($b['reference'] ?? '')), 0, 120);
+        $method = in_array($b['method'] ?? '', ['bank', 'upi', 'cash', 'cheque'], true) ? $b['method'] : '';
+        if ($method === '') self::raise('Choose how the money was received');
+        if ($ref === '' && $method !== 'cash') self::raise('Enter the transaction reference (UTR, UPI reference or cheque number)');
+        return Db::tx(function () use ($id, $ref, $method, $b) {
+            $r = Db::find('bills', 'id', $id, true);
+            if (!$r) self::raise('Bill not found', 404);
+            if ($r['status'] !== 'issued') self::raise('Only an issued bill can be paid', 409);
+            if ($r['payment_status'] === 'paid') self::raise('This bill is already paid', 409);
+            $due = (int) $r['total_paise'] - (int) $r['paid_paise'];
+            if ((int) ($b['amount_paise'] ?? 0) !== $due) self::raise('Enter the full amount due: ' . Mail::rupees($due));
+            Db::updateRow('bills', 'id', $id, ['payment_status' => 'paid', 'paid_paise' => (int) $r['total_paise'], 'paid_at' => Db::now()]);
+            Db::run("UPDATE payment_links SET status = 'cancelled', cancelled_at = UTC_TIMESTAMP(6) WHERE bill_id = ? AND status = 'pending'", [$id]);
+            Activity::log(['action' => 'bill.payment_recorded', 'section' => 'billing', 'entity' => 'bills', 'entity_id' => $id, 'status' => 'paid',
+                'new' => ['number' => $r['number'], 'amount_paise' => $due, 'method' => $method, 'reference' => $ref]]);
+            return self::get($id);
+        });
+    }
+
+    /** PayLinks::markPaid, inside the payment transaction: a verified online payment on a bill's link. */
+    public static function paidOnline(string $billId, array $p): void
+    {
+        $r = Db::find('bills', 'id', $billId, true);
+        if (!$r || $r['payment_status'] === 'paid') return;
+        $paid = (int) $r['paid_paise'] + (int) $p['amount_paise'];
+        Db::updateRow('bills', 'id', $billId, ['paid_paise' => $paid, 'payment_status' => $paid >= (int) $r['total_paise'] ? 'paid' : 'unpaid', 'paid_at' => Db::now()]);
+        Ctx::asService(fn() => Activity::log(['action' => 'bill.paid_online', 'section' => 'billing', 'entity' => 'bills', 'entity_id' => $billId, 'status' => 'paid',
+            'new' => ['number' => $r['number'], 'amount_paise' => (int) $p['amount_paise'], 'payment' => $p['razorpay_payment_id'] ?? null]]));
+    }
+
     /* -------------------------------------------------------- HSN / SAC -- */
     private static function codeOut(array $r): array
     {
         return ['id' => $r['id'], 'code' => $r['code'], 'kind' => $r['kind'], 'description' => $r['description'], 'rate' => $r['rate'] === null ? null : (float) $r['rate'],
-            'note' => $r['note'], 'source' => $r['source'], 'verified_on' => $r['verified_on'], 'active' => (bool) (int) $r['active'], 'updated_at' => Db::isoOut((string) $r['updated_at'])];
+            'treatment' => $r['treatment'] ?? 'taxable', 'note' => $r['note'], 'source' => $r['source'], 'verified_on' => $r['verified_on'], 'active' => (bool) (int) $r['active'],
+            'approved' => !empty($r['approved_at']), 'approved_at' => empty($r['approved_at']) ? null : Db::isoOut((string) $r['approved_at']), 'approved_by' => $r['approver'] ?? null,
+            'updated_at' => Db::isoOut((string) $r['updated_at'])];
     }
+    private const CODE_SQL = 'SELECT c.*, COALESCE(p.full_name, u.email) AS approver FROM tax_codes c LEFT JOIN users u ON u.id = c.approved_by LEFT JOIN profiles p ON p.id = c.approved_by';
 
     private static function codes(array $b): array
     {
         Ctx::requireUser();
         if (!Ctx::isAdmin() && !Ctx::can('billing.view') && !Ctx::can('billing.create')) self::raise('You do not have permission to view HSN / SAC codes', 403);
-        $w = [Ctx::isAdmin() && !empty($b['all']) ? '1 = 1' : 'active = 1'];
         $p = [];
+        $w = [Tax::canTax() && !empty($b['all']) ? '1 = 1' : 'c.active = 1'];
+        if (!empty($b['approved'])) $w[] = 'c.approved_at IS NOT NULL';
+        if (in_array($b['treatment'] ?? '', array_keys(Tax::treatments(true)), true)) { $w[] = 'c.treatment = ?'; $p[] = $b['treatment']; }
         $k = (string) ($b['kind'] ?? '');
-        if (in_array($k, ['hsn', 'sac'], true)) { $w[] = 'kind = ?'; $p[] = $k; }
+        if (in_array($k, ['hsn', 'sac'], true)) { $w[] = 'c.kind = ?'; $p[] = $k; }
         $q = trim((string) ($b['q'] ?? ''));
         if ($q !== '') {
-            if (preg_match('/^\d+$/', $q)) { $w[] = 'code LIKE ?'; $p[] = $q . '%'; }
-            else foreach (array_slice(preg_split('/\s+/', $q) ?: [], 0, 5) as $word) { $w[] = '(description LIKE ? OR note LIKE ?)'; array_push($p, "%$word%", "%$word%"); }
+            if (preg_match('/^\d+$/', $q)) { $w[] = 'c.code LIKE ?'; $p[] = $q . '%'; }
+            else foreach (array_slice(preg_split('/\s+/', $q) ?: [], 0, 5) as $word) { $w[] = '(c.description LIKE ? OR c.note LIKE ?)'; array_push($p, "%$word%", "%$word%"); }
         }
-        $rows = Db::all('SELECT * FROM tax_codes WHERE ' . implode(' AND ', $w) . ' ORDER BY rate IS NULL, rate, code LIMIT 500', $p);
+        $rows = Db::all(self::CODE_SQL . ' WHERE ' . implode(' AND ', $w) . ' ORDER BY c.approved_at IS NULL, c.rate IS NULL, c.rate, c.code LIMIT 500', $p);
         return ['codes' => array_map([self::class, 'codeOut'], $rows)];
     }
 
@@ -419,13 +646,19 @@ final class Bills
         }
         $v = trim((string) ($c['verified_on'] ?? ''));
         if ($v !== '' && !preg_match('/^\d{4}-\d{2}-\d{2}$/', $v)) self::raise($at . 'the verified date must be YYYY-MM-DD');
-        return ['code' => $code, 'kind' => str_starts_with($code, '99') ? 'sac' : 'hsn', 'description' => $desc, 'rate' => $rate,
+        $treat = trim((string) ($c['treatment'] ?? '')) ?: 'taxable';
+        $t = Tax::treatment($treat);
+        if (!$t || $treat === 'unregistered' || $t['code_rule'] === 'none') self::raise($at . "“$treat” is not a treatment that uses HSN / SAC codes");
+        if (!$t['charges_gst']) $rate = $treat === 'nil_rated' ? 0.0 : null;
+        elseif ($rate !== null && $rate <= 0) self::raise($at . 'a 0% code is “Nil-rated”, not “GST applicable”');
+        return ['code' => $code, 'kind' => str_starts_with($code, '99') ? 'sac' : 'hsn', 'description' => $desc, 'rate' => $rate, 'treatment' => $treat,
             'note' => mb_substr(trim((string) ($c['note'] ?? '')), 0, 300) ?: null, 'verified_on' => $v !== '' ? $v : null];
     }
 
     private static function codeSave(array $b): array
     {
-        self::needAdmin('Only the administrator can change HSN / SAC codes');
+        Ctx::requireUser();
+        if (!Tax::canTax()) self::raise('Only an administrator who approves tax details can change HSN / SAC codes', 403);
         $row = self::cleanCode($b);
         $row['source'] = mb_substr(trim((string) ($b['source'] ?? '')), 0, 200) ?: 'Entered by hand';
         $row['active'] = !isset($b['active']) || $b['active'] ? 1 : 0;
@@ -434,6 +667,10 @@ final class Bills
         if ($id !== '') {
             $old = Db::one('SELECT * FROM tax_codes WHERE id = ?', [$id]);
             if (!$old) self::raise('Code not found', 404);
+            // A change to what the code means needs a fresh approval; bills already issued keep their frozen copy.
+            $same = $old['code'] === $row['code'] && $old['treatment'] === $row['treatment'] && ($old['rate'] === null ? null : (float) $old['rate']) === $row['rate']
+                && $old['description'] === $row['description'] && $old['verified_on'] === $row['verified_on'] && $old['source'] === $row['source'];
+            if (!$same) { $row['approved_by'] = null; $row['approved_at'] = null; }
             Db::updateRow('tax_codes', 'id', $id, $row);
             Activity::log(['action' => 'tax_code.edit', 'section' => 'billing', 'entity' => 'tax_codes', 'entity_id' => $id,
                 'old' => ['code' => $old['code'], 'rate' => $old['rate'], 'description' => $old['description'], 'verified_on' => $old['verified_on'], 'active' => (int) $old['active']],
@@ -443,7 +680,8 @@ final class Bills
             Db::insertRow('tax_codes', $row + ['id' => $id]);
             Activity::log(['action' => 'tax_code.add', 'section' => 'billing', 'entity' => 'tax_codes', 'entity_id' => $id, 'new' => ['code' => $row['code'], 'rate' => $row['rate'], 'description' => $row['description']]]);
         }
-        return ['code' => self::codeOut(Db::one('SELECT * FROM tax_codes WHERE id = ?', [$id]))];
+        if (!empty($b['approve'])) Tax::codeApprove(['ids' => [$id]]);
+        return ['code' => self::codeOut(Db::one(self::CODE_SQL . ' WHERE c.id = ?', [$id]))];
     }
 
     /**
@@ -476,7 +714,7 @@ final class Bills
             $match = count($same) === 1 ? $same[0] : (array_values(array_filter($same, fn($r) => mb_strtolower($r['description']) === mb_strtolower($c['description'])))[0] ?? null);
             if (!$match) { $plan['add'][] = $c; continue; }
             $changes = [];
-            foreach (['description', 'rate', 'note', 'verified_on'] as $k) {
+            foreach (['description', 'rate', 'note', 'verified_on', 'treatment'] as $k) {
                 $old = $match[$k] === null ? null : ($k === 'rate' ? (float) $match[$k] : (string) $match[$k]);
                 if ($c[$k] !== null && $c[$k] !== $old) $changes[$k] = ['from' => $old, 'to' => $c[$k]];
             }
@@ -488,7 +726,7 @@ final class Bills
         Db::tx(function () use ($plan, $source, $summary, $b, $verified) {
             foreach ($plan['add'] as $c) Db::insertRow('tax_codes', $c + ['id' => Db::uuid(), 'source' => $source, 'updated_by' => Ctx::uid()]);
             foreach ($plan['update'] as $u) {
-                $set = array_map(fn($ch) => $ch['to'], $u['changes']) + ['source' => $source, 'updated_by' => Ctx::uid()];
+                $set = array_map(fn($ch) => $ch['to'], $u['changes']) + ['source' => $source, 'updated_by' => Ctx::uid(), 'approved_by' => null, 'approved_at' => null];
                 Db::updateRow('tax_codes', 'id', $u['id'], $set);
             }
             $id = Db::uuid();

@@ -65,6 +65,7 @@ const FIELDS = () => [
   { key: 'description', label: 'Description (optional)', type: 'textarea', full: true, rows: 3 },
   { key: 'amount_paise', label: 'Amount', type: 'money', required: true },
   { key: 'expires_at', label: 'Link valid until', type: 'date', hint: 'Leave empty for 14 days. At most 180 days.' },
+  { key: 'tax', type: 'tax', codeKey: 'hsn', hint: 'The amount includes this GST. The invoice made after payment uses it. Leave “Not classified yet” and the invoice is flagged for an administrator to check.' },
   { section: 'Email' },
   { key: 'send', label: 'Email the link to the client now', type: 'checkbox' },
   { key: 'message', label: 'Message in the email (optional)', type: 'textarea', full: true, rows: 3 },

@@ -12,7 +12,6 @@ import { $, $$, esc, url, money, statusBadge, showError } from '../components.js
 import { must } from '../database.js';
 import { ctx, area } from './shell.js';
 import { crud } from './crud.js';
-import { GST_RATES, cleanCode } from '../hsn.js';
 
 const TABS = [['artworks', 'Artworks'], ['series', 'Series'], ['categories', 'Categories']];
 const STATUS = [['draft', 'Draft'], ['published', 'Published'], ['archived', 'Archived']];
@@ -63,8 +62,7 @@ const artworkFields = () => [
   { key: 'show_price', label: 'SHOW PRICE TO PUBLIC', type: 'select', required: true, options: [['false', 'No — show “Enquire for Price”'], ['true', 'Yes — show the price']] },
   { key: 'shipping_paise', label: 'Shipping & insurance (₹)', type: 'money', hint: '0 = included' },
   { key: 'shipping_info', label: 'Shipping information', type: 'textarea', rows: 2, full: true },
-  { key: 'hsn', label: 'HSN code', type: 'hsn', kind: 'goods', hint: 'Search or type, e.g. 9701 (paintings) or 9703 (sculpture).' },
-  { key: 'gst_rate', label: 'GST rate (included in the price)', type: 'select', options: GST_RATES.map((r) => [String(r), `${r}%`]) },
+  { key: 'tax', type: 'tax', codeKey: 'hsn', hint: 'The price includes this GST. Sales invoices use it.' },
   { key: 'coa', label: 'Certificate of authenticity', type: 'checkbox' },
   { section: 'Publishing' },
   { key: 'status', label: 'Status', type: 'select', required: true, options: STATUS },
@@ -87,7 +85,7 @@ async function artworksTab(el) {
   await crud({
     el, table: 'artworks', noun: 'artwork', drafts: true,
     query: (q) => (whose === 'founder' ? q.is('collaborator_id', null) : whose === 'collab' ? q.not('collaborator_id', 'is', null) : q),
-    fields: (rec) => artworkFields().map((f) => (f.section || artworkMay(f.key, !rec.id) ? f : readOnly(f))),
+    fields: (rec) => artworkFields().map((f) => (f.section || f.type === 'tax' || artworkMay(f.key, !rec.id) ? f : readOnly(f))),
     canEdit: ctx.isAdmin() || ['edit', 'details', 'images', 'price', 'create'].some((a) => ctx.can(`artworks.${a}`)),
     canCreate: ctx.can('artworks.create'), canDelete: ctx.can('artworks.delete'), order: [['sort', true], ['created_at', false]],
     defaults: { status: 'draft', show_price: false, st_available: true, coa: true, images: [], shipping_paise: 0, sort: 0 },
@@ -100,8 +98,6 @@ async function artworksTab(el) {
     extraActions: (r) => `<a class="small" href="${url('artwork.html?slug=' + r.slug)}" target="_blank">View</a>`,
     beforeSave: (v) => {
       if ('show_price' in v) v.show_price = v.show_price === 'true' || v.show_price === true;
-      if ('hsn' in v) v.hsn = cleanCode(v.hsn, 'HSN code') || null;
-      if ('gst_rate' in v) v.gst_rate = v.gst_rate == null || v.gst_rate === '' ? null : Number(v.gst_rate);
       if ('shipping_paise' in v) v.shipping_paise ??= 0;
       if (v.show_price && !(v.price_paise > 0)) throw new Error('Add a price before choosing to show it to the public.');
       if (v.series_id) { const s = series.find((x) => x.id === v.series_id); if (s?.category_id && v.category_id && v.category_id !== s.category_id) throw new Error(`“${s.title}” belongs to ${catTitle(s.category_id)}. Choose that category or another series.`); if (s?.category_id && 'category_id' in v) v.category_id = s.category_id; }

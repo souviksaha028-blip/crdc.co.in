@@ -119,21 +119,45 @@ const bp = (rate) => Math.round(Number(rate || 0) * 100); // basis points
  * The discount is shared across lines in proportion to their amounts, before tax.
  * Returns { lines:[{...item, net, taxable, tax, cgst, sgst, igst}], taxable, cgst, sgst, igst, tax, total, inter }
  */
-export function gstBreakup({ items = [], discount_paise = 0, mode = 'none', supplyState = '', homeState = '' }) {
+export function gstBreakup({ items = [], discount_paise = 0, mode = 'none', supplyState = '', homeState = '', calc = 'line' }) {
   const sub = items.reduce((s, i) => s + (Number(i.amount_paise ?? i.price_paise) || 0), 0);
   const disc = Math.min(Number(discount_paise) || 0, sub);
   const inter = !!(supplyState && homeState && supplyState.trim().toLowerCase() !== homeState.trim().toLowerCase());
   const out = { lines: [], sub, disc, taxable: 0, cgst: 0, sgst: 0, igst: 0, tax: 0, total: 0, inter };
+  const taxOn = (net, r) => {
+    if (!r) return [net, 0];
+    if (mode === 'inclusive') { const taxable = rdiv(net * 10000, 10000 + bp(r)); return [taxable, net - taxable]; }
+    if (mode === 'exclusive') return [net, rdiv(net * bp(r), 10000)];
+    return [net, 0];
+  };
   for (const it of items) {
     const a = Number(it.amount_paise ?? it.price_paise) || 0;
     const net = sub > 0 ? a - rdiv(disc * a, sub) : a;
     const r = mode === 'none' || it.gst_rate === '' || it.gst_rate == null ? null : Number(it.gst_rate);
-    let taxable = net; let tax = 0;
-    if (mode === 'exclusive' && r) tax = rdiv(net * bp(r), 10000);
-    if (mode === 'inclusive' && r) { taxable = rdiv(net * 10000, 10000 + bp(r)); tax = net - taxable; }
-    const cgst = inter ? 0 : Math.floor(tax / 2); const sgst = inter ? 0 : tax - cgst; const igst = inter ? tax : 0;
-    out.lines.push({ ...it, gross: a, rate: r, net, taxable, tax, cgst, sgst, igst });
-    out.taxable += taxable; out.tax += tax; out.cgst += cgst; out.sgst += sgst; out.igst += igst;
+    const [taxable, tax] = taxOn(net, r);
+    out.lines.push({ ...it, gross: a, rate: r, net, taxable, tax, cgst: inter ? 0 : Math.floor(tax / 2) });
+  }
+  // calc 'total': GST once per group of lines with the same treatment and rate, shared back over them (as api/lib/Tax.php).
+  if (calc === 'total' && mode !== 'none') {
+    const groups = {};
+    out.lines.forEach((l, i) => { if (l.rate) (groups[`${l.treatment || ''}|${bp(l.rate)}`] ||= []).push(i); });
+    const spread = (total, w) => {
+      const sum = w.reduce((x, y) => x + y, 0); if (!sum) return w.map(() => 0);
+      const q = w.map((x) => Number((BigInt(total) * BigInt(x)) / BigInt(sum))); const rem = w.map((x) => Number((BigInt(total) * BigInt(x)) % BigInt(sum)));
+      let left = total - q.reduce((x, y) => x + y, 0);
+      [...w.keys()].sort((x, y) => rem[y] - rem[x] || x - y).slice(0, left).forEach((i) => { q[i]++; left--; });
+      return q;
+    };
+    for (const idx of Object.values(groups)) {
+      const nets = idx.map((i) => out.lines[i].net);
+      const [, tax] = taxOn(nets.reduce((x, y) => x + y, 0), out.lines[idx[0]].rate);
+      const t = spread(tax, nets); const cg = spread(inter ? 0 : Math.floor(tax / 2), nets);
+      idx.forEach((i, n) => { const l = out.lines[i]; l.tax = t[n]; l.taxable = mode === 'inclusive' ? l.net - t[n] : l.net; l.cgst = inter ? 0 : Math.min(cg[n], t[n]); });
+    }
+  }
+  for (const l of out.lines) {
+    l.sgst = inter ? 0 : l.tax - l.cgst; l.igst = inter ? l.tax : 0;
+    out.taxable += l.taxable; out.tax += l.tax; out.cgst += l.cgst; out.sgst += l.sgst; out.igst += l.igst;
   }
   out.total = out.taxable + out.tax;
   return out;
@@ -258,7 +282,7 @@ const nl = (s) => esc(s || '').replace(/\n/g, '<br>');
 const dmy = (d) => { const x = d ? new Date(d) : new Date(); return isNaN(x) ? '' : x.toLocaleDateString('en-GB'); };
 
 /** A party block: name, address, state with code, GSTIN, phone, email. */
-function partyHTML(p = {}) {
+export function partyHTML(p = {}) {
   return `<p class="tb-pname">${esc(p.name || '')}</p><p>${[p.address ? nl(p.address) : '', p.state ? `${esc(p.state)}${stateCode(p.state) ? ` (State code ${stateCode(p.state)})` : ''}` : '',
     p.gstin ? `GSTIN: ${esc(p.gstin)}` : '', p.phone ? esc(p.phone) : '', p.email ? esc(p.email) : ''].filter(Boolean).join('<br>')}</p>`;
 }
@@ -273,11 +297,11 @@ function partyHTML(p = {}) {
  */
 export function billDocHTML({ seller = {}, site = {}, sup = null, logo = '', title = 'Invoice', number = '', date = null, meta = [],
   billTo = {}, shipTo = null, placeOfSupply = '', mode = 'none', homeState = '', items = [], discount_paise = 0, total = null,
-  after = '', pay = null, notes = '', paidNote = '' }) {
+  after = '', pay = null, notes = '', paidNote = '', calc = 'line' }) {
   const s = seller || {};
   const name = s.legal_name || site.name || 'CRDC';
   const phone = s.phone || sup?.phone || ''; const emails = s.email ? [s.email] : (sup?.emails || []);
-  const b = gstBreakup({ items, discount_paise, mode, supplyState: placeOfSupply, homeState: homeState || s.state || '' });
+  const b = gstBreakup({ items, discount_paise, mode, supplyState: placeOfSupply, homeState: homeState || s.state || '', calc });
   const gst = mode !== 'none';
   const codes = gst || items.some((i) => i.hsn);
   const grand = total ?? b.total; const round = grand - b.total;
@@ -306,7 +330,7 @@ export function billDocHTML({ seller = {}, site = {}, sup = null, logo = '', tit
     const label = l.label || l.title || l.description || '';
     return `<tr><td class="c-n">${n + 1}</td><td class="c-p"><span class="tb-item">${esc(label)}</span>${l.details ? `<span class="tb-det">${nl(l.details)}</span>` : ''}</td>
       ${codes ? `<td>${esc(l.hsn || '—')}</td>` : ''}<td class="r">${esc(String(+qty.toFixed(3)))}${l.unit ? `<br><span class="tb-muted">${esc(l.unit)}</span>` : ''}</td>
-      <td class="r">${amt(rate)}</td>${disc ? `<td class="r">${dp ? pct(dp) : '—'}</td>` : ''}${gst ? `<td class="r">${amt(l.taxable)}</td><td class="r">${l.rate != null ? pct(l.rate) : '—'}</td><td class="r">${amt(l.tax)}</td>` : ''}
+      <td class="r">${amt(rate)}</td>${disc ? `<td class="r">${dp ? pct(dp) : '—'}</td>` : ''}${gst ? `<td class="r">${amt(l.taxable)}</td><td class="r">${l.rate != null ? pct(l.rate) : esc((l.treatment_label || '—').split(' ')[0])}</td><td class="r">${amt(l.tax)}</td>` : ''}
       <td class="r">${amt(gst ? l.taxable + l.tax : l.gross)}</td></tr>`;
   }).join('');
   const table = `<div class="tb-wrap"><table class="tb-items"><thead>${th}</thead><tbody>${rows}</tbody></table></div>`;

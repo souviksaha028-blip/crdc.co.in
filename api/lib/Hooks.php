@@ -59,6 +59,7 @@ final class Hooks
     {
         $row = self::defaults($table, $row);
         $row = self::checkBooking($table, $row);
+        $row = self::checkTax($table, [], $row);
         switch ($table) {
             case 'requests':        // requests_guard
                 $n = (int) Db::value('SELECT COUNT(*) FROM requests WHERE email = ? AND created_at > UTC_TIMESTAMP(6) - INTERVAL 1 HOUR', [(string) ($row['email'] ?? '')]);
@@ -175,9 +176,24 @@ final class Hooks
 
     // ------------------------------------------------------- before update --
     /** $new is the full row after the change; returns it, possibly adjusted. */
+    /** GST treatment, HSN/SAC code and rate on services, artworks and courses: only an approved code, at its approved rate. */
+    public const TAX_COLS = ['services' => 'sac', 'artworks' => 'hsn', 'courses' => 'sac'];
+    private static function checkTax(string $table, array $old, array $new): array
+    {
+        $code = self::TAX_COLS[$table] ?? null;
+        if (!$code) return $new;
+        $cols = ['tax_treatment', $code, 'gst_rate'];
+        $was = array_intersect_key($old, array_flip($cols));
+        $now = array_intersect_key($new, array_flip($cols));
+        if (!Store::diff($was, $now) || ($new['tax_treatment'] ?? null) === null) return $new;
+        [$new['tax_treatment'], $new[$code], $new['gst_rate']] = Tax::config($new['tax_treatment'], $new[$code] ?? null, $new['gst_rate'] ?? null, 'GST');
+        return $new;
+    }
+
     public static function beforeUpdate(string $table, array $old, array $new): array
     {
         $new = self::checkBooking($table, $new);
+        $new = self::checkTax($table, $old, $new);
         switch ($table) {
             case 'artworks':
                 $new = Artworks::beforeWrite($old, $new);

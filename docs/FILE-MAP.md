@@ -167,6 +167,7 @@ Colours, fonts, spacing, layout.
 | **408** | [`css/design.css`](../css/design.css) | Homepage Design Studio: backgrounds, custom sections, preview marks | index.html, #733 | 2.9 KB |
 | **409** | [`css/studentcard.css`](../css/studentcard.css) | Student post homepage card, design editor, homepage slideshow | #611 | 4.9 KB |
 | **410** | [`css/uploads.css`](../css/uploads.css) | Uploads box (name, %, done, failed + Retry/Cancel) and the Media Library chooser | Loaded on demand by #536 | 6.3 KB |
+| **411** | [`css/billlayout.css`](../css/billlayout.css) | Bills drawn with a bill design: A4 page, positioned elements, stamp, print | Loaded on demand by #537 | 4.2 KB |
 
 ## 5 · JAVASCRIPT — SHARED / CORE (500–599) — folder js/
 
@@ -194,12 +195,16 @@ Logic used by many pages.
 | **518** | [`js/hsn.js`](../js/hsn.js) | HSN/SAC codes, GST and printed bill |  | 27.7 KB |
 | **519** | [`js/vendor/LICENSE-supabase.txt`](../js/vendor/LICENSE-supabase.txt) | Licence of #515 |  | 1.0 KB |
 | **520** | [`js/vendor/LICENSE-dompurify.txt`](../js/vendor/LICENSE-dompurify.txt) | Licence of #516 |  | 11.1 KB |
+| **521** | [`js/vendor/tesseract/`](../js/vendor/tesseract/) | Tesseract.js 7.0.0 OCR, self-hosted (library, worker, WebAssembly core, English data; 3rd-party, do not edit) | Used by #538 | 15 MB |
 | **531** | [`js/journal-view.js`](../js/journal-view.js) | Daily Journal on the website: blocks, diary cards, entry layout | Used by journal, entry and home pages, #720 | 6.1 KB |
 | **532** | [`js/pages/clientbooking.js`](../js/pages/clientbooking.js) | Client booking page: confirm & pay, request changes, contact, add to calendar | #136; preview in #728 | 16.0 KB |
 | **533** | [`js/studio.js`](../js/studio.js) | MY STUDIO: enrolment, work editor, preview, history, public profile | #211 | 23.6 KB |
 | **534** | [`js/bills.js`](../js/bills.js) | Draws a manual bill (GST tax invoice or non-GST bill) for screen and print | #732, customer/invoice.html?bill= | 2.0 KB |
 | **535** | [`js/design.js`](../js/design.js) | Draws the saved homepage design (order, hide, colours, backgrounds, custom sections, feeds) | #601, #733 | 22.2 KB |
 | **536** | [`js/uploads.js`](../js/uploads.js) | One upload engine for the whole site: real progress %, Uploads box, error shown, Retry/Cancel on failure | #504, #727 | 6.8 KB |
+| **537** | [`js/billlayout.js`](../js/billlayout.js) | A bill drawn with a bill design: positioned elements on A4, payment QR, pushes elements down when lines overflow | #534, #743, #744 | 15 KB |
+| **538** | [`js/ocr.js`](../js/ocr.js) | Reads text from an uploaded document in the browser (Tesseract) and proposes fields for a person to check | #521, #744 | 6 KB |
+| **539** | [`js/taxpick.js`](../js/taxpick.js) | GST treatment, approved HSN/SAC code and rate pickers; code search, GST portal links, unverified Claude suggestions, code review form | #1053 | 15 KB |
 
 ## 6 · JAVASCRIPT — PUBLIC PAGE CODE (600–699) — folder js/pages/
 
@@ -267,6 +272,9 @@ One file per group of public pages.
 | **740** | [`js/admin/paylinks.js`](../js/admin/paylinks.js) | Payment links: create, send, track, approve, refund | #329 #1049 | 13.6 KB |
 | **741** | [`js/admin/people.js`](../js/admin/people.js) | Staff directory: real counts, sections per person, change history | #330 #1051 | 4.6 KB |
 | **742** | [`js/admin/collabrequests.js`](../js/admin/collabrequests.js) | Review Artist/Student Collaboration requests; approve, decline, ask for more | #331 #1051 | 6.9 KB |
+| **743** | [`js/admin/billdesigner.js`](../js/admin/billdesigner.js) | GST & Invoice: bill designer (move/resize/style elements, required fields, save, default, print preview) | #1055, #537 | 15 KB |
+| **744** | [`js/admin/billdocs.js`](../js/admin/billdocs.js) | GST & Invoice: documents kept with a bill (upload, OCR review, masked numbers) and document types | #1054, #538 | 15 KB |
+| **745** | [`js/admin/partyfill.js`](../js/admin/partyfill.js) | Fill business or customer details from a GST certificate / PAN photo (read in the browser, checked by a person) | #538; used by #322 settings and bills | 6 KB |
 
 ## 8 · PICTURES, LOGOS, FONTS, VIDEO (800–899) — folder assets/
 
@@ -411,6 +419,7 @@ Runs on Supabase, not on the website host. Change only if you know SQL/Deno.
 | **943** | [`database/mysql/cities.sql`](../database/mysql/cities.sql) | Cities for in-person sessions and the services offered in each | #1045 | 2.0 KB |
 | **944** | [`database/mysql/paylinks.sql`](../database/mysql/paylinks.sql) | Payment links and the email log | #1049 #1050 | 4.1 KB |
 | **968** | [`database/mysql/accounts.sql`](../database/mysql/accounts.sql) | Collaboration requests table | #1051 | 1.6 KB |
+| **969** | [`database/mysql/taxdocs.sql`](../database/mysql/taxdocs.sql) | GST treatments, document types, bill documents, bill designs, saved bill customers | #1053–#1055 | 6 KB |
 
 ## 10 · TOOLS, GUIDES, SITE FILES (930–999)
 
@@ -493,6 +502,9 @@ Runs on Hostinger beside the pages and replaces Supabase. Secrets are never in t
 | **1050** | [`api/lib/Notify.php`](../api/lib/Notify.php) | API: in-app plus email notices, email log (functions/v1/email-log) | #1014 #944 | 5.2 KB |
 | **1051** | [`api/lib/Accounts.php`](../api/lib/Accounts.php) | API: registration details, verified email and linking invited bookings, collaboration requests (functions/v1/collab-requests) | #968 #1014 | 14 KB |
 | **1052** | [`api/lib/Bookings.php`](../api/lib/Bookings.php) | API: Book a Teacher choices, staff bookings for customers (cash or free), confirming cash received, booking emails (functions/v1/bookings) | #1010 #1011 | 11 KB |
+| **1053** | [`api/lib/Tax.php`](../api/lib/Tax.php) | API: GST treatments, approved HSN/SAC codes, per-line or per-group GST, frozen tax details, unverified code suggestions | #969 | 24 KB |
+| **1054** | [`api/lib/BillDocs.php`](../api/lib/BillDocs.php) | API: documents kept with bills (functions/v1/billdocs): encrypted files and numbers, masking, retention | #969 | 19 KB |
+| **1055** | [`api/lib/BillTemplates.php`](../api/lib/BillTemplates.php) | API: bill designs (functions/v1/billtemplates): required invoice fields, default design | #969 | 11 KB |
 
 ## Uploading changes to GitHub
 

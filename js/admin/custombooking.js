@@ -175,6 +175,7 @@ function formView() {
         ${formHTML(clientFields, b)}
         ${formHTML(sessionFields(), values(b))}
         ${pricingHTML(b.pricing || {})}
+        <div class="cbk-tax" data-cbk-tax></div>
         <div class="form-grid" data-scope>
           <div class="field full" data-field="payment_terms"><label for="cbk-terms">Payment terms</label><textarea id="cbk-terms" rows="3">${esc(b.payment_terms || '')}</textarea>
             <span class="hint">For example when the balance is due and how refunds work. Shown to the client.</span></div>
@@ -187,6 +188,7 @@ function formView() {
   </div>`;
   wireForm(area());
   drawTotal();
+  taxBlock(b).catch(showError);
   const box = $('[data-pricing]');
   box.addEventListener('input', drawTotal); box.addEventListener('change', drawTotal);
   $('[data-field="category"] select').addEventListener('change', (e) => filterServices(e.target.value));
@@ -210,9 +212,31 @@ function applyService(id) {
   const pr = $('[data-p="price"]');
   const base = s.special_price_paise ?? s.price_paise ?? (s.pricing_type === 'hourly' && s.hourly_rate_paise ? Math.round(s.hourly_rate_paise * s.duration_min / 60) : null);
   if (!pr.value && base != null) pr.value = base / 100;
-  if (s.gst_rate != null && !+$('[data-p="tax_percent"]').value) $('[data-p="tax_percent"]').value = +s.gst_rate;
+  const tr = $('[data-tax="cbt"]');
+  if (tr && s.tax_treatment && !$('.tx-treat', tr).value) { T.applyCode(tr, { treatment: s.tax_treatment, code: s.sac || '', rate: s.gst_rate }); syncTaxPct(); }
+  else if (s.gst_rate != null && !s.tax_treatment && !+$('[data-p="tax_percent"]').value) $('[data-p="tax_percent"]').value = +s.gst_rate;
   if (+s.deposit_percent < 100) { $('[data-p="payment_mode"]').value = 'deposit'; $('[data-p="deposit_type"]').value = 'percent'; $('[data-p="deposit_value"]').value = +s.deposit_percent; }
   const modes = s.modes || []; if (modes.length === 1) $('[data-field="mode"] select').value = modes[0];
+  drawTotal();
+}
+
+/* GST on this booking: an approved treatment, code and rate set by someone who approves tax details.
+   With a treatment chosen, the tax line follows it (its rate, or none) and the free tax % is locked. */
+let T = null;
+async function taxBlock(b) {
+  T = await import('../taxpick.js'); const S = await T.taxSettings();
+  const host = $('[data-cbk-tax]'); if (!host) return;
+  const v = { tax_treatment: b.tax_treatment, code: b.hsn, gst_rate: b.gst_rate };
+  if (S.can_tax) { host.innerHTML = `<h3 class="form-heading">GST on this booking</h3>${T.taxFieldsHTML(v, 'cbt')}<span class="hint">With a treatment chosen, the tax line uses its rate. Clients never change it.</span>`; T.wireTax(host); }
+  else host.innerHTML = `<h3 class="form-heading">GST on this booking</h3><p class="small">${esc(v.tax_treatment ? [T.treatmentLabel(v.tax_treatment), v.code, v.gst_rate != null ? `${v.gst_rate}%` : ''].filter(Boolean).join(' · ') : 'Not classified: the service’s GST is used on the invoice.')}</p>`;
+  host.addEventListener('change', syncTaxPct); syncTaxPct();
+}
+function syncTaxPct() {
+  const t = T && $('[data-tax="cbt"]') ? T.readTax(document, 'cbt') : null;
+  const pct = $('[data-p="tax_percent"]'); const lab = $('[data-p="tax_label"]'); if (!pct) return;
+  const locked = !!t?.tax_treatment;
+  pct.disabled = locked; lab.disabled = locked;
+  if (locked) { pct.value = t.gst_rate ?? 0; lab.value = 'GST'; }
   drawTotal();
 }
 
@@ -227,6 +251,7 @@ function readAll() {
     payment_terms: $('#cbk-terms').value.trim() || null, payment_deadline: $('#cbk-dl').value ? fromIst($('#cbk-dl').value, '23:59') : null,
     pricing: readPricing(),
   };
+  if ($('[data-tax="cbt"]')) { const t = T.readTax(document, 'cbt'); booking.tax_treatment = t.tax_treatment; booking.hsn = t.code; booking.gst_rate = t.gst_rate; }
   if (v.date && !v.time) throw new Error('Choose the time as well as the date.');
   if (!price(booking.pricing).depositOk) throw new Error('The advance must be more than zero and less than the total.');
   return booking;
@@ -363,7 +388,7 @@ async function onClick(e) {
 
 async function editor(id) {
   [services, cats] = await Promise.all([
-    ctx.db.from('services').select('id,title,category,duration_min,pricing_type,price_paise,special_price_paise,hourly_rate_paise,deposit_percent,currency,modes,gst_rate').order('sort').then((r) => r.data || []),
+    ctx.db.from('services').select('id,title,category,duration_min,pricing_type,price_paise,special_price_paise,hourly_rate_paise,deposit_percent,currency,modes,gst_rate,tax_treatment,sac').order('sort').then((r) => r.data || []),
     listServiceCategories().catch(() => []),
   ]);
   if (!cats.length) cats = [...new Set(services.map((s) => s.category).filter(Boolean))].map((c) => ({ slug: c, title: c }));

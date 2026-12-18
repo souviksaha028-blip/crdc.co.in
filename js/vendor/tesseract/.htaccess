@@ -1,0 +1,8 @@
+# Self-hosted text recognition (Tesseract.js 7.0.0, Apache-2.0) for reading bill documents in the browser.
+# The language file is sent as plain bytes (the worker unpacks it itself) and, like the engine, cached for a month.
+RemoveEncoding .gz
+AddType application/octet-stream .gz
+<IfModule mod_expires.c>
+  ExpiresActive On
+  ExpiresDefault "access plus 1 month"
+</IfModule>

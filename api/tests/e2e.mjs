@@ -1199,62 +1199,96 @@ await step('homepage statistics: counted from the database, administrator adjust
 const bill = (c, body) => c.functions.invoke('bills', { body });
 const st = (r) => r.error?.context?.status;
 
-await step('bills: type first, totals worked out on the server, non-GST until CRDC has a GSTIN', async () => {
+await step('bills: GST per line from approved codes, worked out on the server; "supplier not registered" until CRDC has a GSTIN', async () => {
+  const msgOf = async (r) => { const j = await r.error?.context?.json?.().catch(() => null); return j?.error || j?.message || r.error?.message || ''; };
   assert.ok((await boss.from('bills').select('*')).error, 'bills are not in the data API');
   assert.equal(st(await bill(anon, { action: 'list' })), 401);
   assert.equal(st(await bill(sam, { action: 'list' })), 403, 'customers cannot list bills');
-  assert.equal(st(await bill(nina, { action: 'save', kind: 'non_gst', customer: { name: 'X' } })), 403, 'preparing bills needs billing.create');
+  assert.equal(st(await bill(nina, { action: 'save', customer: { name: 'X' } })), 403, 'preparing bills needs billing.create');
   ok(await manage(boss, { action: 'update', user_id: ninaId, category: 'billing', actions: ['billing.view', 'billing.create', 'billing.issue'] }));
   const s0 = ok(await bill(nina, { action: 'settings' }));
   assert.equal(s0.registered, false, 'no GSTIN saved yet');
-  await denied(bill(nina, { action: 'save', customer: { name: 'X' } }), 'the type is chosen first');
-  const nb = ok(await bill(nina, { action: 'save', kind: 'non_gst', total_paise: 1, customer: { name: 'Sam Roy', email: 'SAM@example.com', state: 'West Bengal' },
-    items: [{ label: 'Pigment workshop', qty: 2, rate_paise: 100000, gst_rate: 18 }, { label: '' }] })).bill;
+  assert.equal(s0.can_tax, false, 'staff do not approve tax details');
+  assert.deepEqual(s0.treatments.map((t) => t.key), ['taxable', 'nil_rated', 'exempt', 'non_gst', 'out_of_scope', 'unregistered']);
+  // Not registered: every line is "Supplier not registered", no GST whatever the browser sends.
+  const nb = ok(await bill(nina, { action: 'save', kind: 'gst', total_paise: 1, customer: { name: 'Sam Roy', email: 'SAM@example.com', state: 'West Bengal' },
+    items: [{ label: 'Pigment workshop', qty: 2, rate_paise: 100000, gst_rate: 18, treatment: 'taxable' }, { label: '' }] })).bill;
   assert.equal(nb.status, 'draft'); assert.equal(nb.number ?? null, null);
+  assert.equal(nb.kind, 'non_gst', 'the type follows the lines, not the browser');
   assert.equal(nb.total_paise, 200000, 'total from the lines, not from the browser');
-  assert.equal(nb.tax_paise, 0, 'no GST on a non-GST bill');
-  assert.equal(nb.items.length, 1); assert.equal(nb.items[0].gst_rate, null);
+  assert.equal(nb.tax_paise, 0, 'no GST while not registered');
+  assert.equal(nb.items.length, 1); assert.equal(nb.items[0].gst_rate, null); assert.equal(nb.items[0].treatment, 'unregistered');
   assert.equal(nb.supplier.title, 'Bill'); assert.ok(/not registered/i.test(nb.supplier.declaration));
   assert.equal(nb.user_id, samId, 'linked to the customer account by email');
-  await denied(bill(nina, { action: 'save', id: nb.id, kind: 'gst', customer: { name: 'Sam', gstin: 'BAD' }, items: [] }), 'a bad customer GSTIN is refused');
-  await denied(bill(nina, { action: 'save', kind: 'non_gst', customer: { name: 'Sam', state: 'Atlantis' } }), 'states come from the list');
-  // A GST draft can be prepared now, but not issued until CRDC's GSTIN is saved, and only by the administrator.
-  const g = ok(await bill(nina, { action: 'save', kind: 'gst', customer: { name: 'Studio Pvt Ltd', state: 'West Bengal', gstin: '19AAACS1234K1Z2' }, place_of_supply: 'West Bengal',
-    items: [{ label: 'Restoration of a painting', hsn: '998729', qty: 1, rate_paise: 1000000, gst_rate: 18 }, { label: 'Painting', hsn: '9701', qty: 2, rate_paise: 250050, gst_rate: 5 }] })).bill;
-  assert.equal(st(await bill(nina, { action: 'issue', id: g.id })), 403, 'GST tax invoices: administrator only');
-  assert.equal(st(await bill(boss, { action: 'issue', id: g.id })), 409, 'no GSTIN yet');
-  await denied(bill(nina, { action: 'save', kind: 'gst', customer: { name: 'Y', state: 'Maharashtra', gstin: '19AAACS1234K1Z2' } }), 'GSTIN state code must match the state');
+  await denied(bill(nina, { action: 'save', id: nb.id, customer: { name: 'Sam', gstin: 'BAD' }, items: [] }), 'a bad customer GSTIN is refused');
+  await denied(bill(nina, { action: 'save', customer: { name: 'Sam', state: 'Atlantis' } }), 'states come from the list');
   const tax = ok(await boss.from('site_settings').select('value').eq('key', 'tax').single()).value;
   ok(await boss.from('site_settings').update({ value: { ...tax, gstin: '19ABCDE1234F1Z5', state: 'West Bengal' } }).eq('key', 'tax'));
   assert.equal(ok(await bill(nina, { action: 'settings' })).registered, true);
+  // Registered: each line needs its own treatment; one rate is never applied to mixed lines.
+  const lines = [{ label: 'Restoration of a painting', treatment: 'taxable', hsn: '998729', qty: 1, rate_paise: 1000000, gst_rate: 18 },
+    { label: 'Painting', treatment: 'taxable', hsn: '9701', qty: 2, rate_paise: 250050, gst_rate: 5 }];
+  const g = ok(await bill(nina, { action: 'save', customer: { name: 'Studio Pvt Ltd', state: 'West Bengal', gstin: '19AAACS1234K1Z2' }, place_of_supply: 'West Bengal', items: lines })).bill;
+  assert.equal(g.kind, 'gst');
   // Same state: CGST + SGST. 10,000.00 @18% + 2 x 2,500.50 @5% = 15,001.00 taxable, 2,050.05 GST, total rounded to the rupee.
-  let r = ok(await bill(nina, { action: 'save', id: g.id, customer: g.customer, place_of_supply: 'West Bengal', items: g.items })).bill;
-  assert.equal(r.kind, 'gst', 'the type never changes');
-  assert.deepEqual([r.taxable_paise, r.tax_paise, r.cgst_paise, r.sgst_paise, r.igst_paise, r.total_paise, r.round_off_paise], [1500100, 205005, 102502, 102503, 0, 1705100, -5]);
-  r = ok(await bill(nina, { action: 'save', id: g.id, customer: { ...g.customer, state: 'Maharashtra', gstin: '' }, place_of_supply: 'Maharashtra', items: g.items })).bill;
+  assert.deepEqual([g.taxable_paise, g.tax_paise, g.cgst_paise, g.sgst_paise, g.igst_paise, g.total_paise, g.round_off_paise], [1500100, 205005, 102502, 102503, 0, 1705100, -5]);
+  let r = ok(await bill(nina, { action: 'save', id: g.id, customer: { ...g.customer, state: 'Maharashtra', gstin: '' }, place_of_supply: 'Maharashtra', items: lines })).bill;
   assert.deepEqual([r.cgst_paise, r.sgst_paise, r.igst_paise], [0, 0, 205005], 'another state: IGST');
-  const inc = ok(await bill(nina, { action: 'save', kind: 'gst', price_mode: 'inclusive', customer: { name: 'Walk-in' }, place_of_supply: 'West Bengal', items: [{ label: 'Print', hsn: '4911', qty: 1, rate_paise: 1180000, gst_rate: 18 }] })).bill;
+  r = ok(await bill(nina, { action: 'save', id: g.id, customer: g.customer, place_of_supply: 'West Bengal', items: lines })).bill;
+  assert.equal(st(await bill(nina, { action: 'issue', id: g.id })), 403, 'GST tax invoices: someone who approves tax details');
+  await denied(bill(nina, { action: 'save', customer: { name: 'Y', state: 'Maharashtra', gstin: '19AAACS1234K1Z2' } }), 'GSTIN state code must match the state');
+  const inc = ok(await bill(nina, { action: 'save', price_mode: 'inclusive', customer: { name: 'Walk-in' }, place_of_supply: 'West Bengal', items: [{ label: 'Print', treatment: 'taxable', hsn: '4911', qty: 1, rate_paise: 1180000, gst_rate: 18 }] })).bill;
   assert.deepEqual([inc.taxable_paise, inc.tax_paise, inc.total_paise], [1000000, 180000, 1180000], 'prices that include GST');
-  await denied(bill(boss, { action: 'save', id: inc.id, items: [{ label: 'Print', qty: 1, rate_paise: 100, gst_rate: 12 }], customer: { name: 'W' } }), '12% is no longer a GST rate');
-  const nohsn = ok(await bill(boss, { action: 'save', kind: 'gst', customer: { name: 'Z' }, place_of_supply: 'West Bengal', items: [{ label: 'Thing', qty: 1, rate_paise: 100, gst_rate: 18 }] })).bill;
-  await denied(bill(boss, { action: 'issue', id: nohsn.id }), 'every line needs a code');
-  ok(await bill(boss, { action: 'delete', id: nohsn.id }));
-  // Issue: next number in the series for the financial year, then frozen.
+  await denied(bill(boss, { action: 'save', id: inc.id, items: [{ label: 'Print', treatment: 'taxable', qty: 1, rate_paise: 100, gst_rate: 12 }], customer: { name: 'W' } }), '12% is no longer a GST rate');
+  const nohsn = ok(await bill(boss, { action: 'save', customer: { name: 'Z' }, place_of_supply: 'West Bengal', items: [{ label: 'Thing', treatment: 'taxable', qty: 1, rate_paise: 100, gst_rate: 18 }] })).bill;
+  await denied(bill(boss, { action: 'issue', id: nohsn.id }), 'GST lines need a code');
+  const notype = ok(await bill(boss, { action: 'save', customer: { name: 'Z' }, place_of_supply: 'West Bengal', items: [{ label: 'Thing', qty: 1, rate_paise: 100 }] })).bill;
+  assert.match(await msgOf(await bill(boss, { action: 'issue', id: notype.id })), /how GST applies/, 'every line is classified before issue');
+  ok(await bill(boss, { action: 'delete', id: nohsn.id })); ok(await bill(boss, { action: 'delete', id: notype.id }));
+  // Codes must be approved (with the date they were checked) before a bill can use them.
+  assert.match(await msgOf(await bill(boss, { action: 'issue', id: g.id })), /not approved/, 'the starter list is not approved');
+  const approve = async (code, extra = {}) => {
+    const c = ok(await bill(boss, { action: 'codes', q: code })).codes.find((x) => x.code === code);
+    return ok(await bill(boss, { action: 'code_save', id: c.id, code, description: c.description, treatment: c.treatment, rate: c.rate, source: 'GST portal search', verified_on: '2026-12-15', approve: true, ...extra })).code;
+  };
+  assert.equal(st(await bill(nina, { action: 'code_approve', ids: [g.id] })), 403, 'staff cannot approve codes');
+  const c1 = await approve('998729'); assert.equal(c1.approved, true); assert.ok(c1.approved_by);
+  await approve('9701');
   const gi = ok(await bill(boss, { action: 'issue', id: g.id })).bill;
   assert.match(gi.number, /^TI\/\d\d-\d\d\/00001$/);
   assert.equal(gi.status, 'issued'); assert.equal(gi.supplier.gstin, '19ABCDE1234F1Z5'); assert.equal(gi.supplier.title, 'Tax Invoice');
+  assert.equal(gi.items[0].tax_ref.code, '998729'); assert.equal(gi.items[0].tax_ref.source, 'GST portal search'); assert.equal(gi.items[0].tax_ref.verified_on, '2026-12-15');
+  assert.ok(gi.items[0].tax_ref.approved_by && gi.items[0].tax_ref.approved_at, 'who approved the code and when, frozen on the bill');
+  // A later change to the code needs a new approval but leaves the issued bill as it was.
+  const c1b = await approve('998729', { approve: false, description: 'Restoration services (edited)' });
+  assert.equal(c1b.approved, false, 'changing a code clears its approval');
+  assert.equal(ok(await bill(boss, { action: 'get', id: gi.id })).bill.items[0].tax_ref.description, c1.description, 'the issued bill keeps its frozen copy');
+  await approve('998729');
   assert.equal(st(await bill(boss, { action: 'save', id: g.id, customer: { name: 'Changed' }, items: [] })), 409, 'issued bills cannot be edited');
   assert.equal(st(await bill(boss, { action: 'delete', id: g.id })), 409, 'or deleted');
   assert.equal(st(await bill(boss, { action: 'issue', id: g.id })), 409, 'or issued twice');
+  // A registered bill with no GST: staff may issue it; "Supplier not registered" is no longer allowed.
+  await denied(bill(nina, { action: 'save', id: nb.id, customer: nb.customer, items: [{ ...nb.items[0], treatment: 'unregistered' }] }), 'not registered is refused once registered');
   const future = new Date(Date.now() + 3 * 864e5).toISOString().slice(0, 10);
-  ok(await bill(nina, { action: 'save', id: nb.id, bill_date: future, customer: nb.customer, items: nb.items }));
+  const nbItems = [{ label: 'Pigment workshop', qty: 2, rate_paise: 100000, treatment: 'out_of_scope' }];
+  ok(await bill(nina, { action: 'save', id: nb.id, bill_date: future, customer: nb.customer, items: nbItems }));
   await denied(bill(nina, { action: 'issue', id: nb.id }), 'no bills dated in the future');
-  ok(await bill(nina, { action: 'save', id: nb.id, customer: nb.customer, items: nb.items }));
+  ok(await bill(nina, { action: 'save', id: nb.id, customer: nb.customer, items: nbItems }));
   const ni = ok(await bill(nina, { action: 'issue', id: nb.id })).bill;
-  assert.match(ni.number, /^BL\/\d\d-\d\d\/00001$/, 'non-GST bills have their own series');
-  assert.equal(ni.supplier.title, 'Bill of Supply', 'once registered, a non-GST bill is a bill of supply');
+  assert.match(ni.number, /^BL\/\d\d-\d\d\/00001$/, 'bills without GST have their own series');
+  assert.equal(ni.supplier.title, 'Bill of Supply', 'once registered, a bill without GST is a bill of supply');
+  assert.equal(ni.items[0].tax_ref.label, 'Not a supply (out of scope)', 'the treatment is printed, never a blanket “exempt”');
   assert.equal(ni.supplier.account_no, undefined, 'staff never see the bank account');
   assert.equal(ok(await bill(boss, { action: 'get', id: ni.id })).bill.supplier.account_no, '123456789012');
+  // Line or group calculation: 3 lines of ₹0.05 at 18% are 1 paisa each per line, 2 paise for the group.
+  const calcItems = [1, 2, 3].map((n) => ({ label: `Card ${n}`, treatment: 'taxable', hsn: '9701', qty: 1, rate_paise: 10, gst_rate: 5 }));
+  const lineB = ok(await bill(boss, { action: 'save', customer: { name: 'Calc' }, place_of_supply: 'Maharashtra', items: calcItems })).bill;
+  assert.equal(lineB.tax_paise, 3, 'per line: rounded on each line');
+  const t2 = ok(await boss.from('site_settings').select('value').eq('key', 'tax').single()).value;
+  ok(await boss.from('site_settings').update({ value: { ...t2, calc_mode: 'total' } }).eq('key', 'tax'));
+  assert.equal(ok(await bill(boss, { action: 'save', id: lineB.id, customer: { name: 'Calc' }, place_of_supply: 'Maharashtra', items: calcItems })).bill.tax_paise, 2, 'per group of lines with the same treatment and rate');
+  ok(await boss.from('site_settings').update({ value: t2 }).eq('key', 'tax'));
+  ok(await bill(boss, { action: 'delete', id: lineB.id }));
   // The customer sees their issued bill, nothing else.
   const mine = ok(await bill(sam, { action: 'mine' })).bills;
   assert.deepEqual(mine.map((x) => x.number), [ni.number]);
@@ -1267,7 +1301,7 @@ await step('bills: type first, totals worked out on the server, non-GST until CR
   const gc = ok(await bill(boss, { action: 'cancel', id: gi.id, reason: 'Wrong customer' })).bill;
   assert.equal(gc.status, 'cancelled'); assert.equal(gc.number, gi.number);
   const copy = ok(await bill(nina, { action: 'duplicate', id: gi.id })).bill;
-  assert.equal(copy.status, 'draft'); assert.equal(copy.kind, 'gst'); assert.equal(copy.items.length, 2);
+  assert.equal(copy.status, 'draft'); assert.equal(copy.kind, 'gst'); assert.equal(copy.items.length, 2); assert.equal(copy.items[0].tax_ref ?? null, null, 'a copy is checked again when issued');
   const next = ok(await bill(boss, { action: 'issue', id: copy.id })).bill;
   assert.match(next.number, /\/00002$/, 'numbers are never reused');
   const log = await mysql("SELECT GROUP_CONCAT(DISTINCT action ORDER BY action) FROM audit_log WHERE section = 'billing'");
@@ -1276,7 +1310,9 @@ await step('bills: type first, totals worked out on the server, non-GST until CR
 
 await step('bills: HSN/SAC codes show their source; CSV import is previewed, then confirmed (administrator)', async () => {
   const { codes } = ok(await bill(nina, { action: 'codes', q: '9701' }));
-  assert.equal(codes[0].rate, 5); assert.match(codes[0].source, /CRDC list/); assert.equal(codes[0].verified_on, null);
+  assert.equal(codes[0].rate, 5); assert.equal(codes[0].source, 'GST portal search'); assert.equal(codes[0].approved, true, 'approved in the step before');
+  const c4911 = ok(await bill(nina, { action: 'codes', q: '4911' })).codes[0];
+  assert.match(c4911.source, /CRDC list/); assert.equal(c4911.verified_on, null); assert.equal(c4911.approved, false, 'the starter list waits for approval');
   assert.ok(ok(await bill(nina, { action: 'codes', q: 'restoration' })).codes.some((c) => c.code === '998729' && c.kind === 'sac'));
   assert.equal(st(await bill(sam, { action: 'codes' })), 403);
   assert.equal(st(await bill(nina, { action: 'code_save', code: '4421', description: 'x', rate: 18 })), 403, 'codes: administrator only');
@@ -1285,14 +1321,15 @@ await step('bills: HSN/SAC codes show their source; CSV import is previewed, the
     { code: '4421', description: 'Other articles of wood', rate: '18' }, { code: 'abc', description: 'Bad' }, { code: '9703', description: 'Sculptures', rate: '12' }];
   await denied(bill(boss, { action: 'codes_import', rows }), 'the source is required');
   const before = Number(await mysql('SELECT COUNT(*) FROM tax_codes'));
-  const pv = ok(await bill(boss, { action: 'codes_import', rows, source: 'Accountant sheet Dec 2026', verified_on: '2026-12-15' }));
+  const pv = ok(await bill(boss, { action: 'codes_import', rows, source: 'Accountant sheet Dec 2026', verified_on: '2026-12-16' }));
   assert.equal(pv.preview, true);
   assert.deepEqual(pv.summary, { added: 1, updated: 1, unchanged: 0, skipped: 2 });
   assert.equal(Number(await mysql('SELECT COUNT(*) FROM tax_codes')), before, 'the preview saves nothing');
-  const ap = ok(await bill(boss, { action: 'codes_import', rows, source: 'Accountant sheet Dec 2026', verified_on: '2026-12-15', apply: true, file_name: 'codes.csv' }));
+  const ap = ok(await bill(boss, { action: 'codes_import', rows, source: 'Accountant sheet Dec 2026', verified_on: '2026-12-16', apply: true, file_name: 'codes.csv' }));
   assert.deepEqual(ap.summary, pv.summary);
   const c97 = ok(await bill(nina, { action: 'codes', q: '9701' })).codes[0];
-  assert.equal(c97.verified_on, '2026-12-15'); assert.equal(c97.source, 'Accountant sheet Dec 2026');
+  assert.equal(c97.verified_on, '2026-12-16'); assert.equal(c97.source, 'Accountant sheet Dec 2026');
+  assert.equal(c97.approved, false, 'an imported change needs a fresh approval');
   assert.equal(ok(await bill(nina, { action: 'imports' })).imports[0].file_name, 'codes.csv');
   const saved = ok(await bill(boss, { action: 'code_save', code: '4421', description: 'Other articles of wood', rate: '', source: 'Typed', active: false })).code;
   assert.equal(saved.rate, null); assert.equal(saved.active, false);
@@ -2498,6 +2535,161 @@ await step('staff book for a customer: cash or free, several dates, a year ahead
   const cb = ok(await admin.from('bookings').select('status, payment_status, amount_paise').eq('id', c.bookings[0].id).single());
   assert.deepEqual([cb.status, cb.payment_status, cb.amount_paise], ['confirmed', 'unpaid', 50000], 'booked by staff, the cash still waits for confirmation');
   assert.equal(Number(await mysql(`SELECT COUNT(*) FROM audit_log WHERE action = 'booking.staff_created'`)), 2);
+});
+
+const bdocs = (c, body) => c.functions.invoke('billdocs', { body });
+const btpl = (c, body) => c.functions.invoke('billtemplates', { body });
+const PDF_MIN = Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n').toString('base64');
+await step('GST treatments, documents kept with bills (encrypted, masked), bill designs, pay by QR link or record a payment', async () => {
+  // Treatments: built-in ones keep how they work; staff cannot change them.
+  const tr = ok(await bill(boss, { action: 'treatments' })).treatments;
+  assert.ok(tr.find((t) => t.key === 'exempt').charges_gst === false);
+  assert.equal(st(await bill(nina, { action: 'treatment_save', key: 'exempt', label: 'X' })), 403);
+  ok(await bill(boss, { action: 'treatment_save', key: 'exempt', label: 'Exempt supply', note: 'Exempt supply (notification)', charges_gst: true, code_rule: 'none' }));
+  const ex = ok(await bill(boss, { action: 'treatments' })).treatments.find((t) => t.key === 'exempt');
+  assert.deepEqual([ex.label, ex.charges_gst, ex.code_rule], ['Exempt supply', false, 'required'], 'the wording changes, the rule does not');
+  await denied(bill(boss, { action: 'treatment_save', key: 'taxable', label: 'GST applicable', active: false }), '“GST applicable” cannot be switched off');
+  // An issued bill to attach documents to and pay.
+  const c9701 = ok(await bill(boss, { action: 'codes', q: '998729', approved: true })).codes[0];
+  assert.ok(c9701?.approved, 'approved code');
+  const b0 = ok(await bill(boss, { action: 'save', customer: { name: 'Doc Client', email: 'docclient@example.com', state: 'West Bengal' }, place_of_supply: 'West Bengal',
+    items: [{ label: 'Restoration of a small painting', treatment: 'taxable', hsn: '998729', qty: 1, rate_paise: 100000, gst_rate: c9701.rate }] })).bill;
+  // Documents: permission, types from the administrator, the file and the number encrypted, the number masked.
+  const types = ok(await bdocs(boss, { action: 'types' })).types;
+  const pan = types.find((t) => t.name === 'PAN card'); const po = types.find((t) => t.name === 'Purchase order');
+  assert.ok(pan.sensitive && pan.allow_on_bill && pan.retention_days === 365);
+  assert.equal(st(await bdocs(nina, { action: 'list', bill_id: b0.id })), 403, 'documents need billing.documents');
+  assert.equal(st(await bdocs(sam, { action: 'list', bill_id: b0.id })), 403);
+  assert.equal(st(await bdocs(nina, { action: 'type_save', name: 'Aadhaar' })), 403, 'types: administrator only');
+  ok(await manage(boss, { action: 'update', user_id: ninaId, category: 'billing', actions: ['billing.view', 'billing.create', 'billing.issue', 'billing.documents'] }));
+  await denied(bdocs(nina, { action: 'upload', bill_id: b0.id, type_id: pan.id, reference: 'ABCDE1234F', file: { name: 'pan.png', type: 'image/png', data: PDF_MIN } }), 'the bytes must match the type');
+  await denied(bdocs(nina, { action: 'upload', bill_id: b0.id, type_id: pan.id, reference: 'ABCDE1234F', file: { name: 'pan.exe', type: 'application/x-msdownload', data: PDF_MIN } }), 'only PDF and pictures');
+  const d1 = ok(await bdocs(nina, { action: 'upload', bill_id: b0.id, type_id: pan.id, reference: 'ABCDE1234F', show_on_bill: true,
+    file: { name: 'pan.png', type: 'image/png', data: PNG_A }, extracted: { pan: 'ABCDE1234F', name: 'Doc Client', aadhaar: '1234 5678 9012' } })).document;
+  assert.equal(d1.reference, null, 'a sensitive number is never sent whole');
+  assert.equal(d1.reference_masked, '••••••234F');
+  assert.deepEqual(Object.keys(d1.extracted).sort(), ['name', 'pan'], 'only the fields CRDC needs are kept');
+  assert.ok(d1.reviewed_by, 'reviewed by a person');
+  const stored = await mysql(`SELECT CONCAT(reference_enc, '|', reference_tail) FROM bill_documents WHERE id = '${d1.id}'`);
+  assert.ok(!stored.includes('ABCDE1234F') && stored.endsWith('|234F'), 'the number is encrypted at rest');
+  assert.equal(ok(await bdocs(nina, { action: 'reveal', id: d1.id })).reference, 'ABCDE1234F', 'revealed on purpose');
+  assert.equal(ok(await bdocs(nina, { action: 'file', id: d1.id })).data, PNG_A, 'the file comes back as uploaded');
+  const d2 = ok(await bdocs(nina, { action: 'upload', bill_id: b0.id, type_id: po.id, reference: 'PO-4500012', show_on_bill: true, file: { name: 'po.pdf', type: 'application/pdf', data: PDF_MIN } })).document;
+  assert.equal(d2.reference, 'PO-4500012', 'other numbers are shown');
+  const log = await mysql("SELECT GROUP_CONCAT(DISTINCT action ORDER BY action) FROM audit_log WHERE action LIKE 'bill_document.%'");
+  for (const a of ['bill_document.reveal', 'bill_document.upload', 'bill_document.view']) assert.ok(log.includes(a), a);
+  // Designs: required fields stay; the bill is frozen with its design and masked references.
+  const tl = ok(await btpl(boss, { action: 'list' }));
+  assert.equal(st(await btpl(nina, { action: 'save', name: 'Mine', layout: tl.default_layout })), 403, 'designs need billing.design');
+  const noItems = { ...tl.default_layout, elements: tl.default_layout.elements.filter((e) => e.key !== 'items') };
+  assert.match(await msgOf(await btpl(boss, { action: 'save', name: 'Broken', layout: noItems })), /required|Line items/i, 'line items cannot be removed');
+  const hidden = { ...tl.default_layout, elements: tl.default_layout.elements.map((e) => (e.key === 'customer' ? { ...e, hidden: true } : e)) };
+  assert.match(await msgOf(await btpl(boss, { action: 'save', name: 'Broken', layout: hidden })), /required|Bill to/i, 'or hidden');
+  const moved = { ...tl.default_layout, elements: tl.default_layout.elements.filter((e) => e.key !== 'words').map((e) => (e.key === 'notes' ? { ...e, x: 20, size: 11, font: 'serif' } : e)) };
+  const t1 = ok(await btpl(boss, { action: 'save', name: 'Studio', layout: moved })).template;
+  assert.equal(t1.is_default, true, 'the first design becomes the default');
+  ok(await bill(boss, { action: 'save', id: b0.id, template_id: t1.id, customer: b0.customer, place_of_supply: 'West Bengal', items: b0.items }));
+  const bi = ok(await bill(boss, { action: 'issue', id: b0.id })).bill;
+  assert.equal(bi.template.layout.elements.find((e) => e.key === 'notes').font, 'serif');
+  const docsOnBill = bi.documents.map((d) => d.value).sort();
+  assert.deepEqual(docsOnBill, ['PO-4500012', '••••••234F'], 'printed references: the sensitive one masked');
+  ok(await btpl(boss, { action: 'save', id: t1.id, name: 'Studio', layout: tl.default_layout }));
+  assert.equal(ok(await bill(boss, { action: 'get', id: bi.id })).bill.template.layout.elements.find((e) => e.key === 'notes').font, 'serif', 'an issued bill keeps its design');
+  // Pay by the QR link: a private link for the amount due, paid and verified on the server; no invoice on top of the bill.
+  assert.equal(st(await bill(sam, { action: 'pay_link', id: bi.id })), 403);
+  const withLink = ok(await bill(nina, { action: 'pay_link', id: bi.id })).bill;
+  assert.equal(withLink.pay.amount_paise, bi.total_paise); assert.ok(withLink.pay.url.includes('#t='));
+  assert.equal(ok(await bill(nina, { action: 'pay_link', id: bi.id })).bill.pay.code, withLink.pay.code, 'the same link is reused');
+  const tok = withLink.pay.url.split('#t=')[1];
+  const v = ok(await plink({ action: 'view', token: tok })).link;
+  assert.equal(v.amount_paise, bi.total_paise); assert.equal(v.customer_email, undefined);
+  const co = ok(await plink({ action: 'pay', token: tok })).checkout;
+  const pid = 'pay_' + co.order_id.slice(6);
+  const paid = ok(await plink({ action: 'verify', token: tok, razorpay_order_id: co.order_id, razorpay_payment_id: pid, razorpay_signature: sigOf(co.order_id, pid) }));
+  assert.equal(paid.status, 'paid');
+  const after = ok(await bill(boss, { action: 'get', id: bi.id })).bill;
+  assert.equal(after.payment_status, 'paid'); assert.equal(after.paid_paise, bi.total_paise);
+  assert.equal(Number(await mysql(`SELECT COUNT(*) FROM invoices i JOIN payments p ON p.id = i.payment_id WHERE p.razorpay_order_id = '${co.order_id}'`)), 0, 'the bill is the invoice');
+  await denied(bill(nina, { action: 'record_payment', id: bi.id, method: 'cash', amount_paise: 1 }), 'already paid');
+  // Record a payment received another way: exact amount, a reference unless cash.
+  const b2 = ok(await bill(boss, { action: 'issue', id: ok(await bill(boss, { action: 'save', customer: { name: 'Bank Client' }, place_of_supply: 'West Bengal',
+    items: [{ label: 'Talk', treatment: 'out_of_scope', qty: 1, rate_paise: 50000 }] })).bill.id })).bill;
+  await denied(bill(nina, { action: 'record_payment', id: b2.id, method: 'bank', amount_paise: b2.total_paise }), 'a bank payment needs its reference');
+  await denied(bill(nina, { action: 'record_payment', id: b2.id, method: 'cash', amount_paise: 100 }), 'the amount due, exactly');
+  assert.equal(ok(await bill(nina, { action: 'record_payment', id: b2.id, method: 'bank', reference: 'UTR123', amount_paise: b2.total_paise })).bill.payment_status, 'paid');
+  // Retention: a document past its date loses its file, the record stays.
+  await mysql(`UPDATE bill_documents SET delete_after = '2000-01-01' WHERE id = '${d1.id}'`);
+  await runCron();
+  const gone = ok(await bdocs(nina, { action: 'list', bill_id: bi.id })).documents.find((d) => d.id === d1.id);
+  assert.ok(gone.file_deleted_at, 'file deleted after its retention period'); assert.equal(gone.has_reference, true, 'the record stays');
+  assert.equal(st(await bdocs(nina, { action: 'file', id: d1.id })), 410);
+});
+
+await step('GST on priced items: only an approved code, only by someone who approves tax details; quotations per line', async () => {
+  const a9701 = ok(await bill(boss, { action: 'codes', q: '998729', approved: true })).codes[0];
+  await denied(boss.from('services').update({ tax_treatment: 'taxable', sac: '998399', gst_rate: 18 }).eq('id', p7.id), 'an unapproved code is refused');
+  ok(await boss.from('services').update({ tax_treatment: 'taxable', sac: '998729', gst_rate: 18 }).eq('id', p7.id));
+  assert.equal(ok(await boss.from('services').select('tax_treatment').eq('id', p7.id).single()).tax_treatment, 'taxable');
+  ok(await manage(boss, { action: 'update', user_id: ninaId, category: 'pricing', actions: ['pricing.view', 'pricing.manage'] }));
+  await denied(nina.from('services').update({ gst_rate: 5 }).eq('id', p7.id), 'staff never change GST directly');
+  await denied(boss.from('services').update({ tax_treatment: 'exempt', sac: null, gst_rate: null }).eq('id', p7.id), 'exempt needs its code');
+  // Quotation lines: each its own treatment; one rate never covers mixed lines.
+  const reqId = await mysql("SELECT id FROM requests LIMIT 1");
+  const q = ok(await boss.from('quotes').insert({ request_id: reqId, title: 'Mixed', items: [
+    { label: 'Painting restoration', treatment: 'taxable', hsn: '998729', qty: 1, rate_paise: 100000, amount_paise: 100000, gst_rate: a9701.rate },
+    { label: 'Courier (pure agent)', treatment: 'out_of_scope', qty: 1, rate_paise: 20000, amount_paise: 20000, gst_rate: 18 }] }).select().single());
+  assert.equal(q.gst_mode, 'exclusive'); assert.equal(q.tax_paise, Math.round(100000 * a9701.rate / 100), 'GST only on the GST line');
+  assert.equal(q.items[1].gst_rate, undefined, 'no rate on a line without GST');
+  await denied(boss.from('quotes').insert({ request_id: reqId, title: 'Bad', items: [{ label: 'X', treatment: 'taxable', hsn: '4421', qty: 1, amount_paise: 1000, gst_rate: 18 }] }), 'unapproved code');
+});
+
+await step('saved customers: kept from a bill or added, searched to fill the next bill, checked like a bill', async () => {
+  assert.equal(st(await bill(sam, { action: 'customers' })), 403, 'customers never see them');
+  const b = ok(await bill(nina, { action: 'save', save_customer: true, customer: { name: 'Riverside Gallery LLP', gstin: '27AAPFU0939F1ZV', state: 'Maharashtra', address: '5 Marine Drive, Mumbai 400020', email: 'accounts@riverside.example' },
+    place_of_supply: 'Maharashtra', items: [{ label: 'Talk', treatment: 'out_of_scope', qty: 1, rate_paise: 10000 }] })).bill;
+  let list = ok(await bill(nina, { action: 'customers', q: 'AAPFU' })).customers;
+  assert.equal(list.length, 1); assert.equal(list[0].name, 'Riverside Gallery LLP'); assert.ok(list[0].last_used_at);
+  // the same GSTIN again updates the saved entry, never a second one
+  ok(await bill(nina, { action: 'save', id: b.id, save_customer: true, customer: { ...b.customer, phone: '+91 22 0000 0000' }, place_of_supply: 'Maharashtra', items: b.items }));
+  list = ok(await bill(nina, { action: 'customers', q: 'riverside' })).customers;
+  assert.equal(list.length, 1); assert.equal(list[0].phone, '+91 22 0000 0000');
+  await denied(bill(nina, { action: 'customer_save', customer: { name: 'Odd', gstin: '19AAPFU0939F1ZV', state: 'Maharashtra' } }), 'the GSTIN must match the state');
+  await denied(bill(nina, { action: 'customer_save', customer: { name: '' } }), 'a name is needed');
+  const added = ok(await bill(nina, { action: 'customer_save', customer: { name: 'Walk-in Collector', state: 'West Bengal' } })).customer;
+  ok(await bill(nina, { action: 'customer_delete', id: added.id }));
+  assert.equal(ok(await bill(nina, { action: 'customers', q: 'Walk-in' })).customers.length, 0);
+  assert.equal(ok(await bill(nina, { action: 'get', id: b.id })).bill.customer.name, 'Riverside Gallery LLP', 'bills keep their own copy');
+  assert.ok((await boss.from('bill_customers').select('*')).error, 'not in the data API');
+  ok(await bill(nina, { action: 'delete', id: b.id }));
+});
+
+await step('customers keep their own billing details: only their own, seen and used by staff, never changed by staff', async () => {
+  assert.equal(st(await anon.functions.invoke('bills', { body: { action: 'my_details' } })), 401, 'signed out');
+  assert.equal(ok(await bill(sam, { action: 'my_details' })).details, null);
+  await denied(bill(sam, { action: 'my_details_save', details: { name: 'Sam Studio', gstin: '19AAPFU0939F1ZV', state: 'Maharashtra' } }), 'the GSTIN must match the state');
+  let mine = ok(await bill(sam, { action: 'my_details_save', checked: true, details: { name: 'Sam Studio', gstin: '27aapfu0939f1zv', state: 'Maharashtra', address: '1 Hill Road, Mumbai 400050' } })).details;
+  assert.equal(mine.gstin, '27AAPFU0939F1ZV'); assert.equal(mine.email, 'sam@example.com', 'defaults to the account email'); assert.ok(mine.checked_at); assert.ok(mine.from_customer);
+  // a second save updates the same row; a staff entry with the same GSTIN may exist alongside it
+  mine = ok(await bill(sam, { action: 'my_details_save', details: { name: 'Sam Studio', gstin: '27AAPFU0939F1ZV', state: 'Maharashtra', address: '2 Hill Road, Mumbai 400050', phone: '+91 90000 00000' } })).details;
+  assert.equal(mine.address, '2 Hill Road, Mumbai 400050'); assert.equal(mine.checked_at, null, 'changed without checking the document again');
+  assert.equal(ok(await bill(mia, { action: 'my_details' })).details, null, 'another customer sees nothing');
+  assert.equal(st(await bill(sam, { action: 'customers' })), 403, 'customers still cannot list saved customers');
+  const list = ok(await bill(nina, { action: 'customers', q: 'Sam Studio' })).customers;
+  assert.equal(list.length, 1); assert.ok(list[0].from_customer);
+  await denied(bill(nina, { action: 'customer_save', id: list[0].id, customer: { name: 'Changed by staff', state: 'Maharashtra' } }), 'staff cannot change it');
+  await denied(bill(nina, { action: 'customer_delete', id: list[0].id }), 'staff cannot remove it');
+  // used on a bill: the bill links to the customer's account; their saved entry is marked used, not copied or changed
+  const b = ok(await bill(nina, { action: 'save', save_customer: true, customer: { name: mine.name, gstin: mine.gstin, state: mine.state, address: mine.address, email: mine.email },
+    place_of_supply: 'Maharashtra', items: [{ label: 'Talk', treatment: 'out_of_scope', qty: 1, rate_paise: 10000 }] })).bill;
+  const after = ok(await bill(nina, { action: 'customers', q: 'Sam Studio' })).customers;
+  assert.equal(after.length, 1, 'no staff copy'); assert.ok(after[0].last_used_at);
+  assert.equal(ok(await bill(sam, { action: 'my_details' })).details.address, '2 Hill Road, Mumbai 400050');
+  const notes = await mysql("SELECT COUNT(*) FROM notifications WHERE title LIKE 'New billing details: Sam Studio' OR title LIKE 'Billing details changed: Sam Studio'");
+  assert.ok(+notes >= 2, 'the administrator is told');
+  ok(await bill(nina, { action: 'delete', id: b.id }));
+  ok(await bill(sam, { action: 'my_details_delete' }));
+  assert.equal(ok(await bill(sam, { action: 'my_details' })).details, null);
+  assert.equal(ok(await bill(nina, { action: 'customers', q: 'Sam Studio' })).customers.length, 0);
 });
 
 console.log(`${passed} checks passed`);

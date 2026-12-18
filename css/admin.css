@@ -419,9 +419,12 @@ dialog.side-panel .bl-table input, dialog.side-panel .bl-table select, dialog.si
 dialog.side-panel .bl-table select { padding: .4rem 1.5rem .4rem .4rem !important; background-position: right .3rem center; }
 dialog.side-panel .bl-table input[type=number] { -moz-appearance: textfield; } dialog.side-panel .bl-table input[type=number]::-webkit-inner-spin-button { display: none; }
 .bl-table .bl-details { margin-top: .25rem; font-size: .8rem; resize: vertical; }
-.bl-table { table-layout: fixed; width: 100%; min-width: 640px; }
-.bl-table th:nth-child(2) { width: 132px; } .bl-table th:nth-child(3) { width: 66px; } .bl-table th:nth-child(4) { width: 86px; }
-.bl-table th:nth-child(5) { width: 100px; } .bl-table th.bl-g { width: 108px; } .bl-table th.bl-a { width: 100px; } .bl-table th:last-child { width: 30px; }
+.bl-table { table-layout: fixed; width: 100%; min-width: 1000px; }
+/* Description | GST treatment | HSN/SAC | Qty | Unit | Rate | Disc. | GST | Amount | × */
+.bl-table th:nth-child(2) { width: 150px; } .bl-table th:nth-child(3) { width: 118px; } .bl-table th:nth-child(4) { width: 64px; }
+.bl-table th:nth-child(5) { width: 72px; } .bl-table th:nth-child(6) { width: 100px; } .bl-table th:nth-child(7) { width: 64px; }
+.bl-table th.bl-g { width: 92px; } .bl-table th.bl-a { width: 100px; } .bl-table th:last-child { width: 30px; }
+.bl-table .bl-code { display: flex; } .bl-table .bl-code input { flex: 1; min-width: 0; }
 .bl-table [data-rm] { background: none; border: 0; cursor: pointer; color: var(--cinnabar, #a33); font-size: 1.1rem; padding: .4rem 0; }
 dialog.side-panel .bl-table .bl-details { min-height: 0; height: 2.1rem; }
 .bl-code { display: flex; }
@@ -429,10 +432,10 @@ dialog.side-panel .bl-table .bl-details { min-height: 0; height: 2.1rem; }
 .bl-code .hsn-btn { position: static; transform: none; width: 1.8rem; height: auto; border-radius: 0; border: 1px solid var(--line); border-left: 0; background: #fff; padding: 0 .4rem; cursor: pointer; }
 dialog.side-panel.wide .sp-body { overflow-x: hidden; }
 .bl-amt { white-space: nowrap; padding-top: .7rem !important; }
-.bl-totals { display: grid; justify-content: end; margin-top: 1rem; }
-.bl-totals .tb-totals { min-width: 280px; border-collapse: collapse; }
-.bl-totals .tb-totals td { padding: .25rem .4rem; }
-.bl-totals .tb-totals .grand td { border-top: 1px solid var(--ink, #1d2326); font-weight: 600; }
+div.bl-totals { display: grid; justify-content: end; margin-top: 1rem; }
+div.bl-totals .tb-totals { min-width: 280px; border-collapse: collapse; }
+div.bl-totals .tb-totals td { padding: .25rem .4rem; }
+div.bl-totals .tb-totals .grand td { border-top: 1px solid var(--ink, #1d2326); font-weight: 600; }
 .code-results { max-height: 52vh; overflow: auto; }
 .code-group { margin: 1rem 0 .3rem; font: 600 .72rem/1.3 var(--f-sans); letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
 .code-o { display: grid; gap: .15rem; width: 100%; text-align: left; padding: .55rem .7rem; border: 1px solid var(--line); background: #fff; margin-bottom: .35rem; cursor: pointer; }
@@ -569,3 +572,36 @@ dialog.side-panel.wide .sp-body { overflow-x: hidden; }
 .project-record .history-list li { padding: .2rem 0; border-bottom: 1px dotted var(--line, rgba(0,0,0,.12)); }
 .gal-filters select { width: auto; min-width: 12rem; flex: 0 1 auto; }
 .gal-card textarea { min-height: 0; height: 3.4em; resize: vertical; }
+
+/* GST & Invoice, Phase D: unapproved codes, bill documents with OCR review, bill designer, print preview */
+.code-o.unapproved { border-left: 3px solid #c08a2d; }
+.doc-list { display: grid; gap: .6rem; margin: .6rem 0; }
+.doc-item { border: 1px solid var(--line, #dde1df); border-radius: 8px; padding: .6rem .8rem; background: var(--card, #fff); }
+.ocr-found { box-shadow: 0 0 0 2px rgba(192, 138, 45, .55); background: #fffaf0; }
+.ocr-text { max-height: 10rem; overflow: auto; white-space: pre-wrap; font: .8rem/1.4 ui-monospace, Menlo, Consolas, monospace; background: #f6f7f5; border-radius: 6px; padding: .5rem; }
+.bd-bar { margin-bottom: .8rem; }
+.bd-name { font: inherit; font-weight: 600; border: 1px solid var(--line, #dde1df); border-radius: 6px; padding: .3rem .5rem; min-width: 14rem; }
+.bd-wrap { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 1rem; align-items: start; }
+.bd-canvas { overflow: auto; background: #eceeeb; border-radius: 8px; padding: 1rem; max-height: 80vh; }
+.bd-insp { position: sticky; top: 1rem; border: 1px solid var(--line, #dde1df); border-radius: 8px; padding: .8rem; background: var(--card, #fff); max-height: 80vh; overflow: auto; }
+.bd-grid { grid-template-columns: 1fr 1fr; }
+.bd-canvas .bl-page.editing .bl-el { outline: 1px dashed rgba(44, 93, 99, .35); cursor: move; touch-action: none; user-select: none; }
+.bd-canvas .bl-el:hover { outline-color: rgba(44, 93, 99, .8); }
+.bd-canvas .bl-el.is-sel, .bd-canvas .bl-el:focus { outline: 2px solid #2c5d63; z-index: 3; }
+.bd-canvas .bl-el.bl-hidden { opacity: .35; }
+.bd-handle { position: absolute; right: -5px; bottom: -5px; width: 10px; height: 10px; background: #2c5d63; border: 2px solid #fff; border-radius: 2px; cursor: nwse-resize; display: none; }
+.bd-tag { position: absolute; top: -1.3em; left: 0; font: 600 .68rem/1.2 var(--f-sans, system-ui); background: #2c5d63; color: #fff; padding: .1em .4em; border-radius: 3px; white-space: nowrap; display: none; pointer-events: none; }
+.bl-el.is-sel .bd-handle, .bl-el.is-sel .bd-tag, .bl-el:hover .bd-tag { display: block; }
+@media (max-width: 900px) { .bd-wrap { grid-template-columns: 1fr; } .bd-insp { position: static; } }
+.print-target { position: fixed; inset: 0; z-index: 1000; overflow: auto; background: #d9dcd8; padding: 1rem; }
+.print-target .invoice { max-width: none; background: none; box-shadow: none; padding: 0; }
+.print-bar { position: sticky; top: 0; z-index: 2; display: flex; gap: .5rem; justify-content: center; padding: .5rem; margin: -1rem -1rem 1rem; background: rgba(255, 255, 255, .92); }
+body.printing { overflow: hidden; }
+@media print {
+  body.printing > *:not(.print-target) { display: none !important; }
+  body.printing .print-target { position: static; overflow: visible; background: none; padding: 0; }
+  body.printing { overflow: visible; }
+}
+.bl-cust { align-items: flex-end; margin-bottom: .4rem; }
+.bl-cust-q { position: relative; flex: 1 1 18rem; margin: 0; }
+.bl-cust-r { position: absolute; z-index: 5; left: 0; right: 0; top: 100%; max-height: 16rem; overflow: auto; background: #fff; border: 1px solid var(--line); padding: .35rem; box-shadow: 0 8px 24px rgba(0,0,0,.12); }

@@ -102,9 +102,11 @@ final class Payments
                     $billed = ['name' => $l['customer_name'], 'email' => $l['customer_email'], 'phone' => $l['customer_phone']];
                     break;
             }
+            // A payment on a bill's link settles that bill, which is already the tax document: no second invoice.
+            $forBill = $p['purpose'] === 'link' && $p['ref_id'] && Db::value('SELECT bill_id FROM payment_links WHERE id = ?', [$p['ref_id']]);
             // Paid through a payment link (also quotation links): the link is paid and, unless it was for a quotation, waits for approval.
             PayLinks::markPaid($p);
-            Store::insert('invoices', [
+            if (!$forBill) Store::insert('invoices', [
                 'number' => self::nextInvoiceNumber(), 'user_id' => $p['user_id'], 'payment_id' => $p['id'], 'purpose' => $p['purpose'],
                 'ref_id' => $p['ref_id'], 'billed_to' => $billed ?: new \stdClass(), 'items' => $items, 'total_paise' => $p['amount_paise'], 'currency' => $p['currency'],
             ]);

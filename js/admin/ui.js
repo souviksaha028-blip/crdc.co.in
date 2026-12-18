@@ -88,10 +88,33 @@ export function fieldHTML(f, values) {
     case 'repeater': return wrap(`<span class="label">${esc(f.label)}</span><div class="rep" data-rep>${(v || []).map((it) => repItem(f, it)).join('')}</div>
       <button type="button" class="btn small ghost" data-rep-add>Add ${esc(f.item || 'item')}</button><template>${repItem(f, {})}</template>`, 'full');
     case 'hsn': wireHsnPicker(); return wrap(`${lab}${hsnInput(v, { id, kind: f.kind || '' })}`);
+    case 'tax': return `<div class="field full" data-field="${esc(f.key)}" data-type="tax" data-code-key="${esc(f.codeKey)}" id="${id}">${taxSlot(id, values, f)}</div>`;
     case 'readonly': return wrap(`<span class="label">${esc(f.label)}</span><div class="ro">${roValue(f, v)}</div>`);
     default: return wrap(`${lab}<input id="${id}" type="${f.type === 'slug' ? 'text' : f.type || 'text'}" value="${esc(v ?? '')}" ${req} ${f.placeholder ? `placeholder="${esc(f.placeholder)}"` : ''} ${f.list ? `list="${esc(f.list)}"` : ''} ${f.type === 'slug' ? 'pattern="[a-z0-9][a-z0-9-]*"' : ''}>`);
   }
 }
+/**
+ * GST block of a priced item (type 'tax'): treatment, approved HSN/SAC code (column f.codeKey) and rate.
+ * Only someone who approves tax details can change it (the server checks again); others see it read-only.
+ * The tax settings load once; the block fills in when they arrive.
+ */
+function taxSlot(id, values, f) {
+  const v = { tax_treatment: get(values, 'tax_treatment'), code: get(values, f.codeKey), gst_rate: get(values, 'gst_rate') };
+  import('../taxpick.js').then(async (T) => {
+    const S = await T.taxSettings();
+    requestAnimationFrame(() => { const host = document.getElementById(id); if (!host) return; host.innerHTML = taxBlock(T, S, v, id, f); if (S.can_tax) T.wireTax(host); });
+  }).catch(showError);
+  return '<p class="small muted">Loading GST details…</p>';
+}
+function taxBlock(T, S, v, id, f) {
+  const head = `<h3 class="form-heading">GST on this item</h3>`;
+  if (!S.can_tax) {
+    const r = v.tax_treatment ? `${T.treatmentLabel(v.tax_treatment)}${v.code ? ` · ${v.code}` : ''}${v.gst_rate != null && v.gst_rate !== '' ? ` · ${v.gst_rate}%` : ''}` : 'Not classified yet';
+    return `${head}<div class="ro" data-tax-ro>${esc(r)}</div><span class="hint">Set by someone who approves tax details.${f.hint ? ' ' + esc(f.hint) : ''}</span>`;
+  }
+  return `${head}${T.taxFieldsHTML(v, id)}${f.hint ? `<span class="hint">${esc(f.hint)}</span>` : ''}`;
+}
+
 /** A value shown read-only (fields this person may not change). */
 function roValue(f, v) {
   if (v == null || v === '') return '—';
@@ -123,6 +146,13 @@ export function readForm(scope, fields, base = {}) {
     if (f.section || f.type === 'readonly') continue;
     const el = $$(`[data-field="${CSS.escape(f.key)}"]`, scope).find((x) => x.closest('[data-scope]') === scope);
     if (!el) continue;
+    if (f.type === 'tax') {
+      // Read only when the block is editable (someone who approves tax details) and has loaded.
+      const row = $('[data-tax]', el); if (!row) continue;
+      const t = row.querySelector('.tx-treat').value || null; const code = row.querySelector('.tx-code').value.trim() || null; const rate = row.querySelector('.tx-rate').value;
+      set(out, 'tax_treatment', t); set(out, f.codeKey, code); set(out, 'gst_rate', rate === '' ? null : Number(rate));
+      continue;
+    }
     const input = $('input, textarea, select', el);
     let v;
     switch (f.type) {

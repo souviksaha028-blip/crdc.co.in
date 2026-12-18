@@ -82,18 +82,19 @@ final class Invoice
         $home = strtolower(trim((string) ($tax['state'] ?? '')));
         $pos = strtolower(trim((string) ($tax['place_of_supply'] ?? '')));
         $inter = $gst && $home !== '' && $pos !== '' && $home !== $pos;
-        $out = ['lines' => [], 'taxable' => 0, 'cgst' => 0, 'sgst' => 0, 'igst' => 0, 'tax' => 0, 'total' => 0, 'gst' => $gst, 'inter' => $inter];
-        foreach ($items as $it) {
-            $amt = (int) ($it['amount_paise'] ?? $it['price_paise'] ?? 0);
+        $lines = [];
+        foreach (array_values($items) as $it) {
             $rate = $gst && isset($it['gst_rate']) && $it['gst_rate'] !== '' && $it['gst_rate'] !== null ? (float) $it['gst_rate'] : null;
-            $taxable = $amt; $t = 0;
-            if ($rate) { $bp = (int) round($rate * 100); $taxable = (int) round($amt * 10000 / (10000 + $bp)); $t = $amt - $taxable; }
-            $c = $inter ? 0 : intdiv($t, 2);
-            $line = ['label' => (string) ($it['label'] ?? $it['title'] ?? ''), 'hsn' => (string) ($it['hsn'] ?? ''), 'rate' => $rate, 'amount' => $amt, 'taxable' => $taxable, 'tax' => $t,
-                'cgst' => $c, 'sgst' => $inter ? 0 : $t - $c, 'igst' => $inter ? $t : 0];
-            $out['lines'][] = $line;
-            foreach (['taxable', 'cgst', 'sgst', 'igst', 'tax'] as $k) $out[$k] += $line[$k];
-            $out['total'] += $amt;
+            $lines[] = ['amount_paise' => (int) ($it['amount_paise'] ?? $it['price_paise'] ?? 0), 'gst_rate' => $rate, 'treatment' => $it['treatment'] ?? null];
+        }
+        $r = Tax::compute($lines, 0, $mode === 'exclusive' ? 'exclusive' : 'inclusive', $inter, ($tax['calc'] ?? 'line') === 'total' ? 'total' : 'line');
+        $out = ['lines' => [], 'taxable' => $r['taxable'], 'cgst' => $r['cgst'], 'sgst' => $r['sgst'], 'igst' => $r['igst'], 'tax' => $r['tax'], 'total' => 0, 'gst' => $gst, 'inter' => $inter];
+        foreach (array_values($items) as $i => $it) {
+            $c = $r['lines'][$i];
+            $label = (string) ($it['tax_ref']['label'] ?? (isset($it['treatment']) ? (Tax::treatment($it['treatment'])['label'] ?? '') : ''));
+            $out['lines'][] = ['label' => (string) ($it['label'] ?? $it['title'] ?? ''), 'hsn' => (string) ($it['hsn'] ?? ''), 'rate' => $lines[$i]['gst_rate'], 'amount' => $lines[$i]['amount_paise'],
+                'taxable' => $c['taxable'], 'tax' => $c['tax'], 'cgst' => $c['cgst'], 'sgst' => $c['sgst'], 'igst' => $c['igst'], 'treatment' => $label];
+            $out['total'] += $mode === 'exclusive' ? $c['taxable'] + $c['tax'] : $lines[$i]['amount_paise'];
         }
         return $out;
     }
@@ -151,7 +152,7 @@ final class Invoice
         // Seller
         $name = (string) ($tax['legal_name'] ?? $site['name'] ?? 'CRDC');
         $pdf->text($L, $y, $name, 16, true, 'L', $ink);
-        $title = $b['gst'] ? 'TAX INVOICE' : 'INVOICE';
+        $title = $b['gst'] ? 'TAX INVOICE' : (!empty($tax['registered']) ? 'BILL OF SUPPLY' : 'INVOICE');
         $pdf->text($R, $y, $title, 16, true, 'R', $ink);
         $y += 16;
         $sy = $y;
@@ -200,6 +201,7 @@ final class Invoice
             if ($y > Pdf::H - 160) { $pdf->addPage(); $y = 60; }
             $pdf->text($L + 4, $y, (string) ($n + 1), 9, false, 'L', $ink);
             $ly = $pdf->para($L + 24, $y, $l['label'] ?: '—', $descW, 9, false, 1.35, $ink);
+            if ($l['rate'] === null && $l['treatment'] !== '' && $l['treatment'] !== 'Supplier not registered') $ly = $pdf->para($L + 24, $ly + 1, 'GST: ' . $l['treatment'], $descW, 7.5, false, 1.3, $muted);
             if ($b['gst']) {
                 $pdf->text(300, $y, $l['hsn'] ?: '—', 9, false, 'L', $ink);
                 $pdf->text(400, $y, self::rs($l['taxable']), 9, false, 'R', $ink);
@@ -241,6 +243,7 @@ final class Invoice
             $ctx['payment'] !== '' ? 'Payment reference: ' . $ctx['payment'] : '',
             $ctx['service'] !== '' ? 'For: ' . $ctx['service'] : '',
         ]) as $l) $y = $pdf->para($L, $y, $l, $R - $L, 9, false, 1.35, $ink);
+        if (!empty($tax['declaration'])) { $y += 8; $y = $pdf->para($L, $y + 4, (string) $tax['declaration'], $R - $L, 8.5, false, 1.35, $muted); }
         if (!empty($tax['terms'])) { $y += 8; $pdf->text($L, $y, 'TERMS', 8, true, 'L', $muted); $y = $pdf->para($L, $y + 13, (string) $tax['terms'], $R - $L, 8.5, false, 1.35, $muted); }
 
         $pdf->line($L, Pdf::H - 52, $R, Pdf::H - 52);

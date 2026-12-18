@@ -15,7 +15,7 @@ declare(strict_types=1);
 
 namespace Crdc;
 
-foreach (['Http', 'Db', 'Jwt', 'Mail', 'Auth', 'Access', 'Policy', 'Quotes', 'Hooks', 'Booking', 'Rest', 'Rpc', 'Razorpay', 'Payments', 'Functions', 'Storage', 'Passkey', 'Staff', 'Activity', 'Review', 'CustomBooking', 'Media', 'Artworks', 'Collaborators', 'Students', 'Bills', 'Ai', 'Design', 'Consult', 'Structure', 'Stats', 'Gallery', 'Commission', 'Cities', 'Completion', 'Pdf', 'Invoice', 'PayLinks', 'Notify', 'Accounts', 'Bookings'] as $f) {
+foreach (['Http', 'Db', 'Jwt', 'Mail', 'Auth', 'Access', 'Policy', 'Quotes', 'Hooks', 'Booking', 'Rest', 'Rpc', 'Razorpay', 'Payments', 'Functions', 'Storage', 'Passkey', 'Staff', 'Activity', 'Review', 'CustomBooking', 'Media', 'Artworks', 'Collaborators', 'Students', 'Bills', 'Ai', 'Design', 'Consult', 'Structure', 'Stats', 'Gallery', 'Commission', 'Cities', 'Completion', 'Pdf', 'Invoice', 'PayLinks', 'Notify', 'Accounts', 'Bookings', 'Tax', 'BillDocs', 'BillTemplates'] as $f) {
     require_once __DIR__ . '/lib/' . $f . '.php';
 }
 
@@ -74,6 +74,7 @@ function handle(?array $cfg = null): Response
         Storage::init($cfg);
         CustomBooking::init($cfg);
         PayLinks::init($cfg);
+        BillDocs::init($cfg);
         Auth::identify($cfg);
 
         match ($area) {

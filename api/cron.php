@@ -24,6 +24,7 @@ try {
     Storage::init($cfg);
     CustomBooking::init($cfg);
     PayLinks::init($cfg);
+    BillDocs::init($cfg);
     Ctx::asService(function () {
         Db::tx(fn () => Booking::expireStaleHolds());
         Db::run('DELETE FROM login_attempts WHERE created_at < UTC_TIMESTAMP(6) - INTERVAL 1 DAY');
@@ -35,6 +36,9 @@ try {
         // Payment links past their date stop accepting payments.
         $n = PayLinks::expire();
         if ($n) echo "expired $n payment link(s)", PHP_EOL;
+        // Files kept with bills past their document type's retention period.
+        $n = BillDocs::purge();
+        if ($n) echo "deleted $n bill document file(s) at the end of their retention period", PHP_EOL;
     });
     // Video edits waiting for the server (Creative Editor), one at a time, for at most ~4 minutes.
     $jobs = Media::runJobs(240);

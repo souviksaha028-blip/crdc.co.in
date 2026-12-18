@@ -482,6 +482,52 @@ try {
     $addCheck('bookings', 'bookings_method_chk', "payment_method IS NULL OR payment_method IN ('online', 'cash', 'none')");
     $addIndex('bookings', 'bookings_group_idx', '(group_id)');
     if ($addedC2) $say('database upgraded: Book a Teacher, demo classes, cash billing and multi-day bookings');
+    // Addendum phase D: a GST treatment on every bill line (no blanket "non-GST bill"), HSN/SAC codes approved by an
+    // administrator before use, the tax details frozen on each bill, documents kept with bills, bill templates, bill payment links.
+    $hadTaxDocs = (int) $pdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'bill_templates'")->fetchColumn();
+    $pdo->exec((string) file_get_contents(dirname(__DIR__) . '/database/mysql/taxdocs.sql'));
+    $addedD = $addCols('tax_codes', ['treatment' => "VARCHAR(24) NOT NULL DEFAULT 'taxable'", 'approved_by' => 'CHAR(36) NULL', 'approved_at' => 'DATETIME(6) NULL']);
+    $addedD += $addCols('bills', [
+        'tax_meta' => 'JSON NULL',                                      // calculation method and treatment wording, frozen at issue
+        'template_id' => 'CHAR(36) NULL',
+        'payment_status' => "VARCHAR(10) NOT NULL DEFAULT 'unpaid'",    // unpaid | paid (only from a verified payment)
+        'paid_paise' => 'INT NOT NULL DEFAULT 0', 'paid_at' => 'DATETIME(6) NULL', 'paylink_id' => 'CHAR(36) NULL',
+    ]);
+    // Customers can keep their own billing details (an early build had GSTIN unique across every saved customer).
+    $addedD += $addCols('bill_customers', ['user_id' => 'CHAR(36) NULL AFTER ship_to', 'source' => "VARCHAR(10) NOT NULL DEFAULT 'staff' AFTER user_id", 'checked_at' => 'DATETIME(6) NULL AFTER source']);
+    if ((int) $pdo->query("SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = 'bill_customers' AND index_name = 'bill_customers_gstin_uq'")->fetchColumn()) {
+        $pdo->exec('ALTER TABLE bill_customers DROP INDEX bill_customers_gstin_uq, ADD KEY bill_customers_gstin_idx (gstin)'); $addedD++;
+    }
+    if (!(int) $pdo->query("SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = 'bill_customers' AND index_name = 'bill_customers_user_uq'")->fetchColumn()) {
+        $pdo->exec('ALTER TABLE bill_customers ADD UNIQUE KEY bill_customers_user_uq (user_id)'); $addedD++;
+    }
+    $addCheck('bill_customers', 'bill_customers_source_chk', "source IN ('staff', 'customer') AND (source = 'staff' OR user_id IS NOT NULL)");
+    foreach (['services', 'artworks', 'courses'] as $t) $addedD += $addCols($t, ['tax_treatment' => 'VARCHAR(24) NULL']);
+    $addedD += $addCols('courses', ['sac' => 'VARCHAR(8) NULL', 'gst_rate' => 'DECIMAL(5,2) NULL']);
+    $addedD += $addCols('payment_links', ['tax_treatment' => 'VARCHAR(24) NULL', 'hsn' => 'VARCHAR(8) NULL', 'gst_rate' => 'DECIMAL(5,2) NULL', 'bill_id' => 'CHAR(36) NULL']);
+    $addedD += $addCols('bookings', ['tax_treatment' => 'VARCHAR(24) NULL', 'hsn' => 'VARCHAR(8) NULL', 'gst_rate' => 'DECIMAL(5,2) NULL']);
+    $addCheck('bills', 'bills_payment_chk', "payment_status IN ('unpaid', 'paid') AND paid_paise >= 0");
+    $addCheck('courses', 'courses_tax_chk', "(sac IS NULL OR sac REGEXP '^[0-9]{4,8}$') AND (gst_rate IS NULL OR gst_rate IN (0, 0.25, 3, 5, 18, 40))");
+    $addCheck('payment_links', 'payment_links_tax_chk', "(hsn IS NULL OR hsn REGEXP '^[0-9]{4,8}$') AND (gst_rate IS NULL OR gst_rate IN (0, 0.25, 3, 5, 18, 40))");
+    $addCheck('bookings', 'bookings_tax_chk', "(hsn IS NULL OR hsn REGEXP '^[0-9]{4,8}$') AND (gst_rate IS NULL OR gst_rate IN (0, 0.25, 3, 5, 18, 40))");
+    $addIndex('payment_links', 'payment_links_bill_idx', '(bill_id)');
+    if ($addedD || !$hadTaxDocs) $say('database upgraded: GST treatment per bill line, approved HSN/SAC codes, bill documents, bill templates');
+    // Once: the starter document types, and what the old "include GST" switches meant, written onto each item.
+    if (!(int) $pdo->query("SELECT COUNT(*) FROM counters WHERE name = 'upgrade:phase-d'")->fetchColumn()) {
+        foreach ([['PAN card', 'optional', 1, 1, 365], ['GST registration certificate', 'optional', 0, 1, null], ['Purchase order', 'optional', 0, 1, null],
+                  ['Work order / agreement', 'optional', 0, 0, null], ['Payment receipt', 'optional', 0, 0, null], ['Other', 'optional', 0, 0, null]] as $n => [$name, $ref, $sens, $onBill, $ret]) {
+            $pdo->prepare('INSERT IGNORE INTO document_types (id, name, reference, is_sensitive, allow_on_bill, retention_days, sort) VALUES (UUID(), ?, ?, ?, ?, ?, ?)')
+                ->execute([$name, $ref, $sens, $onBill, $ret, $n + 1]);
+        }
+        $cfg = json_decode((string) $pdo->query("SELECT value FROM site_settings WHERE `key` = 'tax'")->fetchColumn(), true) ?: [];
+        $on = fn($k) => filter_var($cfg[$k] ?? false, FILTER_VALIDATE_BOOLEAN);
+        // Items that were invoiced with GST keep it, as "GST applicable"; nothing else is classified for the administrator.
+        if ($on('gst_consultations')) $pdo->exec("UPDATE services SET tax_treatment = 'taxable' WHERE tax_treatment IS NULL AND gst_rate > 0 AND sac IS NOT NULL");
+        if ($on('gst_artworks')) $pdo->exec("UPDATE artworks SET tax_treatment = 'taxable' WHERE tax_treatment IS NULL AND gst_rate > 0 AND hsn IS NOT NULL");
+        // Codes listed at 0 % were nil-rated, not "GST applicable at 0 %" (which a bill would refuse). Still unapproved.
+        $pdo->exec("UPDATE tax_codes SET treatment = 'nil_rated' WHERE treatment = 'taxable' AND rate = 0 AND approved_at IS NULL");
+        $pdo->exec("INSERT INTO counters (name, value) VALUES ('upgrade:phase-d', 1)");
+    }
     // Once: a hidden "Book a Teacher" service in each teaching category (Hobby, Kids, School Students), unpriced until CRDC sets it.
     if (!(int) $pdo->query("SELECT COUNT(*) FROM counters WHERE name = 'upgrade:book-a-teacher'")->fetchColumn()) {
         $n = 0;

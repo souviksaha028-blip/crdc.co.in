@@ -12,7 +12,7 @@ import { isConfigured, CONFIG } from './config.js';
 import { requireUser, currentProfile, signOut, profileComplete } from './session.js';
 import { detailsFields, checkDetails, readDetails } from './auth.js';
 import { stepper, paymentSummary, paymentDetailsHTML, support, supportHTML, isMade, STAGE_LABEL, PART_LABEL } from './fulfil.js';
-import { billDocHTML, paintBillQR } from './hsn.js';
+import { billDocHTML, paintBillQR, STATES } from './hsn.js';
 import { billHTML, KIND_LABEL } from './bills.js';
 
 const view = () => $('[data-view]');
@@ -395,6 +395,9 @@ async function profilePage() {
       <label class="check full"><input type="checkbox" name="marketing_opt_in" ${p.marketing_opt_in ? 'checked' : ''}> Receive the CRDC newsletter</label>
       <div class="full flex between"><span data-st></span><button class="btn" type="submit">Save profile</button></div>
     </form>
+    <h2 class="h3 mt-3">Billing details for invoices</h2>
+    <p class="small muted">If CRDC should bill your business (with your GSTIN on the invoice), add those details here. You can fill them from a photo of your GST registration certificate or PAN card: it is read on this device and the photo is not uploaded. CRDC staff see these details and use them on your bills; only you can change them.</p>
+    <div data-billing class="mt-1"><p class="muted small">Loading…</p></div>
     <h2 class="h3 mt-3">Password</h2>
     <form class="form form-grid" data-pw novalidate><div class="field"><label for="np">New password</label><input id="np" name="password" type="password" minlength="10" required autocomplete="new-password"></div>
       <div class="field" style="align-self:end"><button class="btn ghost" type="submit">Change password</button></div></form>
@@ -419,6 +422,7 @@ async function profilePage() {
     } catch (err) { showError(err); }
     setBusy(btn, false);
   };
+  billingDetails($('[data-billing]'));
   const pw = $('[data-pw]');
   pw.onsubmit = async (e) => {
     e.preventDefault(); if (!validate(pw)) return;
@@ -439,6 +443,61 @@ async function profilePage() {
   list();
 }
 
+/* ------------------------------------- my billing details (for invoices) -- */
+async function billingDetails(box) {
+  let cur = null;
+  try { cur = (await invoke('bills', { action: 'my_details' })).details; } catch (err) { box.innerHTML = ''; showError(err, box); return; }
+  const draw = (d, open = false) => {
+    if (d && !open) {
+      box.innerHTML = `<div class="bill-details-box"><p><strong>${esc(d.name)}</strong>${d.gstin ? ` · GSTIN ${esc(d.gstin)}` : ''}</p>
+        <p class="small">${esc(d.address || '')}${d.state ? `<br>${esc(d.state)}` : ''}</p>
+        <p class="small muted">${d.email ? esc(d.email) : ''}${d.phone ? ` · ${esc(d.phone)}` : ''}</p>
+        <p class="small ${d.checked_at ? '' : 'muted'}">${d.checked_at ? `You confirmed these against your document on ${esc(fmtDate(d.checked_at, { dateStyle: 'medium' }))}.` : 'Not yet confirmed against a document.'}</p>
+        <div class="flex mt-1"><button class="btn small" type="button" data-bd-edit>Change</button><button class="btn small ghost" type="button" data-bd-del>Remove</button></div></div>`;
+      $('[data-bd-edit]', box).onclick = () => draw(d, true);
+      $('[data-bd-del]', box).onclick = async () => {
+        if (!(await confirmDialog('Remove your billing details?', 'Bills CRDC already issued keep the details printed on them.', 'Remove'))) return;
+        try { await invoke('bills', { action: 'my_details_delete' }); cur = null; toast('Billing details removed.'); draw(null); } catch (err) { showError(err); }
+      };
+      return;
+    }
+    const v = d || { name: '', gstin: '', state: '', address: '', phone: profile.phone || '', email: user.email };
+    box.innerHTML = `<form class="form form-grid" data-bd novalidate>
+      <div class="full flex between"><span class="small muted">${d ? '' : 'No billing details saved yet.'}</span><button class="btn small ghost" type="button" data-bd-doc>Fill from GST certificate / PAN…</button></div>
+      <div class="field full"><label for="bd-name">Business or legal name</label><input id="bd-name" name="name" maxlength="200" required value="${esc(v.name)}" autocomplete="organization"></div>
+      <div class="field"><label for="bd-gstin">GSTIN <span class="muted small">(if registered)</span></label><input id="bd-gstin" name="gstin" maxlength="15" value="${esc(v.gstin)}" style="text-transform:uppercase" pattern="[0-9]{2}[A-Za-z]{5}[0-9]{4}[A-Za-z][1-9A-Za-z][Zz][0-9A-Za-z]" title="15 characters, e.g. 19ABCDE1234F1Z5"></div>
+      <div class="field"><label for="bd-state">State</label><select id="bd-state" name="state"><option value="">—</option>${STATES.map(([c, n]) => `<option value="${esc(n)}" ${n === v.state ? 'selected' : ''}>${esc(n)} (${c})</option>`).join('')}</select></div>
+      <div class="field full"><label for="bd-address">Billing address</label><textarea id="bd-address" name="address" rows="2" maxlength="1000">${esc(v.address)}</textarea></div>
+      <div class="field"><label for="bd-email">Email for bills</label><input id="bd-email" name="email" type="email" maxlength="255" value="${esc(v.email)}"></div>
+      <div class="field"><label for="bd-phone">Phone</label><input id="bd-phone" name="phone" maxlength="40" value="${esc(v.phone)}"></div>
+      <label class="check full"><input type="checkbox" name="checked" ${d?.checked_at ? 'checked' : ''}> I checked these details against my GST certificate or PAN</label>
+      <div class="full flex between"><span></span><span class="flex">${d ? '<button class="btn ghost" type="button" data-bd-cancel>Cancel</button>' : ''}<button class="btn" type="submit">Save billing details</button></span></div>
+    </form>`;
+    const f = $('[data-bd]', box);
+    $('[data-bd-cancel]', box)?.addEventListener('click', () => draw(cur));
+    $('[data-bd-doc]', box).onclick = async () => {
+      const { fillFromDocument } = await import('./admin/partyfill.js');
+      const got = await fillFromDocument({ title: 'Fill from your GST certificate or PAN', want: ['name', 'gstin', 'state', 'address'],
+        intro: 'Choose a photo or scan of your GST registration certificate (or PAN card). It is read on this device; the photo is not uploaded.' });
+      if (!got) return;
+      for (const k of ['name', 'gstin', 'state', 'address']) if (got[k]) f.elements[k].value = got[k];
+      f.elements.checked.checked = true;
+      toast('Details filled in. Check them, then save.');
+    };
+    f.onsubmit = async (e) => {
+      e.preventDefault(); if (!validate(f)) return;
+      const btn = $('button[type=submit]', f); setBusy(btn, true, 'Saving…');
+      const x = Object.fromEntries(new FormData(f).entries());
+      try {
+        cur = (await invoke('bills', { action: 'my_details_save', checked: !!x.checked,
+          details: { name: x.name, gstin: (x.gstin || '').toUpperCase().replace(/\s+/g, ''), state: x.state, address: x.address, email: x.email, phone: x.phone } })).details;
+        toast('Billing details saved. CRDC will use them on your bills.', 'success'); draw(cur);
+      } catch (err) { showError(err); setBusy(btn, false); }
+    };
+  };
+  draw(cur);
+}
+
 /* --------------------------------------------- bills made by CRDC staff -- */
 async function billPage() {
   let b;
@@ -451,6 +510,8 @@ async function billPage() {
     <div class="flex mt-2 no-print"><button class="btn" onclick="print()">Print / save as PDF</button><a class="btn ghost" href="${url(profile && profile.role !== 'customer' ? 'admin/bills.html' : 'customer/dashboard.html')}">Back</a></div>
     <p class="small muted no-print">On a phone, choose “Save as PDF” as the printer.</p>
   </div></section>`;
+  const { fitBillLayout } = await import('./billlayout.js');
+  fitBillLayout(view()); paintBillQR(view());
 }
 
 /* ------------------------------------------------------------- invoice -- */
@@ -459,10 +520,10 @@ async function invoice() {
   const inv = must(await db.from('invoices').select('*').eq('id', qs('id')).maybeSingle());
   if (!inv) { layout('', 'Invoice', empty('Invoice not found.')); return; }
   const tax = inv.tax || {}; const gstOn = tax.mode && tax.mode !== 'none' && tax.gstin;
-  const title = gstOn ? 'Tax invoice' : 'Invoice';
+  const title = gstOn ? 'Tax invoice' : tax.registered ? 'Bill of supply' : 'Invoice';
   document.title = `${title} ${inv.number} — CRDC`;
   const bt = inv.billed_to || {}; const addr = bt.address || bt;
-  const items = [...(inv.items || [])];
+  const items = (inv.items || []).map((i) => ({ ...i, treatment_label: i.tax_ref?.label || '' }));
   const sum = items.reduce((n, i) => n + (i.amount_paise ?? i.price_paise ?? 0), 0);
   if (sum < inv.total_paise) items.push({ label: 'Shipping, packing & insurance', amount_paise: inv.total_paise - sum, hsn: items[0]?.hsn, gst_rate: items[0]?.gst_rate });
   const { getSetting } = await import('./database.js');
@@ -471,7 +532,8 @@ async function invoice() {
     seller: tax, site, sup, logo: url('assets/logo/crdc-seal-midnight.svg'), title, number: inv.number, date: inv.issued_at,
     billTo: { name: bt.name, address: typeof addr === 'string' ? addr : [addr.line1, addr.line2, addr.city, addr.postcode, addr.country].filter(Boolean).join(', '), state: (typeof addr === 'object' && addr.state) || bt.state || (gstOn ? tax.place_of_supply : ''), phone: bt.phone, email: bt.email },
     placeOfSupply: gstOn ? tax.place_of_supply || tax.state || '' : '', mode: gstOn ? tax.mode : 'none', homeState: tax.state || '',
-    items, total: inv.total_paise, paidNote: `Paid in full online via Razorpay on ${fmtDate(inv.issued_at)}.`,
+    items, total: inv.total_paise, paidNote: `Paid in full online via Razorpay on ${fmtDate(inv.issued_at)}.`, calc: tax.calc || 'line',
+    notes: [tax.declaration, ...new Set(items.filter((i) => i.tax_ref?.note && i.treatment !== 'unregistered').map((i) => i.tax_ref.note))].filter(Boolean).join('\n'),
   });
   view().innerHTML = `<section class="invoice-page"><div class="invoice">${doc}
     <div class="flex mt-2 no-print"><button class="btn" data-pdf>Download PDF</button><button class="btn ghost" onclick="print()">Print</button><a class="btn ghost" href="${url('customer/dashboard.html')}">Back to account</a></div>
