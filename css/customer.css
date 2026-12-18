@@ -9,6 +9,22 @@
 .auth-card .form { margin-top: 1.8rem; }
 .auth-admin { background-image: radial-gradient(circle at 30% 20%, rgba(38, 54, 122, .55), transparent 60%); }
 .admin-body .auth { padding-top: 4rem; }
+/* Collaborator sign-in: the same secure sign-in with a drawing beside it (picture on top on phones). */
+.auth-collab { grid-template-columns: minmax(0, 1fr) minmax(0, 460px); gap: clamp(2rem, 6vw, 6rem); align-items: center; place-items: center stretch;
+  background-image: radial-gradient(circle at 75% 15%, rgba(176, 141, 87, .28), transparent 55%), radial-gradient(circle at 20% 90%, rgba(38, 54, 122, .5), transparent 60%); }
+.collab-art { position: relative; margin: 0; justify-self: end; width: min(560px, 100%); }
+.collab-art img { display: block; width: 100%; max-height: 68svh; aspect-ratio: 4 / 5; object-fit: cover; border-radius: 2px; filter: sepia(.25) contrast(1.05);
+  box-shadow: 0 30px 60px rgba(0, 0, 0, .35); outline: 1px solid rgba(214, 190, 140, .45); outline-offset: 12px; }
+.collab-motto { margin: 1.6rem 0 0; font-family: var(--font-display, serif); font-size: var(--step-0); letter-spacing: .18em; text-transform: uppercase; color: rgba(236, 222, 190, .85); text-align: center; }
+.auth-collab .auth-card { justify-self: start; }
+@media (max-width: 900px) {
+  .auth-collab { grid-template-columns: 1fr; gap: 1.6rem; place-items: start center; }
+  .collab-art { justify-self: center; width: min(460px, 100%); }
+  .collab-art img { aspect-ratio: 16 / 9; outline-offset: 6px; }
+  .collab-motto { margin-top: 1rem; font-size: .8rem; }
+  .auth-collab .auth-card { justify-self: center; }
+}
+.collab-row { gap: 1rem; flex-wrap: wrap; }
 .pw { position: relative; }
 .pw input { width: 100%; padding-right: 4rem; }
 .pw [data-show] { position: absolute; right: .9rem; top: 50%; transform: translateY(-50%); }

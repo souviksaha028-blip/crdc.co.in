@@ -50,6 +50,7 @@ final class Functions
             'paylinks' => PayLinks::staff(),
             'pay-link' => PayLinks::client(),
             'email-log' => Notify::log(),
+            'collab-requests' => Accounts::route(),
             default => throw new HttpError(404, 'Function not found'),
         };
     }

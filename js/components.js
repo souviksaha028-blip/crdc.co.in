@@ -274,9 +274,21 @@ function wireHeader() {
   addEventListener('scroll', onScroll, { passive: true }); onScroll();
   window.crdcHeaderRefresh = onScroll;
 
+  /* Keep each menu panel inside the window: a panel centred under the first or last heading
+     would otherwise run past the edge (seen on iPad landscape). Measured each time it may open. */
+  const fitPanel = (item) => {
+    const panel = $('.nav-panel', item); if (!panel) return;
+    const pad = 16; const r = item.getBoundingClientRect(); const w = panel.offsetWidth;
+    const left = r.left + r.width / 2 - w / 2;
+    const shift = Math.max(pad - left, Math.min(0, innerWidth - pad - (left + w)));
+    panel.style.setProperty('--nav-shift', `${Math.round(shift)}px`);
+  };
+  $$('.nav-item').forEach((item) => ['pointerenter', 'focusin'].forEach((ev) => item.addEventListener(ev, () => fitPanel(item))));
+  addEventListener('resize', () => $$('.nav-item.is-open').forEach(fitPanel), { passive: true });
   $$('.nav-item > button').forEach((b) => b.addEventListener('click', () => {
     const item = b.parentElement; const open = !item.classList.contains('is-open');
     $$('.nav-item.is-open').forEach((x) => { x.classList.remove('is-open'); $('button', x).setAttribute('aria-expanded', 'false'); });
+    if (open) fitPanel(item);
     item.classList.toggle('is-open', open); b.setAttribute('aria-expanded', String(open));
   }));
   document.addEventListener('click', (e) => { if (!e.target.closest('.nav-item')) $$('.nav-item.is-open').forEach((x) => x.classList.remove('is-open')); });

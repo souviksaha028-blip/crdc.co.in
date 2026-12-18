@@ -13,6 +13,7 @@ final class Hooks
     private const CODES = [
         'bookings' => ['code', 'CRDC-B'], 'orders' => ['code', 'CRDC-O'], 'requests' => ['code', 'CRDC-R'],
         'quotes' => ['number', 'CRDC-Q'], 'course_registrations' => ['code', 'CRDC-E'], 'payment_links' => ['code', 'CRDC-L'],
+        'collaboration_requests' => ['code', 'CRDC-C'],
     ];
 
     private const JSON_DEFAULTS = [
@@ -188,6 +189,12 @@ final class Hooks
                 $new = self::cleanSetting($new);
                 break;
             case 'profiles':        // profiles_guard
+                $det = ['first_name', 'middle_name', 'last_name', 'birth_date', 'phone', 'education', 'discipline'];
+                if (!Ctx::$service && Store::diff(array_intersect_key($old, array_flip($det)), array_intersect_key($new, array_flip($det)))) {
+                    $chk = Accounts::details(array_intersect_key($new, array_flip($det)) + ['no_middle_name' => true], false);
+                    $new = array_merge($new, $chk);
+                    foreach ($det as $k) if (!array_key_exists($k, $chk) && trim((string) ($new[$k] ?? '')) === '') $new[$k] = null;
+                }
                 if (($new['role'] ?? null) !== ($old['role'] ?? null) && !Ctx::$service && !Ctx::isAdmin()) {
                     self::raise('Only an administrator can change roles');
                 }

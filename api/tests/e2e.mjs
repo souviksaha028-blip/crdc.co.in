@@ -45,14 +45,16 @@ const ok = (r) => {
 
 const anon = client(), alice = client(), bob = client(), admin = client();
 const pw = 'correct horse 42';
+// Registration details every new account gives (first, middle or none, surname, birth date, phone, education, discipline).
+const reg = (first, extra = {}) => ({ data: { first_name: first, no_middle_name: true, last_name: 'Tester', birth_date: '1990-04-12', phone: '+91 98765 43210', education: 'Graduate', discipline: 'Painting', ...extra } });
 let aliceId, bobId, serviceId, slot, bookingId, uploadPath, emmaPostId;
 
 await step('sign up two customers (auto-confirm) and sign in', async () => {
-  aliceId = ok(await alice.auth.signUp({ email: 'alice@example.com', password: pw, options: { data: { full_name: 'Alice' } } })).user.id;
-  bobId = ok(await bob.auth.signUp({ email: 'bob@example.com', password: pw })).user.id;
+  aliceId = ok(await alice.auth.signUp({ email: 'alice@example.com', password: pw, options: reg('Alice') })).user.id;
+  bobId = ok(await bob.auth.signUp({ email: 'bob@example.com', password: pw, options: reg('Bob') })).user.id;
   const s = ok(await alice.auth.signInWithPassword({ email: 'alice@example.com', password: pw }));
   assert.equal(s.user.id, aliceId);
-  assert.equal(s.user.user_metadata.full_name, 'Alice');
+  assert.equal(s.user.user_metadata.full_name, 'Alice Tester');
   const u = ok(await alice.auth.getUser());
   assert.equal(u.user.email, 'alice@example.com');
 });
@@ -60,14 +62,14 @@ await step('sign up two customers (auto-confirm) and sign in', async () => {
 await step('wrong password and duplicate sign-up are refused safely', async () => {
   const r = await anon.auth.signInWithPassword({ email: 'alice@example.com', password: 'nope-nope' });
   assert.equal(r.error?.code, 'invalid_credentials');
-  const d = await anon.auth.signUp({ email: 'alice@example.com', password: pw });
+  const d = await anon.auth.signUp({ email: 'alice@example.com', password: pw, options: reg('Alice') });
   assert.equal(d.error, null);                     // no hint that the address has an account
   assert.equal(d.data.session, null);
 });
 
 await step('profile row exists; customers see only their own', async () => {
   const mine = ok(await alice.from('profiles').select('id, full_name, role'));
-  assert.deepEqual(mine, [{ id: aliceId, full_name: 'Alice', role: 'customer' }]);
+  assert.deepEqual(mine, [{ id: aliceId, full_name: 'Alice Tester', role: 'customer' }]);
   const none = ok(await anon.from('profiles').select('id'));
   assert.equal(none.length, 0);
 });
@@ -79,7 +81,7 @@ await step('a customer cannot make themselves admin', async () => {
 });
 
 await step('make an admin (database), admin signs in and sees everyone', async () => {
-  ok(await admin.auth.signUp({ email: 'admin@example.com', password: pw }));
+  ok(await admin.auth.signUp({ email: 'admin@example.com', password: pw, options: reg('Admin') }));
   await mysql("UPDATE profiles SET role = 'admin' WHERE email = 'admin@example.com'");
   // Staff sign in in two steps: the password alone only sends a code
   const t0 = Date.now() - 2000;
@@ -296,7 +298,7 @@ await step('Face ID / fingerprint: add a passkey, sign in with it, replays and o
     return { status: r.status, data: await r.json() };
   };
   const dave = client();
-  const s = ok(await dave.auth.signUp({ email: 'dave@example.com', password: pw }));
+  const s = ok(await dave.auth.signUp({ email: 'dave@example.com', password: pw, options: reg('Dave') }));
   const token = s.session.access_token;
 
   assert.equal((await api('register/options', {})).status, 401, 'adding a passkey needs a signed-in account');
@@ -362,7 +364,7 @@ const drafts = (c, body) => c.functions.invoke('drafts', { body });
 const review = (c, body) => c.functions.invoke('review', { body });
 
 await step('administrator: creates an employee and a collaborator with an initial password', async () => {
-  ok(await boss.auth.signUp({ email: 'erin@example.com', password: pw }));
+  ok(await boss.auth.signUp({ email: 'erin@example.com', password: pw, options: reg('Erin') }));
   await mysql("UPDATE profiles SET role = 'admin' WHERE email = 'erin@example.com'");
   bossId = (await staffSignIn(boss, 'erin@example.com', pw)).user.id;
 
@@ -1015,7 +1017,7 @@ const yearsAgo = (y, extraDays = 0) => { const d = new Date(); d.setFullYear(d.g
 const terms = { accept_terms: true, accept_privacy: true, accept_licence: true };
 
 await step('students: email code, terms and age are checked before a studio opens', async () => {
-  samId = ok(await sam.auth.signUp({ email: 'sam@example.com', password: pw })).user.id;
+  samId = ok(await sam.auth.signUp({ email: 'sam@example.com', password: pw, options: reg('Sam') })).user.id;
   ok(await sam.auth.signInWithPassword({ email: 'sam@example.com', password: pw }));
   assert.equal(ok(await stu(sam, { action: 'me' })).student, null);
   const t0 = Date.now() - 1000;
@@ -1026,7 +1028,7 @@ await step('students: email code, terms and age are checked before a studio open
   const me = ok(await stu(sam, { action: 'enrol', code, display_name: 'Sam Roy', birth_date: yearsAgo(22), institution: 'Govt. Art College', city: 'Kolkata', ...terms }));
   assert.equal(me.student.status, 'active'); assert.equal(me.student.publish_mode, 'approval'); assert.equal(me.student.show_city, true);
   await denied(stu(sam, { action: 'enrol', code, display_name: 'Again', birth_date: yearsAgo(22), ...terms }), 'enrol once only');
-  ok(await kid.auth.signUp({ email: 'kid@example.com', password: pw })); ok(await kid.auth.signInWithPassword({ email: 'kid@example.com', password: pw }));
+  ok(await kid.auth.signUp({ email: 'kid@example.com', password: pw, options: reg('Kid') })); ok(await kid.auth.signInWithPassword({ email: 'kid@example.com', password: pw }));
   const t1 = Date.now() - 1000; ok(await stu(kid, { action: 'send_code' }));
   const r = await stu(kid, { action: 'enrol', code: await codeFor('kid@example.com', t1), display_name: 'Kid', birth_date: yearsAgo(12, 300), ...terms });
   assert.equal(r.error?.context?.status, 403, 'under 13 cannot enrol');
@@ -1035,7 +1037,7 @@ await step('students: email code, terms and age are checked before a studio open
 });
 
 await step('students: 13 to 17 wait for a guardian; private details stay private', async () => {
-  miaId = ok(await mia.auth.signUp({ email: 'mia@example.com', password: pw })).user.id;
+  miaId = ok(await mia.auth.signUp({ email: 'mia@example.com', password: pw, options: reg('Mia') })).user.id;
   ok(await mia.auth.signInWithPassword({ email: 'mia@example.com', password: pw }));
   const t0 = Date.now() - 1000; ok(await stu(mia, { action: 'send_code' }));
   const code = await codeFor('mia@example.com', t0);
@@ -2255,6 +2257,119 @@ await step('administrator: full access, sees bank details, old section permissio
   await mysql(`UPDATE profiles SET role = 'staff', permissions = 'content:own,bookings' WHERE id = '${emmaId}'`);
   const me = ok(await emma.functions.invoke('my-access', { body: {} }));
   assert.ok(me.permissions.includes('calendar.add') && me.permissions.includes('content.edit_own') && !me.permissions.includes('content.edit_all'));
+});
+
+/* ---------------------------------------------------------------- Phase A (additional requirements) -- */
+const collab = (c, body) => c.functions.invoke('collab-requests', { body });
+
+await step('registration details: required on sign-up, checked on the server, kept private', async () => {
+  await mysql("DELETE FROM login_attempts WHERE bucket LIKE 'signup:%'");   // the sign-up limit per address is not what this step tests
+  const c = client();
+  await denied(c.auth.signUp({ email: 'reg1@example.com', password: pw, options: reg('Rita', { birth_date: '' }) }), 'date of birth is required');
+  await denied(c.auth.signUp({ email: 'reg1@example.com', password: pw, options: reg('Rita', { birth_date: '2999-01-01' }) }), 'no future birth date');
+  await denied(c.auth.signUp({ email: 'reg1@example.com', password: pw, options: reg('R1t@') }), 'names are letters only');
+  await denied(c.auth.signUp({ email: 'reg1@example.com', password: pw, options: reg('Rita', { no_middle_name: false }) }), 'a middle name or "I have no middle name"');
+  await denied(c.auth.signUp({ email: 'reg1@example.com', password: pw, options: reg('Rita', { phone: 'call me' }) }), 'a real contact number');
+  assert.equal(await mysql("SELECT COUNT(*) FROM users WHERE email = 'reg1@example.com'"), '0', 'nothing was created');
+  ok(await c.auth.signUp({ email: 'reg1@example.com', password: pw, options: reg('Rita', { no_middle_name: false, middle_name: 'Devi' }) }));
+  ok(await c.auth.signInWithPassword({ email: 'reg1@example.com', password: pw }));
+  const me = ok(await c.from('profiles').select('first_name, middle_name, last_name, full_name, birth_date, education, discipline').single());
+  assert.deepEqual([me.first_name, me.middle_name, me.last_name, me.full_name, String(me.birth_date).slice(0, 10), me.education], ['Rita', 'Devi', 'Tester', 'Rita Devi Tester', '1990-04-12', 'Graduate']);
+  await denied(c.from('profiles').update({ birth_date: '2999-01-01' }).eq('id', (await c.auth.getUser()).data.user.id).select(), 'a profile update is checked too');
+  // An account made before these questions can complete them later; the server builds the full name
+  const olive = client(); const t1 = Date.now() - 300;
+  ok(await olive.auth.signInWithOtp({ email: 'olive@example.com' }));
+  ok(await olive.auth.verifyOtp({ email: 'olive@example.com', token: await codeFor('olive@example.com', t1), type: 'email' }));
+  const oid = (await olive.auth.getUser()).data.user.id;
+  await denied(collab(olive, { action: 'submit', kind: 'student', statement: 'I would like to join the student programme at CRDC, please.' }), 'details first');
+  ok(await olive.from('profiles').update({ first_name: 'Olive', middle_name: null, last_name: 'Sen', birth_date: '1985-02-03', phone: '+91 90000 11111', education: 'Postgraduate', discipline: 'Sculpture' }).eq('id', oid));
+  assert.equal(ok(await olive.from('profiles').select('full_name').single()).full_name, 'Olive Sen');
+});
+
+await step('invited accounts: a booking for an unregistered email links only after the email code, with no second account', async () => {
+  const day = new Date(Date.now() + 23 * 86400e3).toISOString().slice(0, 10);
+  const b = ok(await custom(boss, { action: 'save', booking: { customer_name: 'Gina New', customer_email: 'gina@example.com', title: 'Invited consultation', starts_at: `${day}T08:05:00+05:30`, duration_min: 30, pricing: { price_paise: 50000 } } })).booking;
+  ok(await custom(boss, { action: 'generate_link', id: b.id }));
+  const t0 = Date.now() - 500;
+  ok(await custom(boss, { action: 'send_link', id: b.id }));
+  const mail = await mailTo('gina@example.com', /./);
+  assert.ok(/Open your CRDC account/.test(mail.HTML || mail.Text || ''), 'the email invites them to an account');
+  assert.ok(/invite=1/.test(mail.HTML || ''), 'with the code sign-in link');
+  const q = async () => (await mysql(`SELECT IFNULL(user_id, 'none') FROM bookings WHERE id = '${b.id}'`));
+  assert.equal(await q(), 'none');
+  // A password sign-up alone (no verified address) does not see it
+  const g = client();
+  ok(await g.auth.signUp({ email: 'gina@example.com', password: pw, options: reg('Gina') }));
+  ok(await g.auth.signInWithPassword({ email: 'gina@example.com', password: pw }));
+  assert.equal(await q(), 'none', 'not linked before the address is verified');
+  assert.equal((ok(await g.from('bookings').select('id').eq('id', b.id)) || []).length, 0);
+  // The emailed code proves the address: now it is theirs, on the same account
+  ok(await g.auth.signInWithOtp({ email: 'gina@example.com', options: { shouldCreateUser: false } }));
+  ok(await g.auth.verifyOtp({ email: 'gina@example.com', token: await codeFor('gina@example.com', t0 + 400), type: 'email' }));
+  const gid = (await g.auth.getUser()).data.user.id;
+  assert.equal(await q(), gid, 'linked after the code');
+  assert.equal(await mysql("SELECT COUNT(*) FROM users WHERE email = 'gina@example.com'"), '1', 'one account');
+  assert.equal((ok(await g.from('bookings').select('id').eq('id', b.id)) || []).length, 1, 'the customer sees it');
+  // A later booking for a verified customer is linked straight away and the email has no invitation
+  const b2 = ok(await custom(boss, { action: 'save', booking: { customer_name: 'Gina New', customer_email: 'GINA@example.com', title: 'Second session', starts_at: `${day}T08:50:00+05:30`, duration_min: 30, pricing: { price_paise: 50000 } } })).booking;
+  assert.equal(b2.user_id, gid);
+});
+
+let quinn;
+await step('collaboration requests: customers ask, reviewers decide, an approved artist keeps the same account', async () => {
+  await denied(collab(alice, { action: 'list' }), 'customers cannot list requests');
+  await denied(collab(emma, { action: 'submit', kind: 'artist', statement: 'x'.repeat(40) }), 'staff accounts cannot ask');
+  await denied(collab(alice, { action: 'submit', kind: 'artist', statement: 'too short' }), 'a real statement');
+  await denied(collab(alice, { action: 'submit', kind: 'artist', statement: 'I carve marble reliefs and would like to research lime plasters with CRDC.', files: [{ path: `${bobId}/x.jpg`, name: 'x.jpg' }] }), 'only their own files');
+  await denied(collab(alice, { action: 'submit', kind: 'artist', statement: 'I carve marble reliefs and would like to research lime plasters with CRDC.', links: ['javascript:alert(1)'] }), 'only web links');
+  const r = ok(await collab(alice, { action: 'submit', kind: 'artist', statement: 'I carve marble reliefs and would like to research lime plasters with CRDC.', discipline: 'Sculpture', links: [{ label: 'Portfolio', url: 'https://example.org/alice' }] })).request;
+  assert.match(r.code, /^CRDC-C-/);
+  assert.equal(r.status, 'submitted');
+  await denied(collab(alice, { action: 'submit', kind: 'artist', statement: 'A second request while the first is still open, please.' }), 'one open request of a kind');
+  assert.equal(ok(await collab(alice, { action: 'mine' })).requests.length, 1);
+  await mailTo('alice@example.com', /Artist Collaboration request was received/);
+  // A reviewer who is not the administrator can ask for more, but cannot turn an account into a collaborator
+  quinn = client();
+  ok(await manage(boss, { action: 'create', email: 'quinn@example.com', full_name: 'Quinn', staff_type: 'assistant', password: 'quinn initial 12', permissions: ['collaborators.view', 'collaborators.edit'] }));
+  await staffSignIn(quinn, 'quinn@example.com', 'quinn initial 12');
+  const listed = ok(await collab(quinn, { action: 'list' }));
+  assert.ok(listed.requests.some((x) => x.id === r.id && x.person.email === 'alice@example.com' && x.person.age >= 30));
+  assert.equal(listed.is_admin, false);
+  await denied(collab(quinn, { action: 'decide', id: r.id, decision: 'approve' }), 'only the administrator approves an artist');
+  await denied(collab(quinn, { action: 'decide', id: r.id, decision: 'reject' }), 'a reason is required to decline');
+  ok(await collab(quinn, { action: 'decide', id: r.id, decision: 'more_info', note: 'Please add pictures of two recent works.' }));
+  await mailTo('alice@example.com', /more information needed/);
+  const up = ok(await collab(alice, { action: 'submit', kind: 'artist', id: r.id, statement: 'I carve marble reliefs and would like to research lime plasters with CRDC. Pictures attached.' })).request;
+  assert.equal(up.status, 'submitted');
+  // The administrator approves: same id, now a collaborator; old sessions end
+  ok(await collab(boss, { action: 'decide', id: r.id, decision: 'approve' }));
+  const p = await mysql(`SELECT CONCAT(role, ',', staff_type, ',', permissions) FROM profiles WHERE id = '${aliceId}'`);
+  assert.equal(p, 'staff,collaborator,content.create,content.edit_own');
+  assert.equal(await mysql("SELECT COUNT(*) FROM users WHERE email = 'alice@example.com'"), '1', 'no new account');
+  assert.ok((await alice.auth.getUser()).error || (await alice.from('profiles').select('id')).error, 'signed out everywhere');
+  await mailTo('alice@example.com', /approved/);
+  await denied(collab(boss, { action: 'decide', id: r.id, decision: 'reject', note: 'x' }), 'a decided request stays decided');
+  // A student request is approved by the reviewer; the account stays a customer account
+  const s = ok(await collab(sam, { action: 'submit', kind: 'student', statement: 'I would like to learn conservation drawing and keep my work in MY STUDIO.' })).request;
+  ok(await collab(quinn, { action: 'decide', id: s.id, decision: 'approve' }));
+  assert.equal(await mysql(`SELECT role FROM profiles WHERE id = '${samId}'`), 'customer');
+});
+
+await step('staff directory: real counts, sections per person and the history of changes (administrator only)', async () => {
+  const d = ok(await manage(boss, { action: 'directory' }));
+  const people = d.people;
+  const count = (t) => people.filter((p) => !p.is_admin && p.staff_type === t).length;
+  assert.equal(d.counts.total, people.length);
+  assert.equal(d.counts.collaborators, count('collaborator'));
+  assert.equal(d.counts.assistants, count('assistant'));
+  assert.ok(d.counts.assistants >= 1 && d.counts.collaborators >= 1);
+  assert.equal(String(d.counts.students), await mysql('SELECT COUNT(*) FROM student_profiles'));
+  const a = people.find((p) => p.email === 'alice@example.com');
+  assert.equal(a.staff_type, 'collaborator');
+  assert.deepEqual(a.categories.map((c) => c.key), ['content']);
+  const h = ok(await manage(boss, { action: 'history', user_id: a.id })).history;
+  assert.ok(h.some((x) => x.action === 'staff.role_changed' && x.detail.to === 'collaborator'), 'the role change is in the history');
+  await denied(manage(quinn, { action: 'directory' }), 'reviewers cannot open the directory');
 });
 
 console.log(`${passed} checks passed`);

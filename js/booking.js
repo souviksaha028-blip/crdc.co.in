@@ -12,7 +12,7 @@
 import { $, $$, esc, url, qs, money, fmtDate, fmtTime, fmtDateTime, userTimeZone, notice, configNotice, showError, setBusy, validate, fileDrop, arrowLink, icon } from './components.js';
 import { listServiceCategories, listServices, servicePrice, serviceCharge, bookingSettings, bookingCalendar, availableSlots, uploadFiles, invoke } from './database.js';
 import { isConfigured, CONFIG } from './config.js';
-import { currentProfile, loginUrl } from './session.js';
+import { currentProfile, loginUrl, profileComplete, completeNotice } from './session.js';
 import { pay } from './payment.js';
 import { duration, priceLabel } from './pages/consultancy.js';
 
@@ -187,6 +187,7 @@ function stepDetails() {
       <div class="flex mt-2"><a class="btn" href="${loginUrl()}">Sign in</a><a class="btn ghost" href="${url('customer/register.html')}?next=${encodeURIComponent(location.pathname + location.search)}">Create an account</a></div>
       <div class="flex between mt-2"><button class="btn ghost" data-back>Back</button></div>`;
   }
+  if (!profileComplete(profile)) return `<h2>Your details</h2>${completeNotice('book')}<div class="flex between mt-2"><button class="btn ghost" data-back>Back</button></div>`;
   const d = state.details || {};
   return `<h2>Your details</h2>
     <form class="form form-grid" data-details novalidate>

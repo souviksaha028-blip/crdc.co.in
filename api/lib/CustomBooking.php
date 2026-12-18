@@ -220,7 +220,7 @@ final class CustomBooking
         $row['payment_deadline'] = $deadline === null ? null : Db::isoOut(Db::utc((string) $deadline));
 
         // Who the client is: link to their account when one exists with this email (they then see it there too).
-        $uid = Db::value("SELECT u.id FROM users u JOIN profiles p ON p.id = u.id WHERE u.email = ? AND p.role = 'customer'", [$email]);
+        $uid = Accounts::verifiedCustomer((string) $email);   // otherwise linked when they verify the address (Accounts::claim)
         $row['user_id'] = $uid ?: null;
 
         $pricing = self::price(is_array($in['pricing'] ?? null) ? $in['pricing'] : ($old['pricing'] ?? []));
@@ -348,7 +348,8 @@ final class CustomBooking
             . ($message !== '' ? '<p>' . nl2br(Mail::esc(mb_substr($message, 0, 2000))) . '</p>' : '<p>CRDC has prepared a booking for you. Please review the details and confirm.</p>')
             . Mail::rows([['Booking', $bk['title']], ['Date & time (IST)', Mail::istTime($bk['starts_at'])], ['Duration', $bk['duration_min'] . ' minutes'],
                 ['Total', $P($bk['amount_paise'])], ['Due now', $P(self::dueNow($bk))], ['Link valid until', Mail::istTime($bk['link_expires_at'])]])
-            . Mail::button((string) $url, 'Review & confirm') . '<p style="font-size:13px;color:#6b6457">This link is private to you. Please do not share it.</p>');
+            . Mail::button((string) $url, 'Review & confirm') . '<p style="font-size:13px;color:#6b6457">This link is private to you. Please do not share it.</p>'
+            . ($bk['user_id'] ? '' : Accounts::inviteHtml((string) $bk['customer_email'])));
         if (!$ok) throw new HttpError(502, 'The email could not be sent. Copy the link and send it another way.');
         $first = empty($bk['link_sent_at']);
         $bk = Ctx::asService(fn() => Store::update('bookings', $bk['id'], ['link_sent_at' => Db::isoOut(Db::now())] + ($bk['status'] === 'link_generated' ? ['status' => 'link_sent'] : [])));

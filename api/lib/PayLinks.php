@@ -193,7 +193,7 @@ final class PayLinks
     {
         $token = rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
         $email = strtolower((string) $row['customer_email']);
-        $uid = Db::value('SELECT id FROM profiles WHERE LOWER(email) = ?', [$email]);
+        $uid = Accounts::verifiedCustomer($email);   // otherwise linked when they verify the address (Accounts::claim)
         $row = Hooks::beforeInsert('payment_links', $row + ['id' => Db::uuid(), 'token_hash' => hash('sha256', $token), 'token_enc' => self::encrypt($token),
             'user_id' => $row['user_id'] ?? ($uid ?: null), 'status' => 'pending', 'created_by' => Ctx::uid()]);
         Db::run('INSERT INTO payment_links (id, code, kind, quote_id, part, user_id, customer_name, customer_email, customer_phone, title, description, amount_paise, currency, token_hash, token_enc, status, expires_at, created_by)
@@ -269,7 +269,8 @@ final class PayLinks
             . Mail::rows([['For', $l['title']], ['Reference', $l['code']], ['Amount', Mail::rupees((int) $l['amount_paise'], $l['currency'])], ['Pay by', $l['expires_at'] ? Mail::istTime($l['expires_at']) . ' IST' : '']])
             . ($l['description'] ? '<p>' . nl2br(Mail::esc($l['description'])) . '</p>' : '')
             . Mail::button((string) $url, 'Review and pay securely')
-            . '<p style="font-size:13px;color:#6b6457">Payments are processed by Razorpay. This link is private to you; please do not share it. After payment you receive a confirmation and your invoice, and CRDC approves the request before work begins.</p>');
+            . '<p style="font-size:13px;color:#6b6457">Payments are processed by Razorpay. This link is private to you; please do not share it. After payment you receive a confirmation and your invoice, and CRDC approves the request before work begins.</p>'
+            . ($l['user_id'] ? '' : Accounts::inviteHtml((string) $l['customer_email'])));
         if (!$ok) self::bad('The email could not be sent (see Email log). Copy the link and send it another way.', 502);
         $first = !$l['sent_at'];
         Db::run('UPDATE payment_links SET sent_at = UTC_TIMESTAMP(6) WHERE id = ?', [$l['id']]);

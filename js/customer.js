@@ -9,7 +9,8 @@
 import { $, $$, esc, url, qs, money, fmtDate, fmtDateTime, fmtTime, userTimeZone, statusBadge, statusLabel, notice, showError, setBusy, validate, confirmDialog, dialog, toast, configNotice, fileDrop, icon } from './components.js';
 import { supabase, must, invoke, availableDates, availableSlots, uploadFiles, signedUrl, bookingSettings } from './database.js';
 import { isConfigured, CONFIG } from './config.js';
-import { requireUser, currentProfile, signOut } from './session.js';
+import { requireUser, currentProfile, signOut, profileComplete } from './session.js';
+import { detailsFields, checkDetails, readDetails } from './auth.js';
 import { stepper, paymentSummary, paymentDetailsHTML, support, supportHTML, isMade, STAGE_LABEL, PART_LABEL } from './fulfil.js';
 import { billDocHTML, paintBillQR } from './hsn.js';
 import { billHTML, KIND_LABEL } from './bills.js';
@@ -19,7 +20,8 @@ let db; let user; let profile; let tz;
 
 const NAV = [
   ['customer-dashboard', 'dashboard.html', 'Overview'], ['customer-bookings', 'bookings.html', 'Bookings'], ['customer-orders', 'orders.html', 'Orders'],
-  ['customer-requests', 'requests.html', 'Commissions & purchases'], ['customer-studio', 'studio.html', 'MY STUDIO'], ['customer-profile', 'profile.html', 'Profile & documents'],
+  ['customer-requests', 'requests.html', 'Commissions & purchases'], ['customer-studio', 'studio.html', 'MY STUDIO'], ['customer-collaborate', 'collaborate.html', 'Collaborate with CRDC'],
+  ['customer-profile', 'profile.html', 'Profile & documents'],
 ];
 function layout(page, title, inner) {
   view().innerHTML = `<section class="portal-wrap is-ivory"><div class="wrap portal-grid">
@@ -27,7 +29,7 @@ function layout(page, title, inner) {
       <nav>${NAV.map(([p, h, l]) => `<a href="${url('customer/' + h)}" ${p === page ? 'aria-current="page"' : ''}>${esc(l)}</a>`).join('')}
       ${profile && profile.role !== 'customer' ? `<a href="${url('admin/dashboard.html')}">Administration</a>` : ''}
       <button class="link" data-signout>Sign out</button></nav></aside>
-    <div class="portal-main"><h1>${esc(title)}</h1><div data-portal>${inner}</div></div>
+    <div class="portal-main"><h1>${esc(title)}</h1>${page !== 'customer-profile' && !profileComplete(profile) ? `<div class="notice mb-2"><strong>Please complete your profile.</strong> CRDC now asks every account for a full name, date of birth, contact number and education. <a href="${url('customer/profile.html')}?complete=1">Complete it now</a></div>` : ''}<div data-portal>${inner}</div></div>
   </div></section>`;
   $('[data-signout]').onclick = () => signOut();
 }
@@ -380,8 +382,10 @@ async function profilePage() {
   const f = (n, l, v, t = 'text', ac = '') => `<div class="field"><label for="p-${n}">${l}</label><input id="p-${n}" name="${n}" type="${t}" value="${esc(v || '')}" autocomplete="${ac}"></div>`;
   pane().innerHTML = `
     <form class="form form-grid" data-profile novalidate>
-      ${f('full_name', 'Full name', p.full_name, 'text', 'name')}<div class="field"><label>Email</label><input value="${esc(user.email)}" readonly></div>
-      ${f('phone', 'Phone', p.phone, 'tel', 'tel')}${f('country', 'Country', p.country, 'text', 'country-name')}
+      ${!profileComplete(p) ? `<div class="notice full"><strong>${qs('complete') ? 'Please complete your profile to continue.' : 'Some registration details are missing.'}</strong> Fill in the fields below and save${qs('next') ? ': we will take you back to where you were' : ''}.</div>` : ''}
+      <h3 class="form-heading full">Registration details</h3>
+      ${detailsFields(p)}
+      <div class="field"><label>Email</label><input value="${esc(user.email)}" readonly></div>${f('country', 'Country', p.country, 'text', 'country-name')}
       <div class="field"><label for="p-tz">Time zone</label><select id="p-tz" name="timezone">${zones.map((z) => `<option ${z === (p.timezone || userTimeZone()) ? 'selected' : ''}>${esc(z)}</option>`).join('')}</select></div><div></div>
       <h3 class="form-heading full">Shipping address</h3>
       <div class="full">${f('line1', 'Address line 1', a.line1, 'text', 'address-line1')}</div><div class="full">${f('line2', 'Address line 2', a.line2, 'text', 'address-line2')}</div>
@@ -399,12 +403,17 @@ async function profilePage() {
     <ul class="file-list" data-doc-list></ul>`;
   const form = $('[data-profile]');
   form.onsubmit = async (e) => {
-    e.preventDefault(); const btn = $('button[type=submit]', form); setBusy(btn, true, 'Saving…');
-    const v = Object.fromEntries(new FormData(form).entries());
+    e.preventDefault(); checkDetails(form); if (!validate(form)) return;
+    const btn = $('button[type=submit]', form); setBusy(btn, true, 'Saving…');
+    const v = Object.fromEntries(new FormData(form).entries()); const d = readDetails(form);
     try {
-      must(await db.from('profiles').update({ full_name: v.full_name, phone: v.phone, country: v.country, timezone: v.timezone, marketing_opt_in: !!v.marketing_opt_in,
-        address: { name: v.full_name, phone: v.phone, line1: v.line1, line2: v.line2, city: v.city, state: v.state, postcode: v.postcode, country: v.acountry } }).eq('id', user.id));
+      must(await db.from('profiles').update({ first_name: d.first_name, middle_name: d.middle_name || null, last_name: d.last_name, full_name: d.full_name, birth_date: d.birth_date,
+        phone: d.phone, education: d.education, discipline: d.discipline, country: v.country, timezone: v.timezone, marketing_opt_in: !!v.marketing_opt_in,
+        address: { ...(p.address || {}), name: d.full_name, phone: d.phone, line1: v.line1, line2: v.line2, city: v.city, state: v.state, postcode: v.postcode, country: v.acountry } }).eq('id', user.id));
       toast('Profile saved.', 'success'); profile = await currentProfile();
+      const next = qs('next');
+      if (next && next.startsWith('/') && !next.startsWith('//')) { location.href = next; return; }
+      if (qs('complete')) { profilePage(); return; }
     } catch (err) { showError(err); }
     setBusy(btn, false);
   };
@@ -489,7 +498,69 @@ async function studioPage() {
   await studio(pane(), { user, profile });
 }
 
-const PAGES = { 'customer-studio': studioPage, 'customer-dashboard': dashboard, 'customer-bookings': bookings, 'customer-orders': orders, 'customer-requests': requests, 'customer-profile': profilePage, 'customer-invoice': invoice, 'customer-quotation': quotation };
+/* ------------------------------------------- collaboration requests -- */
+const COLLAB = { artist: 'Artist Collaboration', student: 'Student Collaboration' };
+const COLLAB_STATUS = { submitted: 'Under review', more_info: 'More information needed', approved: 'Approved', rejected: 'Not accepted', withdrawn: 'Withdrawn' };
+async function collaboratePage() {
+  layout('customer-collaborate', 'Collaborate with CRDC', '<p class="muted">Loading…</p>');
+  const draw = async () => {
+    let res; try { res = await invoke('collab-requests', { action: 'mine' }); } catch (err) { pane().innerHTML = ''; showError(err, pane()); return; }
+    const open = (k) => res.requests.find((r) => r.kind === k && ['submitted', 'more_info'].includes(r.status));
+    const staff = res.role !== 'customer';
+    pane().innerHTML = `
+      <p class="lead">Artists can ask to join CRDC as collaborators: your account becomes a collaborator account, with the same email and history. Students can ask to join CRDC’s student programme and MY STUDIO.</p>
+      ${staff ? `<div class="notice">Your account is already a CRDC ${esc(res.staff_type || res.role)} account. <a href="${url('collaborator/login.html')}">Collaborator sign in</a></div>` : ''}
+      ${!staff && !res.complete ? `<div class="notice"><strong>Please complete your profile first.</strong> A request needs your full name, date of birth, contact number, education and discipline. <a href="${url('customer/profile.html')}?complete=1&next=${encodeURIComponent(location.pathname)}">Complete my profile</a></div>` : ''}
+      <h2 class="h3 mt-2">My requests</h2>
+      ${res.requests.length ? res.requests.map((r) => `<div class="row-item collab-row"><div><strong>${esc(COLLAB[r.kind])}</strong> <span class="small muted">${esc(r.code)} · sent ${esc(fmtDate(r.created_at))}</span>
+          <div class="small">${esc(COLLAB_STATUS[r.status] || r.status)}${r.reviewer_note ? ` · <em>CRDC: ${esc(r.reviewer_note)}</em>` : ''}</div></div>
+        <div class="flex">${r.status === 'more_info' ? `<button class="chip" data-edit="${esc(r.id)}">Update request</button>` : ''}${['submitted', 'more_info'].includes(r.status) ? `<button class="chip" data-withdraw="${esc(r.id)}">Withdraw</button>` : ''}</div></div>`).join('')
+        : empty('No requests yet.')}
+      ${!staff && res.complete ? `<div class="flex mt-2">${['artist', 'student'].map((k) => open(k) ? '' : `<button class="btn ${k === 'student' ? 'ghost' : ''}" data-new="${k}">Request ${esc(COLLAB[k])}</button>`).join('')}</div>` : ''}
+      <div data-collab-form></div>`;
+    const form = (kind, r = null) => {
+      const box = $('[data-collab-form]', pane());
+      const links = r?.links?.length ? r.links : [{ label: '', url: '' }];
+      box.innerHTML = `<form class="form form-grid mt-2" data-collab novalidate><h2 class="full h3">${esc(COLLAB[kind])}${r ? ` · ${esc(r.code)}` : ''}</h2>
+        ${r?.reviewer_note ? `<div class="notice full"><strong>CRDC asked:</strong> ${esc(r.reviewer_note)}</div>` : ''}
+        <div class="field full"><label for="c-st">${kind === 'artist' ? 'What would you like to create or research with CRDC?' : 'What would you like to learn or study at CRDC?'}</label>
+          <textarea id="c-st" name="statement" rows="5" required minlength="30" maxlength="4000">${esc(r?.statement || '')}</textarea></div>
+        <div class="field"><label for="c-di">Discipline or medium</label><input id="c-di" name="discipline" maxlength="160" value="${esc(r?.discipline || profile.discipline || '')}"></div>
+        <div class="field"><label for="c-ex">${kind === 'artist' ? 'Experience, exhibitions or practice' : 'School, course or teacher'}</label><textarea id="c-ex" name="experience" rows="3" maxlength="4000">${esc(r?.experience || '')}</textarea></div>
+        <fieldset class="full"><legend class="small">Links to your work (portfolio, website, social media)</legend>
+          ${links.concat([{}, {}]).slice(0, 3).map((l, i) => `<div class="form-grid"><div class="field"><label for="c-ll${i}">Label</label><input id="c-ll${i}" name="ll${i}" maxlength="80" value="${esc(l.label || '')}"></div><div class="field"><label for="c-lu${i}">Link</label><input id="c-lu${i}" name="lu${i}" type="url" placeholder="https://" value="${esc(l.url || '')}"></div></div>`).join('')}</fieldset>
+        ${r?.files?.length ? `<p class="small full">Already attached: ${r.files.map((f) => esc(f.name)).join(', ')}</p>` : ''}
+        <label class="dropzone full"><input type="file" multiple hidden data-cfiles accept="image/*,application/pdf"><span>Pictures of your work or a CV (PDF) — drop files or <u>browse</u>, up to ${CONFIG.MAX_UPLOAD_MB} MB each.</span></label>
+        <div class="full flex between"><button class="btn ghost" type="button" data-cancel>Cancel</button><button class="btn" type="submit">${r ? 'Send update' : 'Send request'}</button></div></form>`;
+      const f = $('[data-collab]', box); const files = fileDrop($('[data-cfiles]', f));
+      f.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      $('[data-cancel]', f).onclick = () => { box.innerHTML = ''; };
+      f.onsubmit = async (e) => {
+        e.preventDefault(); if (!validate(f)) return;
+        const btn = $('button[type=submit]', f); setBusy(btn, true, 'Sending…');
+        try {
+          const up = await uploadFiles(files(), { folder: `${user.id}/collab` });
+          const v = Object.fromEntries(new FormData(f).entries());
+          await invoke('collab-requests', { action: 'submit', kind, id: r?.id, statement: v.statement, discipline: v.discipline, experience: v.experience,
+            links: [0, 1, 2].map((i) => ({ label: v['ll' + i], url: v['lu' + i] })).filter((l) => l.url),
+            files: [...(r?.files || []), ...up.map((u) => ({ path: u.path, name: u.name }))] });
+          toast('Request sent. CRDC will reply by email.', 'success'); await draw();
+        } catch (err) { showError(err); setBusy(btn, false); }
+      };
+    };
+    pane().onclick = async (e) => {
+      const n = e.target.closest('[data-new]'); const ed = e.target.closest('[data-edit]'); const w = e.target.closest('[data-withdraw]');
+      if (n) form(n.dataset.new);
+      if (ed) { const r = res.requests.find((x) => x.id === ed.dataset.edit); form(r.kind, r); }
+      if (w && await confirmDialog('Withdraw this request?', 'You can send a new one later.')) {
+        try { await invoke('collab-requests', { action: 'withdraw', id: w.dataset.withdraw }); toast('Request withdrawn.'); await draw(); } catch (err) { showError(err); }
+      }
+    };
+  };
+  await draw();
+}
+
+const PAGES = { 'customer-collaborate': collaboratePage, 'customer-studio': studioPage, 'customer-dashboard': dashboard, 'customer-bookings': bookings, 'customer-orders': orders, 'customer-requests': requests, 'customer-profile': profilePage, 'customer-invoice': invoice, 'customer-quotation': quotation };
 export async function render(page) {
   if (!isConfigured()) {
     view().innerHTML = `<section class="portal-wrap is-ivory"><div class="wrap wrap-narrow"><h1>My CRDC</h1>${configNotice('Customer accounts — bookings, orders, quotations, invoices and documents —')}

@@ -9,7 +9,7 @@
 import { $, $$, esc, url, thumb, qs, money, safeHTML, arrowLink, reveal, notice, showError, setBusy, validate, updateCartCount, configNotice } from '../components.js';
 import { listArtworks, getArtwork, listArtworkCategories, getArtworkCategory, listArtworkSeries, getArtworkSeries, listEntries, artImages, artCover, artFlags, listCollaborators, getCollaboratorById } from '../database.js';
 import { isConfigured } from '../config.js';
-import { currentProfile, loginUrl } from '../session.js';
+import { currentProfile, loginUrl, profileComplete, completeNotice } from '../session.js';
 import { pay } from '../payment.js';
 import { workCard } from './home.js';
 import { formHTML, bindRequestForm, contactFields } from '../formkit.js';
@@ -256,6 +256,7 @@ async function checkout() {
     box.innerHTML = `<section class="section is-ivory"><div class="wrap wrap-narrow"><h2>Sign in to check out</h2><p>Orders, invoices and shipping updates are kept in your account.</p>
       <div class="flex mt-2"><a class="btn" href="${loginUrl()}">Sign in</a><a class="btn ghost" href="${url('customer/register.html')}?next=${encodeURIComponent(location.pathname)}">Create an account</a></div></div></section>`; return;
   }
+  if (!profileComplete(profile)) { box.innerHTML = `<section class="section is-ivory"><div class="wrap wrap-narrow"><h2>Checkout</h2>${completeNotice('check out')}</div></section>`; return; }
   const sub = items.reduce((n, a) => n + a.price_paise, 0);
   const ship = items.reduce((n, a) => n + (a.shipping_paise || 0), 0);
   const ad = profile.address || {};

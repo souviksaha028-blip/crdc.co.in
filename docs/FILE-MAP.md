@@ -92,6 +92,7 @@ What every visitor sees at crdc.co.in. Page body text/pictures come from the Adm
 | **143** | [`pages/topic/topic.html`](../pages/topic/topic.html) | Category page for headings made in Site structure; Custom Material List | Code: #610 | 1.3 KB |
 | **144** | [`pages/conservation/conservation.html`](../pages/conservation/conservation.html) | Conservation and Restoration request form | Code: #607 | 1.3 KB |
 | **145** | [`pages/pay/pay.html`](../pages/pay/pay.html) | Pay CRDC from a private payment link | Code: #613 | 1.2 KB |
+| **146** | [`collaborator/login.html`](../collaborator/login.html) | Collaborator sign in (decorative page, same secure sign-in) | Code: js/auth.js (#512) | 1.2 KB |
 
 ## 2 · CUSTOMER PORTAL (200–299) — folder customer/
 
@@ -110,6 +111,7 @@ Customer's own account: crdc.co.in/customer/… All use js/customer.js (#514) or
 | **209** | [`customer/invoice.html`](../customer/invoice.html) | Printable invoice / bill | Code: #514 + js/hsn.js (#518) | 1.1 KB |
 | **210** | [`customer/profile.html`](../customer/profile.html) | My profile | Code: #514 | 1.1 KB |
 | **211** | [`customer/studio.html`](../customer/studio.html) | MY STUDIO: student enrolment, works, drafts, history | Code: js/studio.js (#533) | 1.2 KB |
+| **212** | [`customer/collaborate.html`](../customer/collaborate.html) | Collaborate with CRDC: Artist and Student Collaboration requests | Code: #514 | 1.1 KB |
 
 ## 3 · ADMIN PORTAL (300–399) — folder admin/
 
@@ -146,6 +148,8 @@ Staff only: crdc.co.in/admin/… Each page's code is in js/admin/ (700s), style 
 | **327** | [`admin/classes.html`](../admin/classes.html) | My classes admin page (teachers confirm completed classes) | Code: js/admin/classes.js (#738) | 1.2 KB |
 | **328** | [`admin/emails.html`](../admin/emails.html) | Email log admin page | Code: js/admin/emails.js (#739) | 1.1 KB |
 | **329** | [`admin/paylinks.html`](../admin/paylinks.html) | Payment links admin page | Code: js/admin/paylinks.js (#740) | 1.2 KB |
+| **330** | [`admin/people.html`](../admin/people.html) | Staff directory admin page | Code: js/admin/people.js (#741) | 1.1 KB |
+| **331** | [`admin/collab-requests.html`](../admin/collab-requests.html) | Collaboration requests admin page | Code: js/admin/collabrequests.js (#742) | 1.1 KB |
 
 ## 4 · DESIGN / STYLE — CSS (400–499) — folder css/
 
@@ -261,6 +265,8 @@ One file per group of public pages.
 | **738** | [`js/admin/classes.js`](../js/admin/classes.js) | My classes: a teacher's assigned bookings, Class completed | #327 #1046 #612 | 4.9 KB |
 | **739** | [`js/admin/emails.js`](../js/admin/emails.js) | Email log: every email sent, failed or skipped | #328 #1050 | 3.6 KB |
 | **740** | [`js/admin/paylinks.js`](../js/admin/paylinks.js) | Payment links: create, send, track, approve, refund | #329 #1049 | 13.6 KB |
+| **741** | [`js/admin/people.js`](../js/admin/people.js) | Staff directory: real counts, sections per person, change history | #330 #1051 | 4.6 KB |
+| **742** | [`js/admin/collabrequests.js`](../js/admin/collabrequests.js) | Review Artist/Student Collaboration requests; approve, decline, ask for more | #331 #1051 | 6.9 KB |
 
 ## 8 · PICTURES, LOGOS, FONTS, VIDEO (800–899) — folder assets/
 
@@ -404,6 +410,7 @@ Runs on Supabase, not on the website host. Change only if you know SQL/Deno.
 | **942** | [`database/mysql/gallery.sql`](../database/mysql/gallery.sql) | Gallery choices table (gallery_items): captions, hidden, featured, order | api/setup.php | 1 KB |
 | **943** | [`database/mysql/cities.sql`](../database/mysql/cities.sql) | Cities for in-person sessions and the services offered in each | #1045 | 2.0 KB |
 | **944** | [`database/mysql/paylinks.sql`](../database/mysql/paylinks.sql) | Payment links and the email log | #1049 #1050 | 4.1 KB |
+| **968** | [`database/mysql/accounts.sql`](../database/mysql/accounts.sql) | Collaboration requests table | #1051 | 1.6 KB |
 
 ## 10 · TOOLS, GUIDES, SITE FILES (930–999)
 
@@ -484,6 +491,7 @@ Runs on Hostinger beside the pages and replaces Supabase. Secrets are never in t
 | **1048** | [`api/lib/Invoice.php`](../api/lib/Invoice.php) | API: invoice PDF download and email attachment (functions/v1/invoice) | #1047 #1011 | 14 KB |
 | **1049** | [`api/lib/PayLinks.php`](../api/lib/PayLinks.php) | API: payment links (functions/v1/paylinks staff, pay-link public) | #944 #1013 | 31.7 KB |
 | **1050** | [`api/lib/Notify.php`](../api/lib/Notify.php) | API: in-app plus email notices, email log (functions/v1/email-log) | #1014 #944 | 5.2 KB |
+| **1051** | [`api/lib/Accounts.php`](../api/lib/Accounts.php) | API: registration details, verified email and linking invited bookings, collaboration requests (functions/v1/collab-requests) | #968 #1014 | 14 KB |
 
 ## Uploading changes to GitHub
 

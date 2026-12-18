@@ -450,6 +450,16 @@ try {
         $added5++;
     }
     if ($added5 || !$hadLinks) $say('database upgraded: payment links and the email log');
+    // Addendum phase A: fuller registration details, proof that an email address was verified
+    // (a code or a link, not automatic confirmation), and collaboration requests.
+    $hadCollab = (int) $pdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'collaboration_requests'")->fetchColumn();
+    $pdo->exec((string) file_get_contents(dirname(__DIR__) . '/database/mysql/accounts.sql'));
+    $addedA = $addCols('profiles', [
+        'first_name' => 'VARCHAR(80) NULL', 'middle_name' => 'VARCHAR(80) NULL', 'last_name' => 'VARCHAR(80) NULL',
+        'birth_date' => 'DATE NULL', 'education' => 'VARCHAR(120) NULL', 'discipline' => 'VARCHAR(160) NULL',
+    ]);
+    $addedA += $addCols('users', ['email_verified_at' => 'DATETIME(6) NULL']);
+    if ($addedA || !$hadCollab) $say('database upgraded: registration details, verified email addresses, collaboration requests');
     // Once: staff who managed bookings and the calendar may also see consultants and assign them.
     if (!(int) $pdo->query("SELECT COUNT(*) FROM counters WHERE name = 'upgrade:consultant-perms'")->fetchColumn()) {
         $n = 0;

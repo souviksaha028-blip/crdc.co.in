@@ -14,7 +14,7 @@ namespace Crdc;
 final class Staff
 {
     /** Account types the Super Administrator gives staff (master plan section 12). What each may do still comes from their permissions. */
-    public const TYPES = ['administrator', 'employee', 'staff', 'collaborator', 'teacher'];
+    public const TYPES = ['administrator', 'employee', 'staff', 'assistant', 'collaborator', 'teacher'];
 
     private static function adminOnly(): array
     {
@@ -38,6 +38,8 @@ final class Staff
         match ((string) ($b['action'] ?? '')) {
             'catalog' => Http::send(self::catalog()),
             'list' => Http::send(self::people()),
+            'directory' => Http::send(self::directory()),
+            'history' => Http::send(self::history((string) ($b['user_id'] ?? ''))),
             'create' => self::create($cfg, $me, $b),
             'update' => self::update($me, $b),
             'set_active' => self::setActive($me, $b),
@@ -63,6 +65,46 @@ final class Staff
         $rows = Db::all("SELECT p.id, p.email, p.full_name, p.role, p.permissions, p.designation, p.staff_type, p.is_active, p.password_change_required,
                 p.created_at, u.last_sign_in_at FROM profiles p JOIN users u ON u.id = p.id WHERE p.role <> 'customer' ORDER BY p.role = 'admin' DESC, p.full_name, p.email");
         return array_map(fn($r) => self::person($r), $rows);
+    }
+
+    /**
+     * The staff directory: real counts from the accounts and role assignments, nothing typed in.
+     * Consultants are counted from Consultants; students from student profiles (MY STUDIO).
+     */
+    private static function directory(): array
+    {
+        $people = self::people();
+        $by = fn(string $t) => count(array_filter($people, fn($p) => !$p['is_admin'] && $p['staff_type'] === $t));
+        $counts = [
+            'total' => count($people),
+            'active' => count(array_filter($people, fn($p) => $p['is_active'])),
+            'administrators' => count(array_filter($people, fn($p) => $p['is_admin'] || $p['staff_type'] === 'administrator')),
+            'employees' => $by('employee'), 'staff' => $by('staff'), 'assistants' => $by('assistant'),
+            'teachers' => $by('teacher'), 'collaborators' => $by('collaborator'),
+            'consultants' => (int) Db::value('SELECT COUNT(*) FROM consultants WHERE is_active = 1'),
+            'students' => (int) Db::value('SELECT COUNT(*) FROM student_profiles'),
+        ];
+        $teach = [];
+        foreach (Db::all('SELECT user_id, name FROM consultants WHERE user_id IS NOT NULL') as $c) $teach[$c['user_id']] = $c['name'];
+        foreach ($people as &$p) {
+            $p['consultant'] = $teach[$p['id']] ?? null;
+            $p['categories'] = [];
+            foreach (Access::CATALOG as $key => [$label, , $actions]) {
+                $mine = array_values(array_filter($p['permissions'], fn($t) => str_starts_with($t, $key . '.')));
+                if ($mine) $p['categories'][] = ['key' => $key, 'label' => $label, 'count' => count($mine), 'of' => count($actions), 'actions' => $mine];
+            }
+        }
+        unset($p);
+        return ['counts' => $counts, 'people' => $people];
+    }
+
+    /** Who changed this person's account and permissions, and when (from the activity log). */
+    private static function history(string $id): array
+    {
+        if (!Db::isUuid($id)) throw new HttpError(404, 'Person not found');
+        $rows = Db::all("SELECT action, actor_name, actor_email, detail, created_at FROM audit_log WHERE entity_id = ? AND (action LIKE 'staff.%' OR action LIKE 'collab.%') ORDER BY id DESC LIMIT 200", [$id]);
+        return ['history' => array_map(fn($r) => ['action' => $r['action'], 'by' => $r['actor_name'] ?: $r['actor_email'], 'at' => Db::isoOut((string) $r['created_at']),
+            'detail' => is_array($r['detail']) ? $r['detail'] : (json_decode((string) $r['detail'], true) ?: null)], $rows)];
     }
 
     private static function person(array $r): array

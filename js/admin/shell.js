@@ -40,6 +40,8 @@ export const NAV = [
   ['admin-design', 'design.html', 'Homepage Design Studio', 'design'],
   ['admin-structure', 'structure.html', 'Site structure', 'structure'],
   ['admin-customers', 'customers.html', 'Customers', 'customers'],
+  ['admin-collab-requests', 'collab-requests.html', 'Collaboration requests', 'collaborators'],
+  ['admin-people', 'people.html', 'Staff directory', 'admin'],
   ['admin-settings', 'settings.html', 'Settings', 'settings'],
   ['admin-account', 'account.html', 'My account', 'account'],
 ];
@@ -52,6 +54,7 @@ const MODULE = {
   'admin-collaborators': './collaborators.js', 'admin-students': './students.js', 'admin-bills': './bills.js',
   'admin-design': './design.js', 'admin-consultants': './consultants.js', 'admin-structure': './structure.js',
   'admin-gallery': './gallery.js', 'admin-classes': './classes.js', 'admin-paylinks': './paylinks.js', 'admin-emails': './emails.js',
+  'admin-collab-requests': './collabrequests.js', 'admin-people': './people.js',
 };
 
 /* The left menu: the four content folders (Research, Art, Institution, Learn) and any main heading the
@@ -59,8 +62,8 @@ const MODULE = {
    person may open the screen behind it. */
 const FIXED = [
   ['', ['admin-dashboard', 'admin-approvals', 'admin-activity', 'admin-emails']],
-  ['Bookings & clients', ['admin-classes', 'admin-bookings', 'admin-calendar', 'admin-consultants', 'admin-requests', 'admin-paylinks', 'admin-orders', 'admin-bills', 'admin-customers', 'admin-students']],
-  ['Website', ['admin-design', 'admin-structure', 'admin-media', 'admin-settings', 'admin-account']],
+  ['Bookings & clients', ['admin-classes', 'admin-bookings', 'admin-calendar', 'admin-consultants', 'admin-requests', 'admin-paylinks', 'admin-orders', 'admin-bills', 'admin-customers', 'admin-students', 'admin-collab-requests']],
+  ['Website', ['admin-design', 'admin-structure', 'admin-media', 'admin-people', 'admin-settings', 'admin-account']],
 ];
 /** Which permission category opens an admin address such as "content.html?c=faqs". */
 const catOf = (href) => {
@@ -117,7 +120,7 @@ export const ctx = {
 };
 
 /** Account types (api/lib/Staff.php TYPES). The Super Administrator is the 'admin' role. */
-export const STAFF_TYPES = [['administrator', 'Administrator'], ['employee', 'Employee'], ['staff', 'Staff'], ['collaborator', 'Collaborator'], ['teacher', 'Teacher']];
+export const STAFF_TYPES = [['administrator', 'Administrator'], ['employee', 'Employee'], ['staff', 'Staff'], ['assistant', 'Assistant'], ['collaborator', 'Collaborator'], ['teacher', 'Teacher']];
 export const staffTypeLabel = (t) => (STAFF_TYPES.find(([k]) => k === t) || [null, 'Employee'])[1];
 
 /** May this person open a section? */
@@ -137,8 +140,9 @@ function frame(page, title, inner) {
   document.querySelector('[data-view]').innerHTML = `
     <div class="admin">
       <aside class="admin-side is-dark">
-        <a class="admin-brand" href="${url('admin/dashboard.html')}"><img src="${url('assets/logo/crdc-wordmark-ivory.svg')}" alt="CRDC"><span>Administration</span></a>
-        <nav>${menuHTML(page)}</nav>
+        <div class="admin-bar"><a class="admin-brand" href="${url('admin/dashboard.html')}"><img src="${url('assets/logo/crdc-wordmark-ivory.svg')}" alt="CRDC"><span>Administration</span></a>
+          <button type="button" class="admin-menu-btn" data-admin-menu aria-expanded="false" aria-controls="admin-menu">Menu</button></div>
+        <nav id="admin-menu">${menuHTML(page)}</nav>
         <div class="admin-me"><span>${esc(ctx.profile?.full_name || ctx.profile?.email || '')}</span><small>${esc(who || ctx.profile?.role || '')}</small>
           <a href="${url('index.html')}" target="_blank">View site ↗</a><button class="link" data-signout>Sign out</button></div>
       </aside>
@@ -146,6 +150,9 @@ function frame(page, title, inner) {
         <div data-admin-error></div><div data-admin>${inner}</div></section>
     </div>`;
   $('[data-signout]')?.addEventListener('click', () => signOut());
+  // Phones and tablets: the menu folds behind a "Menu" button so the page heading comes first.
+  const side = $('.admin-side'); const btn = $('[data-admin-menu]');
+  btn?.addEventListener('click', () => { const open = !side.classList.contains('is-menu-open'); side.classList.toggle('is-menu-open', open); btn.setAttribute('aria-expanded', String(open)); btn.textContent = open ? 'Close' : 'Menu'; });
 }
 
 export function setActions(html) { $('[data-admin-actions]').innerHTML = html; }

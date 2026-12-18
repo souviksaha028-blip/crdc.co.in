@@ -276,6 +276,10 @@ final class Auth
         foreach (['full_name' => 200, 'phone' => 40] as $k => $max) {
             if (isset($data[$k]) && is_scalar($data[$k])) $meta[$k] = mb_substr(trim((string) $data[$k]), 0, $max);
         }
+        // Registration details (name parts, date of birth, phone, education, discipline): checked here.
+        $details = Accounts::details($data, ($cfg['auth']['require_details'] ?? true) !== false);
+        if (isset($details['full_name'])) $meta['full_name'] = $details['full_name'];
+        if (isset($details['phone'])) $meta['phone'] = $details['phone'];
         $redirect = self::safeRedirect($cfg, $_GET['redirect_to'] ?? null);
         $auto = !empty($cfg['auth']['autoconfirm']);
 
@@ -287,13 +291,16 @@ final class Auth
         }
 
         $id = Db::uuid();
-        Db::tx(function () use ($id, $email, $password, $meta, $auto) {
+        Db::tx(function () use ($id, $email, $password, $meta, $auto, $details) {
             Db::run('INSERT INTO users (id, email, password_hash, user_metadata, email_confirmed_at) VALUES (?, ?, ?, ?, ?)', [
                 $id, $email, password_hash($password, PASSWORD_BCRYPT, ['cost' => 10]),
                 json_encode((object) $meta, JSON_UNESCAPED_UNICODE), $auto ? Db::now() : null,
             ]);
             // handle_new_user(): every account gets a profile
-            Db::run('INSERT INTO profiles (id, email, full_name, phone, address) VALUES (?, ?, ?, ?, ?)', [$id, $email, $meta['full_name'] ?? null, $meta['phone'] ?? null, '{}']);
+            Db::run('INSERT INTO profiles (id, email, full_name, phone, address, first_name, middle_name, last_name, birth_date, education, discipline) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [
+                $id, $email, $meta['full_name'] ?? null, $meta['phone'] ?? null, '{}', $details['first_name'] ?? null, $details['middle_name'] ?? null,
+                $details['last_name'] ?? null, $details['birth_date'] ?? null, $details['education'] ?? null, $details['discipline'] ?? null,
+            ]);
         });
         if ($auto) Http::send(self::startSession($cfg, $id));
         self::sendLink($cfg, $id, $email, 'confirm_email', $redirect);
@@ -369,6 +376,7 @@ final class Auth
         }
         Db::run('UPDATE auth_tokens SET used_at = UTC_TIMESTAMP(6) WHERE id = ?', [$row['id']]);
         Db::run('UPDATE users SET email_confirmed_at = COALESCE(email_confirmed_at, UTC_TIMESTAMP(6)) WHERE id = ?', [$row['user_id']]);
+        Accounts::verified($row['user_id']);   // the link proves the address: link what CRDC made for it
         $s = self::startSession($cfg, $row['user_id']);
         Http::send(null, 303, ['Location' => $redirect . '#' . http_build_query([
             'access_token' => $s['access_token'], 'expires_at' => $s['expires_at'], 'expires_in' => $s['expires_in'],
@@ -472,6 +480,7 @@ final class Auth
 
         Db::run('UPDATE auth_tokens SET used_at = UTC_TIMESTAMP(6) WHERE id = ?', [$row['id']]);
         Db::run('UPDATE users SET email_confirmed_at = COALESCE(email_confirmed_at, UTC_TIMESTAMP(6)) WHERE id = ?', [$u['id']]);
+        Accounts::verified($u['id']);   // the code proves the address: link what CRDC made for it
         Http::send(self::startSession($cfg, $u['id']));
     }
 

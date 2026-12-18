@@ -287,6 +287,13 @@ final class Storage
     }
 
     // ------------------------------------------------------------- signs --
+    /** A short-lived link to one private file, for a server route that has already checked who may see it. Relative to /storage/v1. */
+    public static function grant(string $b, string $name, int $sec = 600): ?string
+    {
+        try { $name = self::cleanName($name); } catch (HttpError) { return null; }
+        return is_file(self::file($b, $name)) ? self::signFor($b, $name, $sec) : null;
+    }
+
     private static function signFor(string $b, string $name, mixed $expiresIn): string
     {
         $sec = max(1, min(self::SIGN_MAX, (int) $expiresIn));
