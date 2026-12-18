@@ -59,6 +59,7 @@ return [
         'image_model' => 'gpt-image-2',  // image editing model
         'quality' => 'medium',           // low, medium, high (higher costs more and takes longer)
         'monthly_limit' => 50,           // requests per month for all staff together (the administrator can change it in the editor)
+        'text_model' => 'gpt-6.3-astra', // used by the homepage design assistant when no Claude key is set below
     ],
 
     // AI design assistant of the Homepage Design Studio (optional). Without an api_key the panel says it is not set up.

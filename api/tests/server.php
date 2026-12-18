@@ -45,6 +45,21 @@ Net::$fake = function (string $method, string $url, array $headers, ?string $bod
         $text = json_encode(['summary' => 'An elegant, museum-like homepage in ivory, navy and gold.', 'design_json' => json_encode($d)]);
         return ['status' => 200, 'body' => json_encode(['content' => [['type' => 'thinking', 'thinking' => ''], ['type' => 'text', 'text' => $text]], 'stop_reason' => 'end_turn'])];
     }
+    if (str_contains($url, 'api.openai.com/v1/responses')) {   // fake GPT: proposes a design (same tricks as the fake Claude)
+        if (!in_array('Authorization: Bearer sk-test', $headers, true)) return ['status' => 401, 'body' => json_encode(['error' => ['message' => 'bad key']])];
+        $fmt = $b['text']['format'] ?? [];
+        if (($b['model'] ?? '') !== 'gpt-6.3-astra' || ($fmt['type'] ?? '') !== 'json_schema' || ($fmt['strict'] ?? false) !== true || ($b['input'][0]['role'] ?? '') !== 'system') return ['status' => 400, 'body' => json_encode(['error' => ['message' => 'unexpected request']])];
+        $msg = (string) ($b['input'][1]['content'] ?? '');
+        if (str_contains($msg, 'please refuse')) return ['status' => 200, 'body' => json_encode(['status' => 'completed', 'output' => [['type' => 'message', 'content' => [['type' => 'refusal', 'refusal' => 'I can’t help with that.']]]]])];
+        preg_match('/Current homepage design:\n(.*?)\n\nRequest from/s', $msg, $m);
+        $d = json_decode($m[1] ?? '{}', true) ?: [];
+        $d['theme']['colors'] = ['bg' => '#0d1530', 'heading' => '#f6f1e7', 'text' => 'expression(evil)'];
+        $d['sections'] = array_values(array_filter($d['sections'], fn($s) => ($s['key'] ?? '') !== 'works'));
+        array_unshift($d['sections'], ['id' => 'gpt-intro', 'type' => 'text', 'content' => ['title' => 'A quiet museum of materials']],
+            ['id' => 'gpt-pic', 'type' => 'image', 'content' => ['src' => 'https://images.example.com/gpt.jpg']]);
+        $text = json_encode(['summary' => 'A darker, calmer homepage proposed by GPT.', 'design_json' => json_encode($d)]);
+        return ['status' => 200, 'body' => json_encode(['status' => 'completed', 'output' => [['type' => 'reasoning', 'summary' => []], ['type' => 'message', 'content' => [['type' => 'output_text', 'text' => $text]]]]])];
+    }
     if (str_contains($url, 'turnstile')) {
         parse_str((string) $body, $form);
         $r = (string) ($form['response'] ?? '');

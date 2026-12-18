@@ -14,13 +14,16 @@ namespace Crdc;
  *
  * functions/v1/design
  *   status     is the AI design assistant set up, may this person use it, requests this month and the limit
- *   ai         send the working design and a request ("an elegant art museum homepage in navy and gold") to Claude;
+ *   ai         send the working design and a request ("an elegant art museum homepage in navy and gold") to the AI
+ *              (Claude when a Claude key is set, otherwise OpenAI GPT with the same key as the AI Image Assistant);
  *              the answer is a PROPOSED design, cleaned like any other, for preview. Nothing is saved or published.
  *   ai_result  the person applied or discarded the proposal (usage log)
  *   limit      administrator: monthly limit of AI design requests
  *
- * The Claude API key lives only in the server settings file (crdc-config.php, outside public_html):
+ * The keys live only in the server settings file (crdc-config.php, outside public_html), either one is enough:
  *   'anthropic' => ['api_key' => 'sk-ant-…', 'model' => 'claude-opus-5-5', 'effort' => 'medium', 'monthly_limit' => 100]
+ *   'ai' => ['api_key' => 'sk-…', 'text_model' => 'gpt-6.3-astra', 'text_effort' => '']   (OpenAI; also used for images)
+ * With both keys, Claude is used; 'anthropic' => ['provider' => 'openai'] picks GPT instead.
  */
 final class Design
 {
@@ -40,6 +43,9 @@ final class Design
     private const MAX_ELEMENTS = 80;
     private const EL_TYPES = ['text', 'image', 'video', 'slideshow', 'button', 'shape'];
     private const URL = 'https://api.anthropic.com/v1/messages';
+    private const OPENAI_URL = 'https://api.openai.com/v1/responses';
+    /** OpenAI settings (the 'ai' section of the server settings, shared with the AI Image Assistant). */
+    private static array $oa = [];
     private static array $cfg = [];
 
     // ============================================================ clean ==
@@ -450,6 +456,7 @@ final class Design
     public static function route(array $cfg): never
     {
         self::$cfg = is_array($cfg['anthropic'] ?? null) ? $cfg['anthropic'] : [];
+        self::$oa = is_array($cfg['ai'] ?? null) ? $cfg['ai'] : [];
         Ctx::requireUser();
         if (!Ctx::isStaff()) throw new HttpError(403, 'Only CRDC staff can use the Homepage Design Studio', '42501');
         $b = Http::json();
@@ -467,13 +474,26 @@ final class Design
         return Ctx::isAdmin() || (Ctx::can('design.ai') && Ctx::can('design.edit'));
     }
 
+    /** Which AI writes designs: 'anthropic' (Claude), 'openai' (GPT) or null when no key is set. */
+    private static function provider(): ?string
+    {
+        $claude = trim((string) (self::$cfg['api_key'] ?? '')) !== '';
+        $gpt = trim((string) (self::$oa['api_key'] ?? '')) !== '';
+        if ($gpt && (!$claude || (self::$cfg['provider'] ?? '') === 'openai')) return 'openai';
+        return $claude ? 'anthropic' : null;
+    }
+
     private static function configured(): bool
     {
-        return trim((string) (self::$cfg['api_key'] ?? '')) !== '';
+        return self::provider() !== null;
     }
 
     private static function model(): string
     {
+        if (self::provider() === 'openai') {
+            $m = trim((string) (self::$oa['text_model'] ?? ''));
+            return preg_match('/^(gpt|o)[a-z0-9.-]{1,60}$/', $m) ? $m : 'gpt-6.3-astra';
+        }
         $m = trim((string) (self::$cfg['model'] ?? ''));
         return preg_match('/^claude-[a-z0-9.-]{1,60}$/', $m) ? $m : 'claude-opus-5-5';
     }
@@ -493,7 +513,7 @@ final class Design
 
     private static function status(): array
     {
-        return ['configured' => self::configured(), 'allowed' => self::allowed(), 'admin' => Ctx::isAdmin(), 'provider' => 'anthropic',
+        return ['configured' => self::configured(), 'allowed' => self::allowed(), 'admin' => Ctx::isAdmin(), 'provider' => self::provider(),
             'model' => self::configured() ? self::model() : null, 'used' => self::used(), 'limit' => self::limit()];
     }
 
@@ -522,7 +542,7 @@ final class Design
     private static function ai(array $b): array
     {
         if (!self::allowed()) throw new HttpError(403, 'You do not have permission to use the AI design assistant. Ask the administrator for "AI design assistant" in Homepage Design Studio.', '42501');
-        if (!self::configured()) throw new HttpError(503, 'The AI design assistant is not set up yet. The administrator needs to add a Claude API key to the server settings.', 'AI_NOT_CONFIGURED');
+        if (!self::configured()) throw new HttpError(503, 'The AI design assistant is not set up yet. The administrator needs to add a Claude or OpenAI API key to the server settings.', 'AI_NOT_CONFIGURED');
         $prompt = trim((string) ($b['prompt'] ?? ''));
         if (mb_strlen($prompt) < 3) throw new HttpError(400, 'Describe the design you want', 'P0001');
         if (mb_strlen($prompt) > 2000) throw new HttpError(400, 'The request is too long (2,000 characters at most)', 'P0001');
@@ -531,16 +551,17 @@ final class Design
 
         $jobId = Db::uuid();
         $model = self::model();
-        Db::tx(function () use ($jobId, $model, $prompt) {
+        $provider = (string) self::provider();
+        Db::tx(function () use ($jobId, $model, $prompt, $provider) {
             Db::run("INSERT IGNORE INTO counters (name, value) VALUES ('ai:lock', 0)");
             Db::run("SELECT value FROM counters WHERE name = 'ai:lock' FOR UPDATE");
             $limit = self::limit();
             if (self::used() >= $limit) throw new HttpError(429, "The monthly limit of AI design requests ($limit) has been reached. The administrator can raise it.", 'AI_LIMIT');
-            Db::run("INSERT INTO ai_jobs (id, user_id, kind, provider, model, prompt, status) VALUES (?,?,'design','anthropic',?,?,'ok')", [$jobId, Ctx::uid(), $model, $prompt]);
+            Db::run("INSERT INTO ai_jobs (id, user_id, kind, provider, model, prompt, status) VALUES (?,?,'design',?,?,?,'ok')", [$jobId, Ctx::uid(), $provider, $model, $prompt]);
         });
         $t0 = microtime(true);
         try {
-            [$summary, $proposal] = self::callClaude($model, $prompt, $current);
+            [$summary, $proposal] = $provider === 'openai' ? self::callOpenAi($model, $prompt, $current) : self::callClaude($model, $prompt, $current);
         } catch (HttpError $e) {
             Db::run("UPDATE ai_jobs SET status = 'error', error = ?, seconds = ? WHERE id = ?", [mb_substr($e->getMessage(), 0, 500), round(microtime(true) - $t0, 1), $jobId]);
             Activity::log(['action' => 'design.ai', 'section' => 'design', 'entity' => 'ai_jobs', 'entity_id' => $jobId, 'outcome' => 'failed', 'detail' => ['prompt' => mb_substr($prompt, 0, 300), 'error' => $e->getMessage()]]);
@@ -548,7 +569,7 @@ final class Design
         }
         $design = self::keepWhatAiMayNotChange($current, self::clean($proposal));
         Db::run('UPDATE ai_jobs SET seconds = ? WHERE id = ?', [round(microtime(true) - $t0, 1), $jobId]);
-        Activity::log(['action' => 'design.ai', 'section' => 'design', 'entity' => 'ai_jobs', 'entity_id' => $jobId, 'detail' => ['prompt' => mb_substr($prompt, 0, 300), 'model' => $model]]);
+        Activity::log(['action' => 'design.ai', 'section' => 'design', 'entity' => 'ai_jobs', 'entity_id' => $jobId, 'detail' => ['prompt' => mb_substr($prompt, 0, 300), 'model' => $model, 'provider' => $provider]]);
         return ['job_id' => $jobId, 'summary' => $summary, 'design' => $design, 'model' => $model, 'used' => self::used(), 'limit' => self::limit()];
     }
 
@@ -619,6 +640,68 @@ Rules:
 Answer with JSON: {"summary": "2-6 short sentences for the staff member: what you changed and why, and anything they need to do", "design_json": "the complete design as a JSON string"}.
 TXT;
 
+    private const SCHEMA = [
+        'type' => 'object', 'additionalProperties' => false, 'required' => ['summary', 'design_json'],
+        'properties' => ['summary' => ['type' => 'string'], 'design_json' => ['type' => 'string']],
+    ];
+
+    private static function userMessage(array $current, string $prompt): string
+    {
+        return "Current homepage design:\n" . json_encode($current, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)
+            . "\n\nRequest from " . (Ctx::isAdmin() ? 'the administrator' : 'a staff member') . ":\n" . $prompt;
+    }
+
+    /** Read the {"summary", "design_json"} answer. Returns [summary, design array]. */
+    private static function readAnswer(string $text): array
+    {
+        $j = json_decode($text, true);
+        $design = is_array($j) && is_string($j['design_json'] ?? null) ? json_decode($j['design_json'], true) : null;
+        if (!is_array($design) || !is_array($design['sections'] ?? null)) throw new HttpError(502, 'The AI answer could not be read. Please try again.', 'AI_FAILED');
+        $summary = self::str($j['summary'] ?? '', 2000, true) ?? 'Here is a proposed design.';
+        return [$summary, $design];
+    }
+
+    /** Ask OpenAI GPT (Responses API, structured output) for a design. Returns [summary, design array]. */
+    private static function callOpenAi(string $model, string $prompt, array $current): array
+    {
+        $body = [
+            'model' => $model,
+            'max_output_tokens' => 16000,
+            'store' => false,
+            'input' => [['role' => 'system', 'content' => self::SYSTEM], ['role' => 'user', 'content' => self::userMessage($current, $prompt)]],
+            'text' => ['format' => ['type' => 'json_schema', 'name' => 'homepage_design', 'strict' => true, 'schema' => self::SCHEMA]],
+        ];
+        $effort = (string) (self::$oa['text_effort'] ?? '');
+        if (in_array($effort, ['minimal', 'low', 'medium', 'high'], true)) $body['reasoning'] = ['effort' => $effort];
+        $headers = ['Authorization: Bearer ' . trim((string) self::$oa['api_key']), 'Content-Type: application/json'];
+        @set_time_limit(240);
+        $res = Net::request('POST', (string) (self::$oa['text_base_url'] ?? self::OPENAI_URL), $headers, json_encode($body, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), 200);
+        $out = json_decode($res['body'], true);
+        if ($res['status'] < 200 || $res['status'] >= 300) {
+            $msg = is_array($out) ? (string) ($out['error']['message'] ?? '') : '';
+            error_log('[crdc] AI design (OpenAI) failed: HTTP ' . $res['status'] . ' ' . mb_substr($msg ?: $res['body'], 0, 300));
+            throw new HttpError(502, match (true) {
+                $res['status'] === 401 || $res['status'] === 403 => 'The OpenAI API key in the server settings was refused. The administrator needs to check it.',
+                $res['status'] === 429 => 'The AI service is busy or the account has no credit left. Try again later.',
+                $res['status'] === 400 && $msg !== '' => 'The AI service could not do this: ' . mb_substr($msg, 0, 300),
+                default => 'The AI service did not answer correctly (' . $res['status'] . '). Try again in a moment.',
+            }, 'AI_FAILED');
+        }
+        if (is_array($out) && ($out['status'] ?? '') === 'incomplete') {
+            if (($out['incomplete_details']['reason'] ?? '') === 'max_output_tokens') throw new HttpError(502, 'The AI answer was too long. Try a smaller change.', 'AI_FAILED');
+            throw new HttpError(422, 'The AI declined this request. Try describing the design differently.', 'AI_REFUSED');
+        }
+        $text = '';
+        foreach (is_array($out['output'] ?? null) ? $out['output'] : [] as $item) {
+            if (($item['type'] ?? '') !== 'message') continue;
+            foreach (is_array($item['content'] ?? null) ? $item['content'] : [] as $part) {
+                if (($part['type'] ?? '') === 'refusal') throw new HttpError(422, 'The AI declined this request. Try describing the design differently.', 'AI_REFUSED');
+                if (($part['type'] ?? '') === 'output_text') $text .= (string) ($part['text'] ?? '');
+            }
+        }
+        return self::readAnswer($text);
+    }
+
     /** Ask Claude for a design. Returns [summary, design array]. */
     private static function callClaude(string $model, string $prompt, array $current): array
     {
@@ -629,13 +712,9 @@ TXT;
             'system' => self::SYSTEM,
             'output_config' => [
                 'effort' => $effort,
-                'format' => ['type' => 'json_schema', 'schema' => [
-                    'type' => 'object', 'additionalProperties' => false, 'required' => ['summary', 'design_json'],
-                    'properties' => ['summary' => ['type' => 'string'], 'design_json' => ['type' => 'string']],
-                ]],
+                'format' => ['type' => 'json_schema', 'schema' => self::SCHEMA],
             ],
-            'messages' => [['role' => 'user', 'content' => "Current homepage design:\n" . json_encode($current, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)
-                . "\n\nRequest from " . (Ctx::isAdmin() ? 'the administrator' : 'a staff member') . ":\n" . $prompt]],
+            'messages' => [['role' => 'user', 'content' => self::userMessage($current, $prompt)]],
         ];
         $headers = ['x-api-key: ' . trim((string) self::$cfg['api_key']), 'anthropic-version: 2026-10-21', 'content-type: application/json'];
         // If the model declines for policy reasons, the API itself retries on a fallback model (set 'fallbacks' => false to turn off).
@@ -658,10 +737,6 @@ TXT;
         if ($stop === 'max_tokens') throw new HttpError(502, 'The AI answer was too long. Try a smaller change.', 'AI_FAILED');
         $text = '';
         foreach (is_array($out['content'] ?? null) ? $out['content'] : [] as $blk) if (($blk['type'] ?? '') === 'text') $text .= (string) ($blk['text'] ?? '');
-        $j = json_decode($text, true);
-        $design = is_array($j) && is_string($j['design_json'] ?? null) ? json_decode($j['design_json'], true) : null;
-        if (!is_array($design) || !is_array($design['sections'] ?? null)) throw new HttpError(502, 'The AI answer could not be read. Please try again.', 'AI_FAILED');
-        $summary = self::str($j['summary'] ?? '', 2000, true) ?? 'Here is a proposed design.';
-        return [$summary, $design];
+        return self::readAnswer($text);
     }
 }

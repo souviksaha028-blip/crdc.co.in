@@ -389,7 +389,7 @@ function themePane() {
 function aiPane() {
   const a = S.ai;
   if (!a) { loadAi(); return '<p class="muted">Loading…</p>'; }
-  if (!a.configured) return `<p class="notice info">The AI design assistant is not set up yet.${ctx.isAdmin() ? ' Add a Claude API key to the server settings file (crdc-config.php, outside public_html): <code>\'anthropic\' => [\'api_key\' => \'sk-ant-…\']</code>. The key stays on the server; it is never sent to browsers.' : ' The administrator needs to add a Claude API key to the server settings.'}</p>`;
+  if (!a.configured) return `<p class="notice info">The AI design assistant is not set up yet.${ctx.isAdmin() ? ' Add a Claude or OpenAI API key to the server settings file (crdc-config.php, outside public_html): <code>\'anthropic\' => [\'api_key\' => \'sk-ant-…\']</code> or <code>\'ai\' => [\'api_key\' => \'sk-…\']</code>. The key stays on the server; it is never sent to browsers.' : ' The administrator needs to add a Claude or OpenAI API key to the server settings.'}</p>`;
   if (!canAi()) return '<p class="notice info">Using the AI design assistant needs “AI design assistant” in Homepage Design Studio, from the administrator.</p>';
   const p = S.proposal;
   return `<p class="small muted">Describe the homepage you want. The assistant (${esc(a.model)}) proposes layout, colours, fonts, backgrounds and spacing. You see it in the preview first; nothing changes until you apply it${ctx.isAdmin() ? ' and publish' : ', save it and the administrator approves it'}.</p>

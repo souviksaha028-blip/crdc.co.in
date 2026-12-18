@@ -1495,6 +1495,37 @@ await step('Homepage Design Studio: AI design assistant proposes (Claude, key on
   assert.equal(Number(await mysql("SELECT COUNT(*) FROM audit_log WHERE action = 'design.ai'")), 4);
 });
 
+await step('Homepage Design Studio: the AI design assistant also works with only an OpenAI (GPT) key', async () => {
+  const fs = await import('node:fs');
+  const cfgFile = process.env.CRDC_CONFIG;
+  let bump = Date.now() / 1000 + 10;
+  const settle = () => { bump += 10; fs.utimesSync(cfgFile, bump, bump); return new Promise((r) => setTimeout(r, 2300)); };   // PHP's file cache rechecks the settings file's time every 2 seconds
+  const orig = fs.readFileSync(cfgFile, 'utf8');
+  assert.ok(orig.includes("'anthropic' => ['api_key' => 'sk-ant-test'"));
+  fs.writeFileSync(cfgFile, orig.replace("'anthropic' => ['api_key' => 'sk-ant-test'", "'anthropic' => ['api_key' => ''"));
+  await settle();
+  try {
+    const pub = await homeDesign();
+    const s0 = ok(await design(nina, { action: 'status' }));
+    assert.equal(s0.configured, true); assert.equal(s0.provider, 'openai'); assert.equal(s0.model, 'gpt-6.3-astra');
+    assert.ok(!JSON.stringify(s0).includes('sk-test'), 'the key never leaves the server');
+    const r = ok(await design(nina, { action: 'ai', prompt: 'Darker and calmer', design: pub }));
+    assert.match(r.summary, /GPT/); assert.equal(r.model, 'gpt-6.3-astra');
+    assert.equal(r.design.sections[0].id, 'gpt-intro');
+    assert.equal(r.design.theme.colors.text, undefined, 'unsafe values are dropped');
+    assert.equal(r.design.sections.find((x) => x.id === 'gpt-pic').content.src, undefined, 'no invented pictures');
+    assert.equal(r.design.sections.find((x) => x.id === 'works').hidden, true, 'homepage sections are hidden, never deleted');
+    assert.deepEqual(r.design.sections.find((x) => x.id === 'opening'), pub.sections.find((x) => x.id === 'opening'), 'locked sections stay as they are');
+    assert.deepEqual(await homeDesign(), pub, 'a proposal is never published by itself');
+    assert.equal(st(await design(nina, { action: 'ai', prompt: 'please refuse this', design: pub })), 422, 'a refusal is shown');
+    assert.equal(await mysql(`SELECT provider FROM ai_jobs WHERE id = '${r.job_id}'`), 'openai');
+    fs.writeFileSync(cfgFile, orig.replace("'anthropic' => ['api_key' => 'sk-ant-test'", "'anthropic' => ['provider' => 'openai', 'api_key' => 'sk-ant-test'"));
+    await settle();
+    assert.equal(ok(await design(nina, { action: 'status' })).provider, 'openai', 'GPT can be chosen when both keys are set');
+  } finally { fs.writeFileSync(cfgFile, orig); await settle(); }
+  assert.equal(ok(await design(nina, { action: 'status' })).provider, 'anthropic', 'with both keys, Claude is used');
+});
+
 // ------------------------------------------------- booking availability (phase 7) --
 const consult = (c, body) => c.functions.invoke('consult', { body });
 const ist = (days = 0) => new Date(Date.now() + days * 86400e3).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
