@@ -1,4 +1,4 @@
-// FILE #727 · Creative Editor: uploads through the editor into the Media Library · see docs/FILE-MAP.md
+// FILE #727 · Creative Editor: uploads through the editor into the Media Library, and choosing from it · see docs/FILE-MAP.md
 /* ==========================================================================
    Every image or video uploaded in the administration goes through here:
 
@@ -11,6 +11,11 @@
      4. both are registered in the Media Library (functions/v1/media), which
         records who uploaded them, for which section, and where they are used.
 
+   Every upload field in the administration offers two ways (pickAndUpload):
+   "Upload a new file" or "Choose from the Media Library" (a file already
+   there is used as it is, without uploading it again). Progress, errors and
+   Retry are shown by js/uploads.js.
+
    Nothing reaches the public website here: the file is only placed in the
    draft being edited, and the administrator approves the draft.
    ========================================================================== */
@@ -18,6 +23,7 @@ import { CONFIG } from '../config.js';
 import { supabase, invoke } from '../database.js';
 import { ctx } from '../admin/shell.js';
 import { esc, toast } from '../components.js';
+import { sendFile, trayLine, withRetry } from '../uploads.js';
 
 export const MAX_IMAGE_MB = CONFIG.MAX_UPLOAD_MB;
 export const MAX_VIDEO_MB = 150;
@@ -34,25 +40,7 @@ const safe = (n) => String(n || 'file').toLowerCase().replace(/[^a-z0-9._-]+/g, 
 const extFor = (mime) => ({ 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'video/webm': 'webm', 'video/mp4': 'mp4' }[mime] || 'bin');
 
 /* --------------------------------------------------------- upload tray -- */
-let tray;
-function trayItem(name) {
-  if (!tray || !document.body.contains(tray)) {
-    tray = document.createElement('section'); tray.className = 'up-tray'; tray.setAttribute('aria-live', 'polite');
-    tray.innerHTML = '<header><span>Uploads</span><button type="button" aria-label="Close">✕</button></header><div></div>';
-    tray.querySelector('button').onclick = () => tray.remove();
-    document.body.appendChild(tray);
-    loadEditorCss();
-  }
-  const el = document.createElement('div'); el.className = 'up-item';
-  el.innerHTML = `<span>${esc(name)}</span><progress max="100" value="0"></progress><small>Waiting…</small>`;
-  tray.lastElementChild.appendChild(el);
-  return {
-    // p: the whole job (bar); pct: the real upload percentage of the file being sent now (from the browser's upload events).
-    progress: (p, note, pct) => { el.querySelector('progress').value = p; el.querySelector('small').textContent = note ? (pct == null ? note : `${note} – ${Math.round(pct)}%`) : `${Math.round(p)}%`; },
-    done: (note = 'Upload complete ✓ Saved in the Media Library') => { el.classList.add('done'); el.querySelector('progress').value = 100; el.querySelector('small').textContent = note; setTimeout(() => { el.remove(); if (tray && !tray.lastElementChild.children.length) tray.remove(); }, 4000); },
-    fail: (msg) => { el.classList.add('err'); el.querySelector('small').textContent = msg; },
-  };
-}
+const trayItem = (name) => trayLine(name);
 let cssP;
 export function loadEditorCss() {
   if (!cssP) cssP = new Promise((res) => {
@@ -68,25 +56,11 @@ export async function putFile(path, blob, onProgress) {
   const db = await supabase();
   const { data: { session } } = await db.auth.getSession();
   if (!session) throw new Error('Please sign in again');
-  const target = `${CONFIG.SUPABASE_URL}/storage/v1/object/${CONFIG.MEDIA_BUCKET}/${path.split('/').map(encodeURIComponent).join('/')}`;
-  await new Promise((resolve, reject) => {
-    const x = new XMLHttpRequest();
-    x.open('POST', target);
-    x.setRequestHeader('Authorization', `Bearer ${session.access_token}`);
-    x.setRequestHeader('apikey', CONFIG.SUPABASE_ANON_KEY);
-    x.setRequestHeader('x-upsert', 'false');
-    x.setRequestHeader('Content-Type', blob.type || 'application/octet-stream');
-    x.upload.onprogress = (e) => e.lengthComputable && onProgress?.(e.loaded / e.total * 100);
-    x.onload = () => {
-      if (x.status >= 200 && x.status < 300) return resolve();
-      let m = `Upload failed (${x.status})`;
-      try { const j = JSON.parse(x.responseText); m = j.message || j.error || m; } catch { /* keep */ }
-      if (x.status === 403) m = 'You do not have permission to upload this file. Ask the administrator for the "Upload" (and video) permission in Creative Editor & Media Library.';
-      reject(new Error(m));
-    };
-    x.onerror = () => reject(new Error('The upload was interrupted. Check the connection and try again.'));
-    x.send(blob);
-  });
+  try { await sendFile({ bucket: CONFIG.MEDIA_BUCKET, path, blob, token: session.access_token, onProgress }); }
+  catch (err) {
+    if (err.status === 403) err.message = 'You do not have permission to upload this file. Ask the administrator for the "Upload" (and video) permission in Creative Editor & Media Library.';
+    throw err;
+  }
   return db.storage.from(CONFIG.MEDIA_BUCKET).getPublicUrl(path).data.publicUrl;
 }
 
@@ -158,16 +132,16 @@ export async function uploadMedia(files, { section = '', editor = true } = {}) {
     const line = trayItem(it.name);
     try {
       const meta = { title: d.title, alt: d.alt, caption: d.caption, hasEdit: !!(d.blob || d.poster) };
-      const original = await saveOriginal(it.file, it.kind, section, meta, line);
+      const original = await withRetry(line, () => saveOriginal(it.file, it.kind, section, meta, line));
       let edited = null; let poster = null;
-      if (d.blob) edited = await saveDerivative(d.blob, original, 'edited', section, d.recipe, meta, line, d.poster ? 50 : 60);
-      if (d.poster) poster = await saveDerivative(d.poster, original, 'poster', section, null, meta, line, 80);
+      if (d.blob) edited = await withRetry(line, () => saveDerivative(d.blob, original, 'edited', section, d.recipe, meta, line, d.poster ? 50 : 60));
+      if (d.poster) poster = await withRetry(line, () => saveDerivative(d.poster, original, 'poster', section, null, meta, line, 80));
       if (it.kind === 'video' && d.render === 'server' && d.recipe) {
         media('render', { id: original.id, recipe: d.recipe }).then(() => toast('The edited video is being prepared on the server. It appears in the Media Library when ready.')).catch(() => {});
       }
       line.done(edited ? 'Upload complete ✓ Original and edited version saved' : 'Upload complete ✓ Saved in the Media Library');
       out.push(result(original, edited, poster, d, it.kind));
-    } catch (e) { line.fail(e.message); throw e; }
+    } catch (e) { if (!e.cancelled) line.fail(e.message); throw e; }
   }
   return out;
 }
@@ -190,10 +164,119 @@ export function chooseFiles(accept, multiple = false) {
   });
 }
 
-/** Pick and upload in one go (the upload buttons of every admin form). */
+/**
+ * The upload buttons of every admin form: "Upload a new file" or "Choose from the Media Library".
+ * Resolves to the same list either way (see uploadMedia); a file chosen from the library is used without uploading it again.
+ */
 export async function pickAndUpload(accept, { multiple = false, section = '' } = {}) {
+  let how = 'upload';
+  if (canMedia('library')) how = await askSource(accept, multiple);
+  if (how === 'library') {
+    const picked = await chooseFromLibrary({ accept, multiple });
+    if (picked !== 'upload') return picked || [];
+  }
+  if (how === null) return [];
   const files = await chooseFiles(accept, multiple);
   return files.length ? uploadMedia(files, { section }) : [];
+}
+
+const kindFor = (accept) => (/^image\//.test(accept || '') ? 'image' : /^video\//.test(accept || '') ? 'video' : '');
+const KIND_WORD = { image: 'picture', video: 'video', '': 'file' };
+
+/** Small question: upload a new file, or choose one already in the Media Library? Resolves 'upload', 'library' or null. */
+function askSource(accept, multiple) {
+  return loadUploadCss().then(() => new Promise((resolve) => {
+    const w = KIND_WORD[kindFor(accept)] + (multiple ? 's' : '');
+    const dl = document.createElement('dialog'); dl.className = 'ml-src';
+    dl.innerHTML = `<p>Add ${w}</p><div>
+      <button type="button" data-src="upload">⤒ Upload a new file<small>From this computer, tablet or phone</small></button>
+      <button type="button" data-src="library">▦ Choose from the Media Library<small>Use a file that is already uploaded, without uploading it again</small></button>
+      <button type="button" data-src="cancel">Cancel</button></div>`;
+    (([...document.querySelectorAll('dialog[open]')].pop()) || document.body).appendChild(dl);
+    const done = (v) => { dl.close(); dl.remove(); resolve(v); };
+    dl.addEventListener('click', (e) => { const b = e.target.closest('[data-src]'); if (b) done(b.dataset.src === 'cancel' ? null : b.dataset.src); });
+    dl.addEventListener('cancel', (e) => { e.preventDefault(); done(null); });
+    dl.showModal();
+  }));
+}
+function loadUploadCss() {
+  if (!loadUploadCss.p) loadUploadCss.p = new Promise((res) => {
+    const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = new URL('../../css/uploads.css', import.meta.url).href;
+    l.onload = res; l.onerror = res; document.head.appendChild(l);
+  });
+  return loadUploadCss.p;
+}
+
+/**
+ * Choose files already in the Media Library: previews, search, filters by type and section.
+ *   accept    'image/*', 'video/*' or '' (any file)
+ * Resolves to a list shaped like uploadMedia's result, null when closed, or 'upload' when the person
+ * prefers to upload a new file instead. Only people with "Media Library" permission see the library (checked by the server too).
+ */
+export async function chooseFromLibrary({ accept = '', multiple = false } = {}) {
+  if (!canMedia('library')) throw new Error('You do not have permission to open the Media Library.');
+  await loadUploadCss();
+  const fixed = kindFor(accept);
+  return new Promise((resolve) => {
+    const dl = document.createElement('dialog'); dl.className = 'ml-pick';
+    dl.innerHTML = `<header><strong>Choose from the Media Library</strong><button type="button" data-ml="upload">⤒ Upload a new file instead</button><button type="button" data-ml="close" aria-label="Close">✕</button></header>
+      <div class="ml-filters"><input type="search" data-mlq placeholder="Search by name, title, caption…" aria-label="Search the Media Library">
+        <select data-mlkind aria-label="Type" ${fixed ? 'disabled' : ''}><option value="">All types</option><option value="image">Pictures</option><option value="video">Videos</option><option value="document">Documents</option><option value="audio">Audio</option></select>
+        <select data-mlsec aria-label="Section"><option value="">All sections</option></select>
+        <select data-mlver aria-label="Versions"><option value="">Originals and edited versions</option><option value="original">Originals only</option></select></div>
+      <div class="ml-grid" data-mlgrid><p class="ml-empty">Loading…</p></div>
+      <footer><span data-mlcount></span><button type="button" data-ml="close">Cancel</button><button type="button" class="ml-go" data-ml="use" disabled>Use ${multiple ? 'selected files' : 'this file'}</button></footer>`;
+    (([...document.querySelectorAll('dialog[open]')].pop()) || document.body).appendChild(dl);
+    const $ = (q) => dl.querySelector(q);
+    if (fixed) $('[data-mlkind]').value = fixed;
+    let list = []; const chosen = new Map(); let timer = 0; let seq = 0;
+    const done = (v) => { dl.close(); dl.remove(); resolve(v); };
+    const tile = (a) => {
+      const ext = (a.path || a.name || '').split('.').pop().slice(0, 5);
+      const pic = a.kind === 'image' ? `<img class="ml-thumb" src="${esc(a.url)}" alt="" loading="lazy">`
+        : a.kind === 'video' ? `<video class="ml-thumb" src="${esc(a.url)}#t=0.5" muted preload="metadata" playsinline></video>`
+          : `<span class="ml-thumb">${esc(ext || a.kind)}</span>`;
+      const role = a.role && a.role !== 'original' ? a.role : 'original';
+      return `<button type="button" data-id="${esc(a.id)}" aria-pressed="${chosen.has(a.id)}" title="${esc(a.title || a.name || '')}">${pic}<span>${esc(a.title || a.name || ext)}</span><small>${esc(role)}${a.section ? ` · ${esc(a.section)}` : ''}${a.width ? ` · ${a.width}×${a.height}` : ''}</small></button>`;
+    };
+    const paint = () => {
+      const shown = $('[data-mlver]').value === 'original' ? list.filter((a) => !a.original_id) : list;
+      $('[data-mlgrid]').innerHTML = shown.map(tile).join('') || '<p class="ml-empty">Nothing matches. Change the search or filters, or upload a new file.</p>';
+      $('[data-mlcount]').textContent = `${shown.length} file${shown.length === 1 ? '' : 's'}${chosen.size ? ` · ${chosen.size} selected` : ''}`;
+      $('[data-ml=use]').disabled = !chosen.size;
+    };
+    const load = async () => {
+      const my = ++seq;
+      try {
+        const res = await media('list', { kind: $('[data-mlkind]').value || undefined, q: $('[data-mlq]').value.trim() || undefined, section: $('[data-mlsec]').value || undefined, all_versions: true, limit: 300 });
+        if (my !== seq) return;
+        list = res.assets || [];
+        const sec = $('[data-mlsec]'); if (sec.options.length === 1) (res.sections || []).forEach((x) => sec.add(new Option(x, x)));
+        paint();
+      } catch (err) { $('[data-mlgrid]').innerHTML = `<p class="ml-empty">${esc(err.message)}</p>`; }
+    };
+    const use = () => done([...chosen.values()].map((a) => ({
+      url: a.url, kind: a.kind, asset_id: a.id, original_id: a.original_id || a.id, original_url: null, edited: a.role === 'edited', recipe: null,
+      poster: null, display: null, caption: a.caption || '', alt: a.alt || '', title: a.title || '', width: a.width, height: a.height, from_library: true,
+    })));
+    dl.addEventListener('click', (e) => {
+      const b = e.target.closest('button'); if (!b) return;
+      if (b.dataset.ml === 'close') return done(null);
+      if (b.dataset.ml === 'upload') return done('upload');
+      if (b.dataset.ml === 'use') return use();
+      const a = list.find((x) => x.id === b.dataset.id); if (!a) return;
+      if (chosen.has(a.id)) chosen.delete(a.id); else { if (!multiple) chosen.clear(); chosen.set(a.id, a); }
+      dl.querySelectorAll('.ml-grid [data-id]').forEach((t) => t.setAttribute('aria-pressed', String(chosen.has(t.dataset.id))));   // keep the tiles (double-click = use)
+      $('[data-mlcount]').textContent = $('[data-mlcount]').textContent.replace(/ · \d+ selected$/, '') + (chosen.size ? ` · ${chosen.size} selected` : '');
+      $('[data-ml=use]').disabled = !chosen.size;
+    });
+    dl.addEventListener('dblclick', (e) => { const b = e.target.closest('[data-id]'); if (b && !multiple) { const a = list.find((x) => x.id === b.dataset.id); if (a) { chosen.clear(); chosen.set(a.id, a); use(); } } });
+    dl.addEventListener('input', (e) => { if (e.target.matches('[data-mlq]')) { clearTimeout(timer); timer = setTimeout(load, 250); } });
+    dl.addEventListener('change', (e) => { if (e.target.matches('[data-mlkind],[data-mlsec]')) load(); if (e.target.matches('[data-mlver]')) paint(); });
+    dl.addEventListener('cancel', (e) => { e.preventDefault(); done(null); });
+    dl.showModal(); $('[data-mlq]').focus();
+    load();
+  });
 }
 
 /* ------------------------------------------------ edit something in use -- */
@@ -233,10 +316,10 @@ export async function editExisting(src, { section = '', kind = 'image', recipe =
   const line = trayItem(original.name || 'media');
   try {
     const meta = { title: d.title, alt: d.alt, caption: d.caption, parent_id: asset.id };
-    const edited = d.blob ? await saveDerivative(d.blob, original, 'edited', section, d.recipe, meta, line, 0) : null;
-    const poster = d.poster ? await saveDerivative(d.poster, original, 'poster', section, null, meta, line, 50) : null;
+    const edited = d.blob ? await withRetry(line, () => saveDerivative(d.blob, original, 'edited', section, d.recipe, meta, line, 0)) : null;
+    const poster = d.poster ? await withRetry(line, () => saveDerivative(d.poster, original, 'poster', section, null, meta, line, 50)) : null;
     if (original.kind === 'video' && d.render === 'server' && d.recipe) media('render', { id: original.id, recipe: d.recipe }).catch(() => {});
     line.done('Upload complete ✓ New edited version saved; the original is unchanged');
     return result(original, edited, poster, d, original.kind);
-  } catch (e) { line.fail(e.message); throw e; }
+  } catch (e) { if (!e.cancelled) line.fail(e.message); throw e; }
 }

@@ -5,9 +5,8 @@
    media pickers that upload to Supabase Storage, and simple tables.
    ========================================================================== */
 import { $, $$, esc, url, safeHTML, toast, showError, icon } from '../components.js';
-import { uploadFiles, signedUrl } from '../database.js';
+import { signedUrl } from '../database.js';
 import { hsnInput, wireHsnPicker } from '../hsn.js';
-import { CONFIG } from '../config.js';
 import { toolbarHTML, writeCommand } from '../editor/writing.js';
 import { pickAndUpload, editExisting, canMedia } from '../editor/media.js';
 
@@ -162,7 +161,7 @@ export function wireForm(box) {
       try {
         up.disabled = true;
         // Images open the Creative Editor first; documents are uploaded as they are.
-        const res = accept ? await pickAndUpload(accept, { section: sectionOf(up) }) : await uploadFiles(await pickFile('').then((f) => (f ? [f] : [])), { bucket: CONFIG.MEDIA_BUCKET });
+        const res = await pickAndUpload(accept || '', { section: sectionOf(up) });   // upload new, or choose from the Media Library
         const r = res[0];
         if (r) {
           const inp = up.parentElement.querySelector('input'); inp.value = r.url;

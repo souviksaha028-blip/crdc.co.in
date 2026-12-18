@@ -2071,7 +2071,14 @@ await step('teacher role: approval, assignment, "Class completed" only by the as
 await step('no answer from the client: completed automatically after the set days; a reported problem is not', async () => {
   if (!(await bob.auth.getSession()).data.session) ok(await bob.auth.signInWithPassword({ email: 'bob@example.com', password: pw }));
   const made = [];
-  for (const t of p4Slots.slice(1, 3)) {
+  // Fresh open slots: earlier steps hold some of p4Slots (an online hold on p4Slots[1] may still be live)
+  const free = [];
+  for (let d = 2; d <= 13 && free.length < 2; d++) {
+    const s = ok(await anon.rpc('get_available_slots', { p_service: p4.id, p_date: ist(d) }));
+    if (s.length) free.push(s[0].starts_at);
+  }
+  assert.equal(free.length, 2, 'two open slots on different days');
+  for (const t of free) {
     const r = ok(await hold(bob, { service_id: p4.id, starts_at: t, mode: 'in_person', city_id: kolkata, name: 'Bob' }));
     await payHold(bob, r); made.push(r.booking.id);
     ok(await consult(boss, { action: 'assign', booking_id: r.booking.id, consultant_id: emmaCon.id }));

@@ -9,8 +9,7 @@
    the receipt the client uploads, confirm it, and move the work through its
    stages (with progress updates for commissions). */
 import { $, $$, esc, url, money, fmtDate, statusBadge, statusLabel, toast, showError, confirmDialog, dialog } from '../components.js';
-import { must, invoke, getSetting } from '../database.js';
-import { CONFIG } from '../config.js';
+import { must, invoke, getSetting, uploadFiles } from '../database.js';
 import { STAGE_LABEL, stagesFor, isMade, paymentSummary, PART_LABEL } from '../fulfil.js';
 import { hsnInput, gstSelect, gstBreakup, STATES, UNITS, wireHsnPicker, cleanCode, GSTIN_RE, roundRupee } from '../hsn.js';
 import { ctx, area } from './shell.js';
@@ -334,12 +333,10 @@ function wireRefUpload(d, r) {
     const inp = e.target.closest('[data-pj-addref]'); if (!inp) return;
     const list = $('[data-pj-refs]', d);
     try {
-      for (const f of [...inp.files]) {
-        if (f.size > CONFIG.MAX_UPLOAD_MB * 1048576) throw new Error(`${f.name} is larger than ${CONFIG.MAX_UPLOAD_MB} MB`);
-        const path = `requests/${r.id}/ref-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}-${f.name.toLowerCase().replace(/[^a-z0-9._-]+/g, '-').slice(-60)}`;
-        must(await ctx.db.storage.from(CONFIG.UPLOADS_BUCKET).upload(path, await f.arrayBuffer(), { contentType: f.type || 'application/octet-stream', upsert: false }));
+      // Each file shows its real upload percentage in the Uploads box, with Retry if it fails.
+      for (const up of await uploadFiles([...inp.files], { folder: `requests/${r.id}` })) {
         $('[data-none]', list)?.remove();
-        list.insertAdjacentHTML('beforeend', refItem({ path, name: f.name }, true));
+        list.insertAdjacentHTML('beforeend', refItem({ path: up.path, name: up.name }, true));
       }
       toast('Added. Save the project record to keep them.');
     } catch (err) { showError(err, $('[data-sp-status]', d)); }
@@ -390,13 +387,7 @@ async function fulfilmentClick(e, d, r, q) {
     if (!title && !body && !files.length) throw new Error('Write something or add a photo');
     const btn = e.target.closest('[data-up-post]'); btn.disabled = true; btn.textContent = 'Posting…';
     try {
-      const images = [];
-      for (const f of files) {
-        if (f.size > CONFIG.MAX_UPLOAD_MB * 1048576) throw new Error(`${f.name} is larger than ${CONFIG.MAX_UPLOAD_MB} MB`);
-        const path = `${r.user_id}/progress/${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}-${f.name.toLowerCase().replace(/[^a-z0-9._-]+/g, '-').slice(-60)}`;
-        must(await ctx.db.storage.from(CONFIG.UPLOADS_BUCKET).upload(path, await f.arrayBuffer(), { contentType: f.type || 'application/octet-stream', upsert: false }));
-        images.push({ path, name: f.name });
-      }
+      const images = (await uploadFiles(files, { folder: `${r.user_id}/progress` })).map((u) => ({ path: u.path, name: u.name }));
       must(await ctx.db.from('request_updates').insert({ request_id: r.id, title: title || null, body: body || null, images }));
     } finally { btn.disabled = false; btn.textContent = 'Post update'; }
     toast('Update posted. The client has been notified.', 'success'); return reopen();

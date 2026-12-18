@@ -17,7 +17,7 @@
 import { $, $$, esc, url, fmtDate, toast, showError, confirmDialog, dialog, qs } from '../components.js';
 import { ctx, area, setActions } from './shell.js';
 import { panel } from './ui.js';
-import { media, pickAndUpload, editExisting, canMedia, mayUploadVideo } from '../editor/media.js';
+import { media, uploadMedia, chooseFiles, editExisting, canMedia, mayUploadVideo } from '../editor/media.js';
 import { enhanceVideos } from '../editor/videoplay.js';
 
 const KINDS = [['', 'All'], ['image', 'Images'], ['video', 'Videos'], ['document', 'Documents']];
@@ -240,7 +240,8 @@ export async function render() {
   document.querySelector('[data-upload-new]')?.addEventListener('click', async () => {
     try {
       const accept = [canMedia('image') ? 'image/*' : '', mayUploadVideo() ? 'video/*' : ''].filter(Boolean).join(',');
-      const res = await pickAndUpload(accept, { multiple: true, section: 'media' });
+      const files = await chooseFiles(accept, true);   // this is the library itself: upload new files only
+      const res = files.length ? await uploadMedia(files, { section: 'media' }) : [];
       if (res.length) { toast(`${res.length} file${res.length === 1 ? '' : 's'} added to the library.`, 'success'); if (canMedia('library')) await load(); }
     } catch (err) { showError(err); }
   });

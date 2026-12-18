@@ -159,9 +159,10 @@ Colours, fonts, spacing, layout.
 | **404** | [`css/responsive.css`](../css/responsive.css) | Mobile / tablet sizes and printing | Used by every page | 2.7 KB |
 | **405** | [`css/customer.css`](../css/customer.css) | Sign-in screens, customer portal, printed invoices | 200s | 11.1 KB |
 | **406** | [`css/admin.css`](../css/admin.css) | Admin portal | 300s | 12.8 KB |
-| **407** | [`css/editor.css`](../css/editor.css) | CRDC Creative Editor (image, video, writing), Layers panel, canvas resize mode, touch layout and upload progress | Loaded on demand by #727 | 25.1 KB |
+| **407** | [`css/editor.css`](../css/editor.css) | CRDC Creative Editor (image, video, writing), Layers panel, canvas resize mode, touch layout (upload box moved to #410) | Loaded on demand by #727 | 24.3 KB |
 | **408** | [`css/design.css`](../css/design.css) | Homepage Design Studio: backgrounds, custom sections, preview marks | index.html, #733 | 2.9 KB |
 | **409** | [`css/studentcard.css`](../css/studentcard.css) | Student post homepage card, design editor, homepage slideshow | #611 | 4.9 KB |
+| **410** | [`css/uploads.css`](../css/uploads.css) | Uploads box (name, %, done, failed + Retry/Cancel) and the Media Library chooser | Loaded on demand by #536 | 6.3 KB |
 
 ## 5 · JAVASCRIPT — SHARED / CORE (500–599) — folder js/
 
@@ -172,7 +173,7 @@ Logic used by many pages.
 | **501** | [`js/config.js`](../js/config.js) | SETTINGS: Supabase URL & key, Razorpay key, currency, time zone | Public keys only — never put secret keys here | 1.9 KB |
 | **502** | [`js/main.js`](../js/main.js) | Starts every page; decides which code file a page loads |  | 3.0 KB |
 | **503** | [`js/components.js`](../js/components.js) | HEADER, MENU, FOOTER (links, footer text), pop-ups, helpers | Change menu/footer here | 20.0 KB |
-| **504** | [`js/database.js`](../js/database.js) | All reading/writing of data (Supabase) |  | 12.5 KB |
+| **504** | [`js/database.js`](../js/database.js) | All reading/writing of data (Supabase); visitor/customer uploads go through #536 with progress and Retry |  | 22.9 KB |
 | **505** | [`js/session.js`](../js/session.js) | Login session helpers |  | 1.9 KB |
 | **506** | [`js/fileopen.js`](../js/fileopen.js) | Opens private files (receipts, references) |  | 1.1 KB |
 | **507** | [`js/content.js`](../js/content.js) | STARTER CONTENT: texts of services, artworks, research, journal… | Used when no database data; also source for supabase/seed.sql | 62.3 KB |
@@ -194,6 +195,7 @@ Logic used by many pages.
 | **533** | [`js/studio.js`](../js/studio.js) | MY STUDIO: enrolment, work editor, preview, history, public profile | #211 | 23.6 KB |
 | **534** | [`js/bills.js`](../js/bills.js) | Draws a manual bill (GST tax invoice or non-GST bill) for screen and print | #732, customer/invoice.html?bill= | 2.0 KB |
 | **535** | [`js/design.js`](../js/design.js) | Draws the saved homepage design (order, hide, colours, backgrounds, custom sections, feeds) | #601, #733 | 22.2 KB |
+| **536** | [`js/uploads.js`](../js/uploads.js) | One upload engine for the whole site: real progress %, Uploads box, error shown, Retry/Cancel on failure | #504, #727 | 6.8 KB |
 
 ## 6 · JAVASCRIPT — PUBLIC PAGE CODE (600–699) — folder js/pages/
 
@@ -220,7 +222,7 @@ One file per group of public pages.
 | # | File | What it is | Edit / notes | Size |
 |---|---|---|---|---|
 | **701** | [`js/admin/shell.js`](../js/admin/shell.js) | Admin frame: login check, left menu, permissions | All 300s | 5.5 KB |
-| **702** | [`js/admin/ui.js`](../js/admin/ui.js) | Admin form/editor toolkit |  | 16.8 KB |
+| **702** | [`js/admin/ui.js`](../js/admin/ui.js) | Admin form/editor toolkit; every upload field offers Upload new file / Choose from Media Library |  | 20.8 KB |
 | **703** | [`js/admin/dashboard.js`](../js/admin/dashboard.js) | Dashboard | #302 | 5.0 KB |
 | **704** | [`js/admin/content.js`](../js/admin/content.js) | Content + Research editor | #303, #304 | 12.6 KB |
 | **705** | [`js/admin/bookings.js`](../js/admin/bookings.js) | Bookings | #305 | 7.6 KB |
@@ -245,7 +247,7 @@ One file per group of public pages.
 | **724** | [`js/editor/image.js`](../js/editor/image.js) | Image editor: crop, rotate, adjust, filters, background, text & shapes, Layers panel (rename, reorder, hide, opacity, mask, invert, merge down, duplicate, delete), blur brush, mask brush, resize/stretch handles, touch and pen gestures, drag-to-resize canvas, select & cut, AI Image Assistant, compare | #723 | 92.6 KB |
 | **725** | [`js/editor/video.js`](../js/editor/video.js) | Video editor: trim, crop, colour, speed, sound, title, cover, display mode, render | #723 | 22.4 KB |
 | **726** | [`js/editor/writing.js`](../js/editor/writing.js) | Writing editor: toolbar, styles, tables, media, full-screen writing workspace | Admin rich text fields | 14.1 KB |
-| **727** | [`js/editor/media.js`](../js/editor/media.js) | Uploads through the Creative Editor with real upload percentages ("Uploading edited image – 35%"); saves originals and edited versions | Every admin upload | 14.5 KB |
+| **727** | [`js/editor/media.js`](../js/editor/media.js) | Staff uploads: Upload new / Choose from Media Library (search, filters, previews, reuse without re-upload), real %, Retry; saves originals and edited versions | Every admin upload, #536 | 20.8 KB |
 | **728** | [`js/admin/custombooking.js`](../js/admin/custombooking.js) | Custom bookings: client, session, price & advance, private link actions, payments | #319 | 30.0 KB |
 | **729** | [`js/editor/videoplay.js`](../js/editor/videoplay.js) | Plays videos with their edit recipe and display mode on the website | Journal pages, approvals | 5.3 KB |
 | **730** | [`js/admin/collaborators.js`](../js/admin/collaborators.js) | Collaboration Management: profiles, story, photographs, rename & merge categories | #320 | 11.0 KB |

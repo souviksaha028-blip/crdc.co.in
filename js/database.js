@@ -344,12 +344,17 @@ export async function uploadFiles(files, { bucket = CONFIG.UPLOADS_BUCKET, folde
   const db = await supabase();
   const { data: { user } } = await db.auth.getUser();
   const folder = dir || (bucket === CONFIG.MEDIA_BUCKET ? new Date().toISOString().slice(0, 7) : (user ? user.id : 'anon'));
+  for (const f of files) if (f.size > CONFIG.MAX_UPLOAD_MB * 1024 * 1024) throw new Error(`${f.name} is larger than ${CONFIG.MAX_UPLOAD_MB} MB`);
+  // Each file gets a line in the Uploads box: its name, the real percentage sent, "Uploaded ✓", or the error with Retry.
+  const { sendFile, trayLine, withRetry } = await import('./uploads.js');
+  const { data: { session } } = await db.auth.getSession();
   const out = [];
   for (const f of files) {
-    if (f.size > CONFIG.MAX_UPLOAD_MB * 1024 * 1024) throw new Error(`${f.name} is larger than ${CONFIG.MAX_UPLOAD_MB} MB`);
     const safe = f.name.toLowerCase().replace(/[^a-z0-9._-]+/g, '-').slice(-80);
     const path = `${folder}/${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}-${safe}`;
-    must(await db.storage.from(bucket).upload(path, await f.arrayBuffer(), { contentType: f.type || 'application/octet-stream', upsert: false }));
+    const line = trayLine(f.name);
+    await withRetry(line, () => sendFile({ bucket, path, blob: f, token: session?.access_token, onProgress: (p) => line.progress(p, 'Uploading', p) }));
+    line.done('Upload complete ✓');
     out.push({ path, name: f.name, size: f.size, type: f.type, url: bucket === CONFIG.MEDIA_BUCKET ? db.storage.from(bucket).getPublicUrl(path).data.publicUrl : undefined });
   }
   return out;

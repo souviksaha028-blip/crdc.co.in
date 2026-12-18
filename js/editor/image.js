@@ -16,7 +16,7 @@ import * as P from './imagepipe.js';
 import { autosave } from './editor.js';
 import { esc, toast } from '../components.js';
 import { invoke } from '../database.js';
-import { putFile, media, canMedia, chooseFiles, measure } from './media.js';
+import { putFile, media, canMedia, chooseFiles, measure, chooseFromLibrary } from './media.js';
 
 const ASPECTS = [['free', 'Free'], ['original', 'Original'], ['1:1', '1:1'], ['4:5', '4:5'], ['3:4', '3:4'], ['2:3', '2:3'], ['3:2', '3:2'], ['4:3', '4:3'], ['16:9', '16:9'], ['9:16', '9:16']];
 const BG_MODES = [['original', 'Original'], ['transparent', 'Transparent'], ['color', 'Solid colour'], ['blur', 'Blurred'], ['image', 'Custom image']];
@@ -1051,19 +1051,9 @@ export async function mount({ d, side, rside, stage, bar, item, key }) {
   }
   async function libraryImage() {
     if (!canMedia('library')) return uploadImageFile();
-    let list = [];
-    try { list = (await media('list', { kind: 'image', limit: 120 })).assets || []; } catch (err) { toast(err.message, 'error'); }
-    const choice = await new Promise((resolve) => {
-      const dl = document.createElement('dialog'); dl.className = 'ce-libpick';
-      dl.innerHTML = `<header><strong>Choose a picture</strong><button type="button" data-up>Upload from this computer</button><button type="button" data-x aria-label="Close">✕</button></header>
-        <div class="ce-libgrid">${list.map((a) => `<button type="button" data-url="${esc(a.url)}" title="${esc(a.title || a.name || '')}"><img src="${esc(a.url)}" alt="" loading="lazy"><span>${esc(a.title || a.name || '')}</span></button>`).join('') || '<p class="ce-note">No pictures in the Media Library yet.</p>'}</div>`;
-      d.appendChild(dl);
-      const done = (v) => { dl.close(); dl.remove(); resolve(v); };
-      dl.addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; if ('x' in b.dataset) done(null); if ('up' in b.dataset) done('upload'); if (b.dataset.url) done(b.dataset.url); });
-      dl.addEventListener('cancel', (e) => { e.preventDefault(); done(null); });
-      dl.showModal();
-    });
-    return choice === 'upload' ? uploadImageFile() : choice;
+    let picked;
+    try { picked = await chooseFromLibrary({ accept: 'image/*' }); } catch (err) { toast(err.message, 'error'); return null; }
+    return picked === 'upload' ? uploadImageFile() : picked?.[0]?.url || null;
   }
   const pickImage = () => libraryImage();
 
