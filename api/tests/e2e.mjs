@@ -2537,6 +2537,9 @@ await step('staff book for a customer: cash or free, several dates, a year ahead
   const c = ok(await bkf(nina, { action: 'staff_create', service_id: pc.id, starts: [later.starts_at], name: 'Cash Client', email: 'cashclient@example.com', pay_method: 'cash', amount_paise: 50000 }));
   const cb = ok(await admin.from('bookings').select('status, payment_status, amount_paise').eq('id', c.bookings[0].id).single());
   assert.deepEqual([cb.status, cb.payment_status, cb.amount_paise], ['confirmed', 'unpaid', 50000], 'booked by staff, the cash still waits for confirmation');
+  // the client has no account: confirming their cash still records it and emails the invoice (found in acceptance testing)
+  ok(await bkf(nina, { action: 'cash_confirm', booking_id: c.bookings[0].id, amount_paise: 50000, receipt: 'R-18' }));
+  assert.equal(ok(await admin.from('bookings').select('payment_status').eq('id', c.bookings[0].id).single()).payment_status, 'paid');
   assert.equal(Number(await mysql(`SELECT COUNT(*) FROM audit_log WHERE action = 'booking.staff_created'`)), 2);
 });
 

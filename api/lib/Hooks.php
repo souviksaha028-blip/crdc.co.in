@@ -300,8 +300,10 @@ final class Hooks
         }
     }
 
-    public static function notify(string $userId, string $title, ?string $body, ?string $link): void
+    public static function notify(?string $userId, string $title, ?string $body, ?string $link): void
     {
+        // A booking made by staff for someone without an account has nobody to notify in the app (they get email).
+        if ($userId === null || $userId === '') return;
         Db::insertRow('notifications', ['id' => Db::uuid(), 'user_id' => $userId, 'title' => $title, 'body' => $body, 'link' => $link]);
     }
 
