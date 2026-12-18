@@ -34,6 +34,8 @@ export function blankRecipe() {
     layers: [],            // image layers {type:'image', src} and pieces cut/copied from the picture {type:'clip', shape, at}; x,y,w,h in 0..1 of the canvas
                            // Phase 6: the picture itself {type:'base'} and merged layers {type:'group', children:[…] in 0..1 of the group}.
                            // Every layer may carry its own adjust{}, effects{}, invert, blurs[] (blur brush strokes) and mask {strokes[], invert}.
+                           // output: { w, h, dpi, method, noise } Image size & resolution of the whole result (see resample)
+                           // Addendum B: empty layers {type:'paint'} and every layer's own edits[] (paint, eraser, blur, cut, fill, keep; see applyEdit).
     ops: [],               // clone strokes, removed / masked / replaced areas and carved areas, in 0..1 of the picture
   };
 }
@@ -41,7 +43,7 @@ export function blankRecipe() {
 /** Did the recipe change anything? */
 export function isEdited(r) {
   const b = blankRecipe();
-  const strip = (x) => JSON.stringify({ ...b, ...x, aspect: undefined, v: undefined, layers: (x.layers || []).filter((l) => !isDefaultBase(l)) });
+  const strip = (x) => JSON.stringify({ ...b, ...x, aspect: undefined, v: undefined, selections: undefined, layers: (x.layers || []).filter((l) => !isDefaultBase(l)) });
   return strip(r) !== strip(b);
 }
 
@@ -56,7 +58,7 @@ export const needsAlpha = (r) => r.opacity < 100 || r.background.mode === 'trans
 function baseLeavesGaps(r) {
   const f = findBase(r.layers); if (!f) return false;
   const l = f.layer, b = f.rect, e = 0.0005;
-  return !!(l.hidden || (l.opacity ?? 100) < 100 || l.mask || l.rotate || b.x > e || b.y > e || b.x + b.w < 1 - e || b.y + b.h < 1 - e);
+  return !!(l.hidden || (l.opacity ?? 100) < 100 || l.mask || l.rotate || (l.edits || []).some((x) => ['erase', 'clear', 'keep'].includes(x.op)) || b.x > e || b.y > e || b.x + b.w < 1 - e || b.y + b.h < 1 - e);
 }
 
 const clamp = (v) => (v < 0 ? 0 : v > 255 ? 255 : v);
@@ -469,7 +471,7 @@ function carve(c, o) {
 /** Every picture a recipe needs besides the original (image layers, replaced areas), by address. */
 export function assetsOf(r) {
   const out = new Set();
-  (r.layers || []).forEach((l) => l.type === 'image' && l.src && out.add(l.src));
+  eachLayer(r.layers, (l) => { if (l.type === 'image' && l.src) out.add(l.src); (l.edits || []).forEach((e) => e.op === 'image' && e.src && out.add(e.src)); });
   (r.ops || []).forEach((o) => o.src && out.add(o.src));
   return [...out];
 }
@@ -522,7 +524,7 @@ export function findBase(layers) {
 const colourOn = (l) => (l.adjust && Object.values(l.adjust).some((v) => v))
   || (l.effects && (l.effects.blur > 0 || l.effects.vignette > 0 || l.effects.grayscale || l.effects.bw || (l.effects.filter && l.effects.filter !== 'none')));
 /** Does a layer carry its own processing (colour, invert, blur strokes, mask)? */
-export const layerFx = (l) => !!(l.invert || l.blurs?.length || l.mask || colourOn(l));   // the picture's own colour is in r.adjust; copies of it carry their own
+export const layerFx = (l) => !!(l.invert || l.blurs?.length || l.edits?.length || l.mask || colourOn(l));   // the picture's own colour is in r.adjust; copies of it carry their own
 /** The picture layer exactly as an unedited picture would be (then nothing needs drawing again). */
 export const isDefaultBase = (l) => l?.type === 'base' && !l.x && !l.y && l.w === 1 && l.h === 1 && !l.rotate && !l.flipH && !l.flipV
   && (l.opacity ?? 100) === 100 && !l.hidden && !layerFx(l);
@@ -582,14 +584,69 @@ export function blurStroke(c, s) {
   tg.globalCompositeOperation = 'destination-in'; tg.drawImage(m, 0, 0);
   const g = c.getContext('2d'); g.save(); g.globalAlpha = (s.opacity ?? 100) / 100; g.drawImage(t, b.x, b.y); g.restore();
 }
+/* ------------------------------------------- edits on one layer -- */
+/**
+ * A layer's own edits, in order, in 0..1 of the layer's box (so they move, resize and rotate with it):
+ *   {op:'paint', pts, color, size, soft, opacity}   brush in a colour
+ *   {op:'erase', pts, size, soft, opacity}           eraser: makes the layer transparent under the stroke
+ *   {op:'blur', pts, size, strength, radius, soft, feather, opacity}
+ *   {op:'clear', sel, feather}                       Cut: the selected area becomes transparent
+ *   {op:'keep', sel, feather}                        everything outside the selection becomes transparent
+ *   {op:'fill', sel, color, opacity, feather}        fill the selected area with a colour
+ *   {op:'image', src, x, y, w, h, sel?}               a picture placed on the layer (in 0..1 of the layer)
+ * A brush stroke may carry `sel` too: then it changes nothing outside that selection.
+ * `sel` is {pts:[[x,y],…]}, a closed outline in 0..1 of the layer. Other layers are never touched.
+ */
+const selShape = (sel) => ({ type: 'poly', pts: sel.pts });
+/** Keep only what lies inside the selection on a canvas holding the area at offset ox, oy of a W×H layer. */
+function inside(g, sel, W, H, ox = 0, oy = 0) {
+  g.save(); g.globalCompositeOperation = 'destination-in'; g.fillStyle = '#fff'; shapePath(g, selShape(sel), W, H, ox, oy); g.fill(); g.restore();
+}
+export function applyEdit(c, e, assets = null) {
+  const W = c.width, H = c.height; const g = c.getContext('2d');
+  if (e.op === 'image') {   // a picture placed on this layer: x, y, w, h in 0..1 of the layer
+    const im = assets?.get(e.src); if (!im) return;
+    g.save(); if (e.sel) { shapePath(g, selShape(e.sel), W, H); g.clip(); }
+    g.globalAlpha = (e.opacity ?? 100) / 100; g.imageSmoothingQuality = 'high';
+    g.drawImage(im, e.x * W, e.y * H, e.w * W, e.h * H); g.restore();
+    return;
+  }
+  if (e.op === 'paint' || e.op === 'erase') {
+    const px = brushPx(e, W, H); const b = strokeBox(e.pts, W, H, Math.ceil(px.rad + px.feather * 2)); if (!b) return;
+    const m = strokeMask(e, W, H, b, px); const mg = m.getContext('2d');
+    if (e.sel) inside(mg, e.sel, W, H, b.x, b.y);
+    if (e.op === 'paint') { mg.save(); mg.globalCompositeOperation = 'source-in'; mg.fillStyle = e.color || '#000000'; mg.fillRect(0, 0, b.w, b.h); mg.restore(); }
+    g.save(); g.globalAlpha = (e.opacity ?? 100) / 100; g.globalCompositeOperation = e.op === 'erase' ? 'destination-out' : 'source-over';
+    g.drawImage(m, b.x, b.y); g.restore();
+    return;
+  }
+  if (e.op === 'blur') {
+    if (!e.sel) return blurStroke(c, e);
+    const t = canvas(W, H); t.getContext('2d').drawImage(c, 0, 0); blurStroke(t, e);
+    g.save(); shapePath(g, selShape(e.sel), W, H); g.clip(); g.clearRect(0, 0, W, H); g.drawImage(t, 0, 0); g.restore();
+    return;
+  }
+  if (!e.sel?.pts?.length) return;
+  const m = shapeMask(selShape(e.sel), W, H, featherPx(e, W, H));
+  if (e.op === 'fill') {
+    const mg = m.getContext('2d'); mg.save(); mg.globalCompositeOperation = 'source-in'; mg.fillStyle = e.color || '#ffffff'; mg.fillRect(0, 0, W, H); mg.restore();
+    g.save(); g.globalAlpha = (e.opacity ?? 100) / 100; g.drawImage(m, 0, 0); g.restore();
+  } else if (e.op === 'clear' || e.op === 'keep') {
+    g.save(); g.globalCompositeOperation = e.op === 'clear' ? 'destination-out' : 'destination-in'; g.drawImage(m, 0, 0); g.restore();
+  }
+}
+/** An empty layer (or any layer's own content without the picture) drawn at w×h, for thumbnails. */
+export function paintedCanvas(l, w, h, assets = null) { return processLayer(l, canvas(w, h), Math.max(1, Math.round(w)), Math.max(1, Math.round(h)), assets); }
+
 /** A layer mask: white = shows, transparent = hidden. Strokes hide, reveal or blur (soften) parts of it. */
 export function maskCanvas(mask, W, H) {
   const c = canvas(W, H); const g = c.getContext('2d');
   g.fillStyle = '#fff'; g.fillRect(0, 0, W, H);
   for (const s of mask?.strokes || []) {
-    if (s.mode === 'blur') { blurStroke(c, s); continue; }
+    if (s.mode === 'blur') { applyEdit(c, { ...s, op: 'blur' }); continue; }
     const px = brushPx(s, W, H); const b = strokeBox(s.pts, W, H, Math.ceil(px.rad + px.feather * 2)); if (!b) continue;
     const m = strokeMask(s, W, H, b, px);
+    if (s.sel) inside(m.getContext('2d'), s.sel, W, H, b.x, b.y);
     g.save(); g.globalAlpha = (s.opacity ?? 100) / 100;
     g.globalCompositeOperation = s.mode === 'reveal' ? 'source-over' : 'destination-out';
     g.drawImage(m, b.x, b.y); g.restore();
@@ -598,7 +655,7 @@ export function maskCanvas(mask, W, H) {
   return c;
 }
 /** The layer with its own processing, at W×H pixels: colour and effects, invert, blur strokes, then the mask. */
-function processLayer(l, src, W, H) {
+function processLayer(l, src, W, H, assets = null) {
   const c = canvas(W, H); const g = c.getContext('2d');
   g.imageSmoothingQuality = 'high'; g.drawImage(src, 0, 0, c.width, c.height);
   W = c.width; H = c.height;
@@ -623,16 +680,17 @@ function processLayer(l, src, W, H) {
     g.putImageData(id, 0, 0);
   }
   (l.blurs || []).forEach((s) => blurStroke(c, s));
+  (l.edits || []).forEach((e) => applyEdit(c, e, assets));
   if (l.mask) { g.save(); g.globalCompositeOperation = 'destination-in'; g.drawImage(maskCanvas(l.mask, W, H), 0, 0); g.restore(); }
   return c;
 }
 /** Processed image layers are kept for a while, so moving a layer does not redo its effects. */
 const fxCache = new Map();
-function processed(l, src, W, H) {
-  if (l.type !== 'image') return processLayer(l, src, W, H);
-  const key = `${l.src}|${W}x${H}|${JSON.stringify([l.adjust, l.effects, l.invert, l.blurs, l.mask])}`;
+function processed(l, src, W, H, assets = null) {
+  if (l.type !== 'image' && l.type !== 'paint') return processLayer(l, src, W, H, assets);
+  const key = `${l.type === 'paint' ? 'paint' : l.src}|${W}x${H}|${JSON.stringify([l.adjust, l.effects, l.invert, l.blurs, l.edits, l.mask])}|${(l.edits || []).filter((e) => e.op === 'image').map((e) => (assets?.get(e.src) ? 1 : 0)).join('')}`;
   if (fxCache.has(key)) { const v = fxCache.get(key); fxCache.delete(key); fxCache.set(key, v); return v; }
-  const c = processLayer(l, src, W, H);
+  const c = processLayer(l, src, W, H, assets);
   fxCache.set(key, c); if (fxCache.size > 24) fxCache.delete(fxCache.keys().next().value);
   return c;
 }
@@ -646,13 +704,15 @@ export function groupOf(items, W, H, name = 'Merged layer') {
   return { type: 'group', name, ...box, rotate: 0, opacity: 100, children };
 }
 
+const EMPTY = canvas(1, 1);   // an empty layer starts fully transparent
 /** Draw layers (picture, image layers, pieces of the picture, merged groups) onto a W×H canvas. */
 function drawLayers(g, W, H, list, ctx) {
   (list || []).forEach((l) => {
     if (l.hidden) return;
     const pw = Math.max(1, Math.round(Math.abs(l.w * W))), ph = Math.max(1, Math.round(Math.abs(l.h * H)));
-    let src = l.type === 'clip' ? ctx.clips.get(l) : l.type === 'base' ? ctx.base : l.type === 'group' ? groupCanvas(l, pw, ph, ctx) : ctx.assets?.get(l.src);
-    if (src && layerFx(l)) { const k = Math.min(1, 6000 / Math.max(pw, ph)); src = processed(l, src, pw * k, ph * k); }
+    let src = l.type === 'clip' ? ctx.clips.get(l) : l.type === 'base' ? ctx.base : l.type === 'group' ? groupCanvas(l, pw, ph, ctx) : l.type === 'paint' ? EMPTY : ctx.assets?.get(l.src);
+    if (l.type === 'paint' && !l.edits?.length) return;
+    if (src && layerFx(l)) { const k = Math.min(1, 6000 / Math.max(pw, ph)); src = processed(l, src, pw * k, ph * k, ctx.assets); }
     g.save();
     g.translate((l.x + l.w / 2) * W, (l.y + l.h / 2) * H);
     g.rotate((l.rotate || 0) * Math.PI / 180);
@@ -794,15 +854,94 @@ export function render(source, r, { maxSide = 0, bgImage = null, stage = 'all', 
   if (r.opacity < 100) {
     const o = canvas(W, H); const og = o.getContext('2d');
     og.globalAlpha = r.opacity / 100; og.drawImage(out, 0, 0);
-    return o;
+    out = o;
   }
-  // A saved size different from the canvas (preview at full size with a resize): the result is already at that size.
+  // Image size: the saved result is resampled to the chosen pixel size. The editor preview (maxSide set)
+  // keeps the canvas size so the handles and guides stay where they are; the Crop panel shows the saved size.
+  if (r.output?.w && r.output?.h && stage !== 'geometry' && !maxSide) {
+    const t = outputSize(r, C);
+    const k = Math.min(1, MAX_OUTPUT / Math.max(t.w, t.h));
+    const tw = Math.max(1, Math.round(t.w * k)), th = Math.max(1, Math.round(t.h * k));
+    if (tw !== out.width || th !== out.height) out = resample(out, tw, th, r.output.method, r.output.noise);
+  }
   return out;
 }
 
-/** Canvas → Blob (PNG when transparency is needed, else JPEG). */
-export function toBlob(c, alpha, quality = 0.9) {
-  return new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error('The image could not be saved'))), alpha ? 'image/png' : 'image/jpeg', quality));
+
+/* ------------------------------------------------- image size -- */
+/** Largest side of a saved picture, in pixels. */
+export const MAX_OUTPUT = 12000;
+/** The saved pixel size: r.output was chosen for a canvas of r.output.from, so it follows later canvas changes. */
+export function outputSize(r, C) {
+  const o = r.output || {};
+  if (!o.w || !o.h) return { w: C.w, h: C.h };
+  const fw = o.from?.w || C.w, fh = o.from?.h || C.h;
+  return { w: Math.max(1, Math.round(o.w * C.w / fw)), h: Math.max(1, Math.round(o.h * C.h / fh)) };
+}
+export const RESAMPLE = [['auto', 'Automatic'], ['details', 'Preserve details (enlargement)'], ['smooth', 'Bicubic smoother (enlargement)'],
+  ['sharp', 'Bicubic sharper (reduction)'], ['bicubic', 'Bicubic (smooth gradients)'], ['bilinear', 'Bilinear'], ['nearest', 'Nearest neighbour (hard edges)']];
+/** Resample a canvas to w×h. method: one of RESAMPLE; noise 0..100 softens grain after "Preserve details". */
+export function resample(src, w, h, method = 'auto', noise = 0) {
+  const up = w * h > src.width * src.height;
+  const m = method === 'auto' ? (up && w / src.width > 1.5 ? 'details' : up ? 'smooth' : 'sharp') : method;
+  let cur = src;
+  // Large reductions in halving steps keep fine lines (one big step drops pixels).
+  if (!up && m !== 'nearest') {
+    while (cur.width / 2 >= w && cur.height / 2 >= h) {
+      const t = canvas(Math.round(cur.width / 2), Math.round(cur.height / 2)); const tg = t.getContext('2d');
+      tg.imageSmoothingQuality = 'high'; tg.drawImage(cur, 0, 0, t.width, t.height); cur = t;
+    }
+  }
+  const c = canvas(w, h); const g = c.getContext('2d');
+  if (m === 'nearest') g.imageSmoothingEnabled = false; else g.imageSmoothingQuality = m === 'bilinear' ? 'low' : m === 'bicubic' ? 'medium' : 'high';
+  g.drawImage(cur, 0, 0, w, h);
+  if (m === 'details' || m === 'sharp' || (m === 'details' && noise)) {
+    const id = g.getImageData(0, 0, w, h); const S = Math.max(w, h) / 1000;
+    if (m === 'details' && noise > 0) blurPixels(id.data, w, h, noise / 100 * 1.5 * Math.max(1, S));
+    detail(id, w, h, m === 'details' ? 35 : 18, Math.max(1, 1.2 * S));
+    g.putImageData(id, 0, 0);
+  }
+  return c;
+}
+/** The saved file carries its resolution (DPI): JFIF density in a JPEG, a pHYs chunk in a PNG. */
+async function withDpi(blob, dpi) {
+  if (!(dpi > 0)) return blob;
+  const b = new Uint8Array(await blob.arrayBuffer()); const d = Math.max(1, Math.min(65535, Math.round(dpi)));
+  if (blob.type === 'image/jpeg' && b[0] === 0xff && b[1] === 0xd8) {
+    if (b[2] === 0xff && b[3] === 0xe0 && String.fromCharCode(...b.slice(6, 10)) === 'JFIF') {
+      b[13] = 1; b[14] = d >> 8; b[15] = d & 255; b[16] = d >> 8; b[17] = d & 255;
+      return new Blob([b], { type: blob.type });
+    }
+    const app0 = new Uint8Array([0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46, 0, 1, 1, 1, d >> 8, d & 255, d >> 8, d & 255, 0, 0]);
+    return new Blob([b.slice(0, 2), app0, b.slice(2)], { type: blob.type });
+  }
+  if (blob.type === 'image/png' && b[1] === 0x50) {
+    const ppm = Math.round(d / 0.0254); const chunk = new Uint8Array(21); const v = new DataView(chunk.buffer);
+    v.setUint32(0, 9); chunk.set([0x70, 0x48, 0x59, 0x73], 4); v.setUint32(8, ppm); v.setUint32(12, ppm); chunk[16] = 1;
+    v.setUint32(17, crc32(chunk.subarray(4, 17)));
+    // after the IHDR chunk (8-byte signature + 25 bytes), dropping any pHYs already there
+    let rest = b.slice(33); const out = [b.slice(0, 33), chunk];
+    for (let i = 0; i + 8 <= rest.length;) {
+      const len = new DataView(rest.buffer, rest.byteOffset + i).getUint32(0); const type = String.fromCharCode(...rest.slice(i + 4, i + 8));
+      if (type === 'pHYs') { rest = new Uint8Array([...rest.slice(0, i), ...rest.slice(i + 12 + len)]); break; }
+      if (type === 'IDAT') break; i += 12 + len;
+    }
+    out.push(rest);
+    return new Blob(out, { type: blob.type });
+  }
+  return blob;
+}
+let CRC;
+function crc32(u8) {
+  if (!CRC) { CRC = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; CRC[n] = c >>> 0; } }
+  let c = 0xffffffff; for (const x of u8) c = CRC[(c ^ x) & 255] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+/** Canvas → Blob (PNG when transparency is needed, else JPEG), with the resolution written into it when dpi is given. */
+export async function toBlob(c, alpha, quality = 0.9, dpi = 0) {
+  const b = await new Promise((res, rej) => c.toBlob((x) => (x ? res(x) : rej(new Error('The image could not be saved'))), alpha ? 'image/png' : 'image/jpeg', quality));
+  return withDpi(b, dpi);
 }
 
 /** Load an image from a File, Blob or address (same site, or a CORS-enabled one). */

@@ -14,7 +14,7 @@
    ========================================================================== */
 import * as P from './imagepipe.js';
 import { autosave } from './editor.js';
-import { esc, toast } from '../components.js';
+import { esc, toast, dialog } from '../components.js';
 import { invoke } from '../database.js';
 import { putFile, media, canMedia, chooseFiles, measure, chooseFromLibrary } from './media.js';
 
@@ -26,6 +26,7 @@ const ANCHORS = ['tl', 't', 'tr', 'l', 'c', 'r', 'bl', 'b', 'br'];
 const AI_IDEAS = ['Remove the background and preserve the sculpture', 'Make the lighting softer and warmer, like a gallery', 'Remove the object in the selected area and fill it naturally',
   'Extend the background naturally to fill the whole canvas', 'Clean up dust and scratches, keep every detail of the artwork'];
 const MAX_CANVAS = 12000;
+const SEL_TOOLS = [['rect', '▭ Rectangle'], ['ellipse', '◯ Ellipse'], ['free', '✎ Freehand'], ['poly', '⬠ Polygon'], ['octagon', 'Octagon'], ['triangle', '△ Triangle'], ['hexagon', '⬡ Hexagon'], ['star', '☆ Star']];
 const HANDLES = { nw: [-1, -1], n: [0, -1], ne: [1, -1], e: [1, 0], se: [1, 1], s: [0, 1], sw: [-1, 1], w: [-1, 0] };
 const month = () => new Date().toISOString().slice(0, 7);
 const safeName = (n) => String(n || 'image').toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^-+/, '').slice(-60) || 'image';
@@ -59,8 +60,11 @@ export async function mount({ d, side, rside, stage, bar, item, key }) {
   const assets = new Map();      // other pictures the recipe uses (image layers, replaced areas)
   const tools = { feather: 0, fill: '#ffffff', anchor: 'c', cvunit: 'px',
     bsize: 4, bstrength: 50, bradius: 30, bsoft: 60, bfeather: 20, bopac: 100,   // blur brush
-    msize: 5, msoft: 50, mopac: 100 };                                         // mask brush
+    msize: 5, msoft: 50, mopac: 100,                                           // mask brush
+    esize: 3, esoft: 30, eopac: 100,                                            // eraser
+    psize: 2, psoft: 20, popac: 100, pcolor: '#0d1530' };                       // paint brush
   let sel = null;                // the selection: a shape in 0..1 of the canvas (not part of the recipe)
+  let selBase = null;            // the selection as last applied: Cancel goes back to it
   let selTool = 'rect';
   let draft = null;              // a selection, brush stroke or handle drag in progress
   let layerSel = -1;             // selected layer (index in r.layers; the picture is a layer too)
@@ -72,7 +76,7 @@ export async function mount({ d, side, rside, stage, bar, item, key }) {
   let bgImage = null;
   const undo = []; const redo = [];
   let last = JSON.stringify(r);
-  let mode = 'view';           // view | crop | select | blur | maskhide | maskreveal | canvas
+  let mode = 'view';           // view | crop | select | paint | erase | blur | maskhide | maskreveal | canvas
   let selected = -1;
   let zoom = 0;                // 0 = fit
   let compare = false;
@@ -100,7 +104,10 @@ export async function mount({ d, side, rside, stage, bar, item, key }) {
       <p class="ce-sub">Final size (pixels)</p>
       <div class="ce-three"><input type="number" min="16" max="8000" data-rw placeholder="Width"><span>×</span><input type="number" min="16" max="8000" data-rh placeholder="Height"></div>
       <label class="ce-check"><input type="checkbox" data-rlock checked> Keep proportions</label>
-      <p class="ce-note" data-size></p>`, true)}
+      <p class="ce-note" data-size></p>
+      <p class="ce-sub">Whole image: size & resolution</p>
+      <div class="ce-chips"><button type="button" class="ce-chip ce-go" data-imgsize>Image size & DPI…</button></div>
+      <p class="ce-note" data-outsize></p>`, true)}
     ${group('light', 'Light & colour', `<p class="ce-note ce-for" data-fxfor></p>${P.ADJUST.map(([k, l]) => slider(`adjust.${k}`, l, -100, 100)).join('')}`)}
     ${group('effects', 'Effects & filters', `<p class="ce-note ce-for" data-fxfor></p>
       <div class="ce-chips">${P.FILTERS.map(([k, l]) => `<button type="button" class="ce-chip" data-filter="${k}">${l}</button>`).join('')}</div>
@@ -141,23 +148,32 @@ export async function mount({ d, side, rside, stage, bar, item, key }) {
       <div class="ce-chips"><button type="button" class="ce-chip" data-cvbg="transparent">Transparent</button></div>
       <p class="ce-note" data-cvsize></p>`)}
     ${group('select', 'Select & cut', `
-      <div class="ce-chips"><button type="button" class="ce-chip" data-seltool="rect">▭ Rectangle</button><button type="button" class="ce-chip" data-seltool="free">✎ Freehand</button><button type="button" class="ce-chip" data-seltool="poly">⬠ Polygon</button></div>
+      <p class="ce-note ce-for" data-selfor></p>
+      <div class="ce-chips">${SEL_TOOLS.map(([k, l]) => `<button type="button" class="ce-chip" data-seltool="${k}">${l}</button>`).join('')}</div>
       <p class="ce-note" data-selnote></p>
+      <div class="ce-chips"><button type="button" class="ce-chip ce-go" data-selact="apply">✓ Apply</button><button type="button" class="ce-chip" data-selact="cancel">Cancel</button>
+        <button type="button" class="ce-chip" data-selact="clear">Deselect</button><button type="button" class="ce-chip" data-selact="save">Save selection</button></div>
       ${slider('_feather', 'Edge softness', 0, 100)}
+      <p class="ce-sub">On the selected layer, inside the selection</p>
       <div class="ce-chips" data-selacts>
-        <button type="button" class="ce-chip" data-selact="cut">Cut & move</button><button type="button" class="ce-chip" data-selact="copy">Copy to new layer</button>
-        <button type="button" class="ce-chip" data-selact="dup">Duplicate</button><button type="button" class="ce-chip" data-selact="erase">Remove (transparent)</button>
-        <button type="button" class="ce-chip" data-selact="fill">Fill with colour</button><button type="button" class="ce-chip" data-selact="image">Replace with image…</button>
-        <button type="button" class="ce-chip" data-selact="mask">Keep only this area</button><button type="button" class="ce-chip" data-selact="clear">Clear selection</button></div>
-      <p class="ce-sub">Fill colour</p>${swatches('_fill')}`)}
-    ${group('brush', 'Blur brush & mask', `
-      <div class="ce-chips"><button type="button" class="ce-chip" data-brush="blur">◌ Blur brush</button><button type="button" class="ce-chip" data-brush="maskhide">Mask: hide</button><button type="button" class="ce-chip" data-brush="maskreveal">Mask: reveal</button></div>
+        <button type="button" class="ce-chip" data-selact="cut" title="Ctrl+X">✂ Cut</button><button type="button" class="ce-chip" data-selact="cutlayer">Cut to new layer</button>
+        <button type="button" class="ce-chip" data-selact="copy">Copy to new layer</button><button type="button" class="ce-chip" data-selact="fill">Fill with colour</button>
+        <button type="button" class="ce-chip" data-selact="keep">Keep only this area</button><button type="button" class="ce-chip" data-selact="image">Place image in selection…</button></div>
+      <p class="ce-sub">Fill colour</p>${swatches('_fill')}
+      <div data-saved-sels></div>
+      <p class="ce-note">While an area is selected, the paint brush, eraser, blur brush and mask brushes change only the inside of it, and only on the selected layer. Drag inside the selection to move it, its handles to resize it and its corner points to reshape it.</p>`)}
+    ${group('brush', 'Paint, eraser, blur & mask', `
+      <div class="ce-chips"><button type="button" class="ce-chip" data-brush="paint">✎ Paint</button><button type="button" class="ce-chip" data-brush="erase">⌫ Eraser</button>
+        <button type="button" class="ce-chip" data-brush="blur">◌ Blur brush</button><button type="button" class="ce-chip" data-brush="maskhide">Mask: hide</button><button type="button" class="ce-chip" data-brush="maskreveal">Mask: reveal</button></div>
       <p class="ce-note ce-for" data-brushnote></p>
+      <div data-bset="paint">${slider('_psize', 'Brush size', 0.2, 40, 0.2, '%')}${slider('_psoft', 'Softness (0 = hard edge)', 0, 100)}${slider('_popac', 'Opacity', 5, 100, 1, '%')}
+        <p class="ce-sub">Colour</p>${swatches('_pcolor')}</div>
+      <div data-bset="erase">${slider('_esize', 'Eraser size', 0.2, 40, 0.2, '%')}${slider('_esoft', 'Softness (0 = hard edge)', 0, 100)}${slider('_eopac', 'Strength (opacity)', 5, 100, 1, '%')}</div>
       <div data-bset="blur">${slider('_bsize', 'Brush size', 0.5, 40, 0.5, '%')}${slider('_bstrength', 'Blur strength', 0, 100)}${slider('_bradius', 'Blur radius', 1, 100)}
         ${slider('_bsoft', 'Softness', 0, 100)}${slider('_bfeather', 'Hardness ↔ feather', 0, 100)}${slider('_bopac', 'Opacity', 5, 100, 1, '%')}</div>
       <div data-bset="mask">${slider('_msize', 'Brush size', 0.5, 40, 0.5, '%')}${slider('_msoft', 'Softness', 0, 100)}${slider('_mopac', 'Opacity', 5, 100, 1, '%')}</div>
-      <div class="ce-chips"><button type="button" class="ce-chip" data-bundo>Remove last stroke</button><button type="button" class="ce-chip" data-bclear>Clear these strokes</button></div>
-      <p class="ce-note">Paint with a finger, a mouse or a pen (Apple Pencil and other styluses). Only the selected layer changes, or its mask when “Edit mask” is on in the Layers panel. Two fingers zoom and pan without painting.</p>`)}
+      <div class="ce-chips"><button type="button" class="ce-chip" data-bundo>Remove last change</button><button type="button" class="ce-chip" data-bclear>Clear these changes</button></div>
+      <p class="ce-note">Paint with a finger, a mouse or a pen (Apple Pencil and other styluses). Only the selected layer changes, or its mask when “Edit mask” is on in the Layers panel. Two fingers zoom and pan without painting. Undo (Ctrl+Z) and Redo work for every stroke.</p>`)}
     ${group('ai', 'AI Image Assistant', '<div data-ai><p class="ce-note">Open this panel to check whether AI is available.</p></div>')}
   `;
   stageEl.innerHTML = '<div class="ce-canvas-wrap" data-wrap><div class="ce-cvback" data-cvback hidden></div><canvas data-cv></canvas><svg class="ce-ov" data-ov aria-hidden="true"></svg><div class="ce-crop" data-crop hidden><span class="ce-h" data-h="nw"></span><span class="ce-h" data-h="ne"></span><span class="ce-h" data-h="sw"></span><span class="ce-h" data-h="se"></span></div>'
@@ -176,7 +192,9 @@ export async function mount({ d, side, rside, stage, bar, item, key }) {
   rsideEl.innerHTML = `
     <div class="ce-rhead"><strong>Layers</strong><span data-lcount></span></div>
     <div class="ce-chips ce-radd"><button type="button" class="ce-chip" data-addimg="file">+ Image</button><button type="button" class="ce-chip" data-addimg="library">+ Library</button>
+      <button type="button" class="ce-chip" data-addempty>+ Empty layer</button>
       <button type="button" class="ce-chip" data-add="text">+ Text</button><button type="button" class="ce-chip" data-add="rect">+ Shape</button></div>
+    <p class="ce-active" data-active></p>
     <ul class="ce-llist" data-llist></ul>
     <div class="ce-lctl" data-lctl></div>`;
 
@@ -273,6 +291,7 @@ export async function mount({ d, side, rside, stage, bar, item, key }) {
     $('[data-rw]').value = r.resize?.w || ''; $('[data-rh]').value = r.resize?.h || '';
     $('[data-rw]').placeholder = cs.w; $('[data-rh]').placeholder = cs.h;
     $('[data-size]').textContent = `Original ${fullW} × ${fullH}px · after crop ${cs.w} × ${cs.h}px${r.resize ? ` · saved at ${r.resize.w} × ${r.resize.h}px` : ''}`;
+    { const o = outSize(); $('[data-outsize]').textContent = `Saved as ${o.w} × ${o.h}px at ${o.dpi} DPI (${(o.w / o.dpi * 2.54).toFixed(1)} × ${(o.h / o.dpi * 2.54).toFixed(1)} cm when printed)${r.output?.w ? ` · resampled: ${(P.RESAMPLE.find((m) => m[0] === r.output.method) || P.RESAMPLE[0])[1]}` : ''}`; }
     $('[data-b=undo]', barEl).disabled = !undo.length; $('[data-b=redo]', barEl).disabled = !redo.length;
     layerProps();
     syncTools();
@@ -369,7 +388,7 @@ export async function mount({ d, side, rside, stage, bar, item, key }) {
   const ptr = (e) => { const b = cv.getBoundingClientRect(); return { x: (e.clientX - b.left) / b.width, y: (e.clientY - b.top) / b.height }; };
   const R = () => P.baseRect(img, r);                                         // the picture on the canvas, 0..1
   const WHOLE = { x: 0, y: 0, w: 1, h: 1 };
-  const isPaint = () => mode === 'blur' || mode === 'maskhide' || mode === 'maskreveal';
+  const isPaint = () => ['paint', 'erase', 'blur', 'maskhide', 'maskreveal'].includes(mode);
   let move = null;
   /** A point on the canvas (0..1) in the layer's own box (0..1), undoing its rotation and flips. */
   function toLocal(l, p) {
@@ -390,7 +409,7 @@ export async function mount({ d, side, rside, stage, bar, item, key }) {
     }
     for (let i = r.layers.length - 1; i >= 0; i--) {
       const l = r.layers[i];
-      if (!l.hidden && P.hitLayer(l, p.x, p.y, cv.width, cv.height)) return { l: i };
+      if (!l.hidden && l.type !== 'paint' && P.hitLayer(l, p.x, p.y, cv.width, cv.height)) return { l: i };
     }
     return {};
   }
@@ -402,6 +421,7 @@ export async function mount({ d, side, rside, stage, bar, item, key }) {
   const fitScale = () => (cv.getBoundingClientRect().width / cv.width) || 1;
   function cancelAction() {
     if (draft?.kind === 'poly') return;
+    if (draft?.s0) { sel = draft.s0; draft = null; sync(); return drawOv(); }
     if (draft || move) { r = JSON.parse(last); draft = null; move = null; sync(); schedule(); }
   }
   function zoomAround(z, cx, cy) {
@@ -467,7 +487,9 @@ export async function mount({ d, side, rside, stage, bar, item, key }) {
     if (hd) return startHandle(hd.dataset.hd);
     if (mode === 'select') return selectDown(e, p);
     if (isPaint()) return paintDown(p);
-    const hit = hitAt(p);
+    let hit = hitAt(p);
+    const cur = r.layers[layerSel];   // an empty layer chosen in the panel is moved by dragging anywhere on it
+    if (hit.o == null && cur?.type === 'paint' && !cur.hidden && P.hitLayer(cur, p.x, p.y, cv.width, cv.height)) hit = { l: layerSel };
     if (hit.o != null) {
       selected = hit.o; layerSel = -1; editMask = false; sync(); schedule();
       const o = r.overlays[hit.o]; move = { kind: 'overlay', p, ox: o.x, oy: o.y };
@@ -504,36 +526,47 @@ export async function mount({ d, side, rside, stage, bar, item, key }) {
     if (layerSel < 0) { const b = r.layers.findIndex((l) => l.type === 'base'); if (b >= 0) { layerSel = b; editMask = false; } }
     return r.layers[layerSel] || null;
   }
+  /** The selection's outline in the layer's own box (0..1), so a stroke or cut stays inside it on that layer. */
+  const selPoints = (x) => (x.type === 'rect' ? (({ x: a, y: b, w, h }) => [[a, b], [a + w, b], [a + w, b + h], [a, b + h]])(P.shapeBox(x)) : x.pts);
+  const localSel = (l) => ({ pts: selPoints(sel).map(([x, y]) => toLocal(l, { x, y })) });
   function paintDown(p) {
     const l = paintTarget();
     if (!l) return toast('Select a layer to paint on in the Layers panel.', 'error');
     if (l.hidden) return toast('This layer is hidden. Show it before painting on it.', 'error');
     if (l.locked) return toast('This layer is locked. Unlock it in the Layers panel to paint on it.', 'error');
-    const q = toLocal(l, p);
-    let stroke;
-    if (mode === 'blur') {
-      stroke = { size: tools.bsize, strength: tools.bstrength, radius: tools.bradius, soft: tools.bsoft, feather: tools.bfeather, opacity: tools.bopac, pts: [q] };
-      if (editMask && l.mask) l.mask.strokes.push({ mode: 'blur', ...stroke }); else (l.blurs ||= []).push(stroke);
+    const q = toLocal(l, p); const ls = sel ? localSel(l) : null;
+    let s;
+    if (mode === 'paint' || mode === 'erase') {
+      editMask = false;
+      s = mode === 'paint' ? { op: 'paint', color: tools.pcolor, size: tools.psize, soft: tools.psoft, opacity: tools.popac, pts: [q] }
+        : { op: 'erase', size: tools.esize, soft: tools.esoft, opacity: tools.eopac, pts: [q] };
+      if (ls) s.sel = ls;
+      (l.edits ||= []).push(s);
+    } else if (mode === 'blur') {
+      const b = { size: tools.bsize, strength: tools.bstrength, radius: tools.bradius, soft: tools.bsoft, feather: tools.bfeather, opacity: tools.bopac, pts: [q] };
+      if (ls) b.sel = ls;
+      if (editMask && l.mask) l.mask.strokes.push(s = { mode: 'blur', ...b }); else (l.edits ||= []).push(s = { op: 'blur', ...b });
     } else {
       if (!l.mask) l.mask = { strokes: [], invert: false };
       editMask = true;
-      l.mask.strokes.push({ mode: mode === 'maskhide' ? 'hide' : 'reveal', size: tools.msize, soft: tools.msoft, opacity: tools.mopac, pts: [q] });
+      s = { mode: mode === 'maskhide' ? 'hide' : 'reveal', size: tools.msize, soft: tools.msoft, opacity: tools.mopac, pts: [q] };
+      if (ls) s.sel = ls;
+      l.mask.strokes.push(s);
     }
-    draft = { kind: 'paint', l };
+    draft = { kind: 'paint', l, s };
     sync(); schedule(true);
   }
   function paintMove(p) {
-    const l = draft.l; const list = mode === 'blur' && !(editMask && l.mask) ? l.blurs : l.mask?.strokes;
-    const s = list?.at(-1); if (!s) return;
+    const { l, s } = draft;
     const q = toLocal(l, p); const z = s.pts.at(-1);
     const W = l.w * cv.width, H = l.h * cv.height;
     if (Math.hypot((q[0] - z[0]) * W, (q[1] - z[1]) * H) > Math.max(1.5, (s.size / 100) * Math.max(W, H) / 6)) { s.pts.push(q); schedule(true); }
     drawOv();
   }
-  /** Strokes the brush panel works on now: the layer's blur strokes, or its mask's strokes. */
+  /** Changes the brush panel works on now: the mask's strokes, or the layer's own changes (older blur strokes included). */
   function strokeList() {
     const l = r.layers[layerSel]; if (!l) return null;
-    return editMask && l.mask ? l.mask.strokes : l.blurs || null;
+    return editMask && l.mask ? l.mask.strokes : l.edits?.length ? l.edits : l.blurs || null;
   }
 
   /* ------------------------------------------------ handles on a layer -- */
@@ -560,7 +593,36 @@ export async function mount({ d, side, rside, stage, bar, item, key }) {
   }
 
   /* ----------------------------------------------------- selections -- */
+  /** A shape drawn by dragging a box: rectangle, ellipse, octagon, triangle, hexagon or star (in 0..1 of the canvas). */
+  function boxShape(tool, b) {
+    if (tool === 'rect') return { type: 'rect', ...b };
+    const { x, y, w, h } = b; const cx = x + w / 2, cy = y + h / 2;
+    const ring = (n, start, radii = [1]) => Array.from({ length: n }, (_, i) => { const a = start + i * 2 * Math.PI / n; const k = radii[i % radii.length]; return [cx + Math.cos(a) * w / 2 * k, cy + Math.sin(a) * h / 2 * k]; });
+    const c = 0.2929;
+    const pts = tool === 'ellipse' ? ring(72, 0)
+      : tool === 'octagon' ? [[x + w * c, y], [x + w * (1 - c), y], [x + w, y + h * c], [x + w, y + h * (1 - c)], [x + w * (1 - c), y + h], [x + w * c, y + h], [x, y + h * (1 - c)], [x, y + h * c]]
+        : tool === 'triangle' ? [[cx, y], [x + w, y + h], [x, y + h]]
+          : tool === 'hexagon' ? [[x + w * 0.25, y], [x + w * 0.75, y], [x + w, cy], [x + w * 0.75, y + h], [x + w * 0.25, y + h], [x, cy]]
+            : ring(10, -Math.PI / 2, [1, 0.45]);
+    return { type: 'poly', kind: tool, pts };
+  }
+  const boxOf = (a, b) => ({ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(b.x - a.x), h: Math.abs(b.y - a.y) });
+  function inSel(p) {
+    const g = cv.getContext('2d'); P.shapePath(g, sel, cv.width, cv.height);
+    return g.isPointInPath(p.x * cv.width, p.y * cv.height);
+  }
+  /** The selection moved from box b0 into box nb (resize with the handles). */
+  function fitShape(s0, b0, nb) {
+    if (s0.type === 'rect') return { type: 'rect', ...nb };
+    const fx = (v) => nb.x + (v - b0.x) / (b0.w || 1e-6) * nb.w, fy = (v) => nb.y + (v - b0.y) / (b0.h || 1e-6) * nb.h;
+    return { ...s0, pts: s0.pts.map(([x, y]) => [fx(x), fy(y)]) };
+  }
+  const reshapeable = () => sel?.type === 'poly' && !['free', 'ellipse'].includes(sel.kind) && sel.pts.length <= 40;
   function selectDown(e, p) {
+    const sh = e.target.closest?.('[data-sh]'); const sv = e.target.closest?.('[data-sv]');
+    if (sel && !draft && sv) { draft = { kind: 'selpt', i: +sv.dataset.sv, s0: structuredClone(sel) }; return; }
+    if (sel && !draft && sh) { draft = { kind: 'selbox', h: HANDLES[sh.dataset.sh], b0: P.shapeBox(sel), s0: structuredClone(sel) }; return; }
+    if (sel && !draft && inSel(p)) { draft = { kind: 'selmove', p0: p, s0: structuredClone(sel) }; return; }
     if (selTool === 'poly') {
       if (!draft) { draft = { kind: 'poly', pts: [[p.x, p.y]], hover: p }; return drawOv(); }
       const [fx, fy] = draft.pts[0];
@@ -568,52 +630,88 @@ export async function mount({ d, side, rside, stage, bar, item, key }) {
       if (near && draft.pts.length > 2) return finishPoly();
       draft.pts.push([p.x, p.y]); return drawOv();
     }
-    draft = selTool === 'rect' ? { kind: 'rect', a: p, b: p } : { kind: 'free', pts: [[p.x, p.y]] };
+    draft = selTool === 'free' ? { kind: 'free', pts: [[p.x, p.y]] } : { kind: 'box', tool: selTool, a: p, b: p };
     drawOv();
   }
   function draftMove(p) {
-    if (draft.kind === 'rect') draft.b = p;
+    if (draft.kind === 'box') draft.b = p;
     else if (draft.kind === 'free') { const l = draft.pts.at(-1); if (Math.hypot((p.x - l[0]) * cv.width, (p.y - l[1]) * cv.height) > 3) draft.pts.push([p.x, p.y]); }
     else if (draft.kind === 'poly') draft.hover = p;
+    else if (draft.kind === 'selmove') {
+      const dx = p.x - draft.p0.x, dy = p.y - draft.p0.y; const s0 = draft.s0;
+      sel = s0.type === 'rect' ? { ...s0, x: s0.x + dx, y: s0.y + dy } : { ...s0, pts: s0.pts.map(([x, y]) => [x + dx, y + dy]) };
+    } else if (draft.kind === 'selbox') {
+      const b = draft.b0; const [hx, hy] = draft.h;
+      let x0 = b.x, y0 = b.y, x1 = b.x + b.w, y1 = b.y + b.h;
+      if (hx < 0) x0 = p.x; if (hx > 0) x1 = p.x; if (hy < 0) y0 = p.y; if (hy > 0) y1 = p.y;
+      sel = fitShape(draft.s0, b, { x: Math.min(x0, x1), y: Math.min(y0, y1), w: Math.max(0.002, Math.abs(x1 - x0)), h: Math.max(0.002, Math.abs(y1 - y0)) });
+    } else if (draft.kind === 'selpt') { sel = { ...sel, pts: sel.pts.map((q, i) => (i === draft.i ? [p.x, p.y] : q)) }; }
     else if (draft.kind === 'paint') return paintMove(p);
     else if (draft.kind === 'handle') return handleMove(p);
     drawOv();
   }
   function draftUp() {
-    if (draft.kind === 'rect') {
-      const { a, b } = draft; draft = null;
-      const s = { type: 'rect', x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(b.x - a.x), h: Math.abs(b.y - a.y) };
-      sel = s.w * cv.width > 3 && s.h * cv.height > 3 ? round(s) : null;
+    if (draft.kind === 'box') {
+      const b = boxOf(draft.a, draft.b); const tool = draft.tool; draft = null;
+      sel = b.w * cv.width > 3 && b.h * cv.height > 3 ? round(boxShape(tool, b)) : sel;
     } else if (draft.kind === 'free') {
       const pts = draft.pts; draft = null;
-      sel = pts.length > 2 ? round({ type: 'poly', pts }) : null;
-    } else if (draft.kind === 'paint' || draft.kind === 'handle') { draft = null; return commit(); }
+      if (pts.length > 2) sel = round({ type: 'poly', kind: 'free', pts });
+    } else if (['selmove', 'selbox', 'selpt'].includes(draft.kind)) { draft = null; sel = round(sel); }
+    else if (draft.kind === 'paint' || draft.kind === 'handle') { draft = null; return commit(); }
     else return;
     sync(); drawOv();
   }
-  function finishPoly() { const pts = draft.pts; draft = null; sel = pts.length > 2 ? round({ type: 'poly', pts }) : null; sync(); drawOv(); }
-  const round = (s) => (s.type === 'rect' ? { type: 'rect', x: +s.x.toFixed(5), y: +s.y.toFixed(5), w: +s.w.toFixed(5), h: +s.h.toFixed(5) } : { type: 'poly', pts: s.pts.map(([x, y]) => [+x.toFixed(5), +y.toFixed(5)]) });
+  function finishPoly() { const pts = draft.pts; draft = null; if (pts.length > 2) sel = round({ type: 'poly', kind: 'poly', pts }); sync(); drawOv(); }
+  const r5 = (v) => +v.toFixed(5);
+  const round = (s) => (s.type === 'rect' ? { type: 'rect', x: r5(s.x), y: r5(s.y), w: r5(s.w), h: r5(s.h) } : { type: 'poly', ...(s.kind ? { kind: s.kind } : {}), pts: s.pts.map(([x, y]) => [r5(x), r5(y)]) });
   const selOnPicture = () => P.mapShape(sel, WHOLE, R());
+  const selPending = () => !!sel && JSON.stringify(sel) !== JSON.stringify(selBase);
 
-  /** Selection actions: pieces become layers; removed, filled, replaced and masked areas become steps of the recipe. */
+  /**
+   * Selection actions. Each one changes only the selected layer, inside the selection, as one of that layer's own
+   * edits (so it moves with the layer, and Undo takes it back). Pieces become new layers just above it.
+   */
   async function selAction(a) {
-    if (a === 'clear') { sel = null; draft = null; sync(); return drawOv(); }
-    if (!sel) return toast('Select an area first: choose Rectangle, Freehand or Polygon and draw on the picture.', 'error');
-    const shape = selOnPicture(); const feather = tools.feather;
-    const box = P.shapeBox(sel);
-    if (['copy', 'dup', 'cut'].includes(a) && full()) return;
-    const piece = (name, dx = 0) => { r.layers.push({ type: 'clip', name, shape, at: r.ops.length, x: box.x + dx, y: box.y + dx, w: box.w, h: box.h, rotate: 0, opacity: 100 }); layerSel = r.layers.length - 1; };
-    if (a === 'copy') piece('Copied area');
-    if (a === 'dup') piece('Duplicate', 0.03);
-    if (a === 'cut') { piece('Cut area'); r.ops.push({ type: 'erase', shape, feather }); toast('The area is now a layer: drag it to move it.'); }
-    if (a === 'erase') r.ops.push({ type: 'erase', shape, feather });
-    if (a === 'fill') r.ops.push({ type: 'erase', shape, feather, fill: tools.fill });
-    if (a === 'mask') r.ops.push({ type: 'mask', shape, feather });
+    if (a === 'clear') { sel = null; selBase = null; draft = null; sync(); return drawOv(); }
+    if (a === 'cancel') { sel = selBase ? structuredClone(selBase) : null; draft = null; sync(); return drawOv(); }
+    if (!sel) return toast('Select an area first: choose a shape and draw on the picture.', 'error');
+    if (a === 'apply') { selBase = structuredClone(sel); sync(); return drawOv(); }
+    if (a === 'save') {
+      const list = (r.selections ||= []);
+      list.push({ name: `Selection ${list.length + 1}`, shape: structuredClone(sel) }); selBase = structuredClone(sel);
+      toast('Selection saved with this picture. Load it again from Select & cut at any time.');
+      return commit();
+    }
+    if (selected >= 0) return toast('Text and shapes are changed in “Text & shapes”. Select a picture layer in the Layers panel.', 'error');
+    const l = paintTarget();
+    if (!l) return toast('Select a layer in the Layers panel first.', 'error');
+    if (l.locked) return toast('This layer is locked. Unlock it in the Layers panel first.', 'error');
+    if (l.hidden) return toast('This layer is hidden. Show it first.', 'error');
+    if (['cutlayer', 'copy', 'image'].includes(a) && full()) return;
+    const feather = tools.feather; const ls = localSel(l);
+    if (a === 'cut') (l.edits ||= []).push({ op: 'clear', sel: ls, feather });
+    if (a === 'fill') (l.edits ||= []).push({ op: 'fill', sel: ls, color: tools.fill, feather });
+    if (a === 'keep') (l.edits ||= []).push({ op: 'keep', sel: ls, feather });
+    if (a === 'cutlayer' || a === 'copy') {
+      const piece = structuredClone(l);
+      Object.assign(piece, { name: `${lname(l)}: ${a === 'copy' ? 'copied area' : 'cut area'}`, locked: false, hidden: false });
+      (piece.edits ||= []).push({ op: 'keep', sel: ls, feather });
+      if (a === 'cutlayer') (l.edits ||= []).push({ op: 'clear', sel: ls, feather });
+      const i = r.layers.indexOf(l); r.layers.splice(i + 1, 0, piece); layerSel = i + 1; editMask = false;
+      if (P.findBase([piece])) ensureCanvas();
+      toast(a === 'copy' ? 'The area is now a new layer above. Drag it to move it.' : 'Cut. The area is now a new layer above: drag it to move it.');
+    }
     if (a === 'image') {
       const url = await pickImage(); if (!url) return;
-      r.ops.push({ type: 'replace', shape, feather, src: url });
+      await P.preload({ layers: [{ type: 'image', src: url }], ops: [] }, assets);
+      const pic = assets.get(url); if (!pic) return toast('This picture could not be opened.', 'error');
+      const b = P.shapeBox(sel); const W = cv.width, H = cv.height; const ar = pic.width / pic.height;
+      let w = b.w, h = (w * W / ar) / H; if (h < b.h) { h = b.h; w = (h * H * ar) / W; }
+      const n = { type: 'image', src: url, name: 'Image in selection', x: b.x + (b.w - w) / 2, y: b.y + (b.h - h) / 2, w, h, rotate: 0, opacity: 100 };
+      const i = r.layers.indexOf(l); r.layers.splice(i + 1, 0, n); layerSel = i + 1; editMask = false;
+      n.edits = [{ op: 'keep', sel: localSel(n), feather }];
     }
-    if (['copy', 'dup', 'cut'].includes(a)) { sel = null; setMode('view'); }
     commit();
   }
 
@@ -629,7 +727,14 @@ export async function mount({ d, side, rside, stage, bar, item, key }) {
     let h = '';
     if (mode !== 'crop' && mode !== 'canvas') {
       if (sel) h += shapeSvg(sel);
-      if (draft?.kind === 'rect') { const { a, b } = draft; h += shapeSvg({ type: 'rect', x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(b.x - a.x), h: Math.abs(b.y - a.y) }); }
+      if (draft?.kind === 'box') h += shapeSvg(boxShape(draft.tool, boxOf(draft.a, draft.b)));
+      if (sel && mode === 'select' && (!draft || /^sel/.test(draft.kind))) {   // handles to move, resize and reshape the selection
+        const b = P.shapeBox(sel); const z = (coarse ? 11 : 6) * k;
+        const at = { nw: [b.x, b.y], n: [b.x + b.w / 2, b.y], ne: [b.x + b.w, b.y], e: [b.x + b.w, b.y + b.h / 2], se: [b.x + b.w, b.y + b.h], s: [b.x + b.w / 2, b.y + b.h], sw: [b.x, b.y + b.h], w: [b.x, b.y + b.h / 2] };
+        h += `<rect x="${b.x * W}" y="${b.y * H}" width="${b.w * W}" height="${b.h * H}" class="ce-selbox" stroke-width="${k}"/>`;
+        h += Object.entries(at).map(([n, [x, y]]) => `<rect data-sh="${n}" x="${x * W - z}" y="${y * H - z}" width="${z * 2}" height="${z * 2}" class="ce-rs ce-sh" stroke-width="${k * 2}"/>`).join('');
+        if (reshapeable()) h += sel.pts.map(([x, y], i) => `<circle data-sv="${i}" cx="${x * W}" cy="${y * H}" r="${z * 0.9}" class="ce-pt ce-sv" stroke-width="${k * 1.5}"/>`).join('');
+      }
       if (draft?.kind === 'free') h += ants('polyline', `points="${pts(draft.pts)}"`);
       if (draft?.kind === 'poly') {
         h += ants('polyline', `points="${pts([...draft.pts, [draft.hover.x, draft.hover.y]])}"`);
@@ -648,7 +753,7 @@ export async function mount({ d, side, rside, stage, bar, item, key }) {
       }
       if (isPaint() && brushAt) {
         const t = r.layers[layerSel] || r.layers.find((x) => x.type === 'base');
-        const size = mode === 'blur' ? tools.bsize : tools.msize;
+        const size = { blur: tools.bsize, paint: tools.psize, erase: tools.esize }[mode] ?? tools.msize;
         const rad = t ? size / 100 * Math.max(t.w * W, t.h * H) : 10 * k;
         h += `<circle cx="${brushAt.x * W}" cy="${brushAt.y * H}" r="${rad}" class="ce-brush ${mode}" stroke-width="${k * 1.5}"/>`;
       }
@@ -686,7 +791,7 @@ export async function mount({ d, side, rside, stage, bar, item, key }) {
   }
 
   /* ------------------------------------------------ tool panels state -- */
-  const lname = (l) => l.name || { base: 'Picture', clip: 'Piece of the picture', group: 'Merged layer' }[l.type] || 'Image';
+  const lname = (l) => l.name || { base: 'Picture', clip: 'Piece of the picture', group: 'Merged layer', paint: 'Empty layer' }[l.type] || 'Image';
   const oname = (o) => o.name || (o.type === 'text' ? String(o.text || 'Text').split('\n')[0].slice(0, 40) : { rect: 'Rectangle', ellipse: 'Ellipse', line: 'Line' }[o.type] || 'Shape');
   function setMode(m) {
     if (mode === 'crop') leaveCrop(false);
@@ -697,18 +802,29 @@ export async function mount({ d, side, rside, stage, bar, item, key }) {
   }
   function syncTools() {
     $$('[data-seltool]').forEach((b) => b.setAttribute('aria-pressed', String(mode === 'select' && b.dataset.seltool === selTool)));
+    const tl = r.layers[layerSel] || (selected < 0 ? r.layers.find((x) => x.type === 'base') : null);
+    const target = selected >= 0 ? 'a text or shape (choose a picture layer in the Layers panel)' : tl ? `“${lname(tl)}”` : 'no layer';
+    $('[data-selfor]').textContent = `Works on: ${target}${sel ? ' · inside the selection' : ''}`;
     $('[data-selnote]').textContent = mode === 'select'
-      ? { rect: 'Drag over the area to select it.', free: 'Hold down and draw around the area.', poly: 'Click to add corners; click the first corner, double-click or press Enter to close. Esc cancels.' }[selTool]
-      : sel ? 'An area is selected. Choose what to do with it below, or use it for the AI Image Assistant.' : 'Choose a tool, then draw on the picture.';
-    $$('[data-selact]').forEach((b) => { b.disabled = !sel; });
+      ? (sel ? 'Drag inside the selection to move it; use the handles to resize it. Apply keeps it; Cancel goes back. Drag outside it to start a new one. '
+        : '') + ({ free: 'Hold down and draw around the area.', poly: 'Click to add corners; click the first corner, double-click or press Enter to close. Esc cancels.' }[selTool] || 'Drag over the area to select it.')
+      : sel ? 'An area is selected. Choose what to do with it below, or use the brushes and eraser inside it.' : 'Choose a shape, then draw on the picture.';
+    $$('[data-selacts] [data-selact], [data-selact=save], [data-selact=clear]').forEach((b) => { b.disabled = !sel; });
+    $('[data-selact=apply]').disabled = !selPending(); $('[data-selact=cancel]').disabled = !selPending() && !draft;
+    const saved = r.selections || [];
+    $('[data-saved-sels]').innerHTML = saved.length ? `<p class="ce-sub">Saved selections</p><div class="ce-chips">${saved.map((x, i) => `<span class="ce-savedsel"><button type="button" class="ce-chip" data-loadsel="${i}">${esc(x.name)}</button><button type="button" class="ce-chip" data-delsel="${i}" aria-label="Delete ${esc(x.name)}">×</button></span>`).join('')}</div>` : '';
     $$('[data-brush]').forEach((b) => b.setAttribute('aria-pressed', String(mode === b.dataset.brush)));
     const masking = mode === 'maskhide' || mode === 'maskreveal';
-    $('[data-bset=blur]').hidden = masking; $('[data-bset=mask]').hidden = !masking;
+    const set = masking ? 'mask' : mode === 'erase' ? 'erase' : mode === 'paint' ? 'paint' : 'blur';
+    $$('[data-bset]').forEach((x) => { x.hidden = x.dataset.bset !== set; });
+    $$('[data-sw="_pcolor"]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.c === tools.pcolor)));
     const pl = r.layers[layerSel];
+    const what = { paint: 'Painting on', erase: 'Erasing on', blur: 'Blurring on', maskhide: 'Hiding with the mask of', maskreveal: 'Revealing with the mask of' }[mode];
     $('[data-brushnote]').textContent = isPaint()
-      ? `Painting on: ${pl ? lname(pl) : 'the picture'}${pl && (masking || (editMask && pl.mask)) ? ' (its mask)' : ''}`
-      : 'Choose a brush, then paint on the picture. Select the layer to change in the Layers panel first.';
-    $('[data-bundo]').disabled = !strokeList()?.length; $('[data-bclear]').disabled = !strokeList()?.length;
+      ? `${what}: ${pl ? `“${lname(pl)}”` : 'the picture'}${pl && mode === 'blur' && editMask && pl.mask ? ' (its mask)' : ''}${sel ? ' · only inside the selection' : ''}. Other layers do not change.`
+      : 'Choose a tool, then paint on the picture. Select the layer to change in the Layers panel first.';
+    $('[data-bundo]').disabled = !strokeList()?.length; $('[data-bclear]').disabled = !strokeList()?.length && !r.layers[layerSel]?.blurs?.length;
+    $('[data-active]', rsideEl).innerHTML = pl ? `Active layer: <strong>${esc(lname(pl))}</strong>${editMask && pl.mask ? ' · editing its mask' : ''}` : r.overlays[selected] ? `Active: <strong>${esc(oname(r.overlays[selected]))}</strong>` : 'No layer selected: tools work on the picture.';
     const C = P.canvasSize(img, r), B = P.baseSize(img, r);
     const act = document.activeElement;
     if (!act?.matches?.('[data-cvw],[data-cvh]')) {
@@ -837,7 +953,8 @@ export async function mount({ d, side, rside, stage, bar, item, key }) {
     if (P.countLayers(r.layers) + r.overlays.length < P.MAX_LAYERS) return false;
     toast(`A picture can have up to ${P.MAX_LAYERS} layers. Merge or delete some first.`, 'error'); return true;
   };
-  const protectedLayer = (l) => !!P.findBase([l]);   // the picture itself (or a merged layer holding it) is hidden, not deleted
+  /** The picture itself (or a merged layer holding it) is hidden, not deleted. Copies and cut pieces of it can be deleted. */
+  const protectedLayer = (l) => { const f = P.findBase(r.layers); return !!f && (l === f.layer || (l.type === 'group' && P.findBase([l])?.layer === f.layer)); };
   function layerList() {
     const ul = $('[data-llist]', rsideEl);
     const rows = [];
@@ -851,9 +968,9 @@ export async function mount({ d, side, rside, stage, bar, item, key }) {
     }
     for (let i = r.layers.length - 1; i >= 0; i--) {
       const l = r.layers[i];
-      const sub = l.type === 'base' ? 'The picture · original kept' : l.type === 'group' ? `${P.countLayers(l.children)} layers merged` : l.type === 'clip' ? 'Piece of the picture' : 'Image';
+      const sub = l.type === 'base' ? 'The picture · original kept' : l.type === 'group' ? `${P.countLayers(l.children)} layers merged` : l.type === 'clip' ? 'Piece of the picture' : l.type === 'paint' ? 'Empty layer · your painting' : 'Image';
       const marks = [l.mask ? `<button type="button" class="ce-mk" data-mk="${i}" aria-pressed="${i === layerSel && editMask}" title="Edit this layer's mask">Mask</button>` : '',
-        l.blurs?.length ? '<span class="ce-tag" title="Blur brush strokes">Blur</span>' : '', l.invert ? '<span class="ce-tag">Inv</span>' : '', l.locked ? '<span class="ce-tag" title="Locked">Lock</span>' : ''].join('');
+        l.blurs?.length ? '<span class="ce-tag" title="Blur brush strokes">Blur</span>' : '', l.edits?.length ? `<span class="ce-tag" title="Painting, erasing, cuts and fills on this layer">${l.edits.length}</span>` : '', l.invert ? '<span class="ce-tag">Inv</span>' : '', l.locked ? '<span class="ce-tag" title="Locked">Lock</span>' : ''].join('');
       rows.push(`<li data-row="l:${i}" aria-selected="${i === layerSel}" class="${l.hidden ? 'is-hidden' : ''}">
         <span class="ce-grip" data-drag title="Drag to change the order" aria-hidden="true">⋮⋮</span>
         <canvas class="ce-thumb" width="40" height="40" data-thumb="${i}"></canvas>
@@ -868,11 +985,11 @@ export async function mount({ d, side, rside, stage, bar, item, key }) {
     $$('[data-thumb]', rsideEl).forEach((c) => {
       const l = r.layers[+c.dataset.thumb]; if (!l) return;
       const g = c.getContext('2d'); g.clearRect(0, 0, 40, 40);
-      const src = (x) => (x.type === 'base' ? base : x.type === 'image' ? assets.get(x.src) : x.type === 'clip' ? info.clips?.get(x) : null);
+      const src = (x, w, h) => (x.type === 'base' ? base : x.type === 'image' ? assets.get(x.src) : x.type === 'clip' ? info.clips?.get(x) : x.type === 'paint' ? P.paintedCanvas(x, Math.max(8, w * 2), Math.max(8, h * 2), assets) : null);
       const paint = (x, px, py, w, h) => {
         if (x.hidden) return;
         if (x.type === 'group') return x.children.forEach((ch) => paint(ch, px + ch.x * w, py + ch.y * h, ch.w * w, ch.h * h));
-        const s0 = src(x); if (!s0) return;
+        const s0 = src(x, w, h); if (!s0) return;
         g.save(); g.globalAlpha = (x.opacity ?? 100) / 100; g.translate(px + w / 2, py + h / 2); g.rotate((x.rotate || 0) * Math.PI / 180);
         g.scale(x.flipH ? -1 : 1, x.flipV ? -1 : 1); if (x.invert) g.filter = 'invert(1)'; g.drawImage(s0, -w / 2, -h / 2, w, h); g.restore();
       };
@@ -900,6 +1017,7 @@ export async function mount({ d, side, rside, stage, bar, item, key }) {
             <button type="button" class="ce-chip" data-lact="invert" aria-pressed="${inv}" title="${editMask && l.mask ? 'Swap what the mask shows and hides' : 'Negative: white becomes black and every tone is inverted'}">Invert ${editMask && l.mask ? 'mask' : 'colours'}</button>
             <button type="button" class="ce-chip" data-lact="merge" ${layerSel === 0 ? 'disabled' : ''} title="Combine with the layer just below">Merge down</button>
             ${l.type === 'group' ? '<button type="button" class="ce-chip" data-lact="split" title="Undo the merge">Separate</button>' : ''}</div>
+          ${l.type !== 'group' ? `<div class="ce-chips"><button type="button" class="ce-chip${l.type === 'paint' ? ' ce-go' : ''}" data-placeimg>Place image on this layer…</button></div>` : ''}
           <div class="ce-chips">
             <button type="button" class="ce-chip" data-ldo="dup">Duplicate</button>
             <button type="button" class="ce-chip" data-ldo="del" ${protectedLayer(l) ? 'disabled title="The picture itself can be hidden (●) but not deleted"' : ''}>Delete</button>
@@ -1023,6 +1141,125 @@ export async function mount({ d, side, rside, stage, bar, item, key }) {
     $('[data-lctl]', rsideEl).dataset.for = ''; commit();
   };
   rsideEl.addEventListener('pointerup', rowDrop); rsideEl.addEventListener('pointercancel', rowDrop);
+  /** The size the image is saved at: the document, or what Image size chose (scaled when the document changed since). */
+  function outSize() {
+    const t = P.outputSize(r, P.canvasSize(img, r));
+    return { w: t.w, h: t.h, dpi: r.output?.dpi || 72 };
+  }
+  /** Image size window: pixels, percent, inches, centimetres or millimetres; resolution (DPI); resampling. */
+  async function imageSizeDialog() {
+    const N = P.canvasSize(img, r); const cur = outSize();
+    const st = { w: cur.w, h: cur.h, dpi: cur.dpi, unit: 'px', link: true, resample: true, method: r.output?.method || 'auto', noise: r.output?.noise ?? 0 };
+    const FIT = [['', 'Custom'], ['orig', 'Original size'], ['ig', 'Square post 1080 × 1080 px'], ['hd', 'HD 1920 × 1080 px'], ['4k', '4K 3840 × 2160 px'],
+      ['a4', 'A4 at 300 DPI'], ['a3', 'A3 at 300 DPI'], ['4x6', '4 × 6 in at 300 DPI'], ['8x10', '8 × 10 in at 300 DPI']];
+    const PRE = { ig: [1080, 1080, 72], hd: [1920, 1080, 72], '4k': [3840, 2160, 72], a4: [2480, 3508, 300], a3: [3508, 4961, 300], '4x6': [1200, 1800, 300], '8x10': [2400, 3000, 300] };
+    const per = { px: 1, pct: 0, in: 1, cm: 2.54, mm: 25.4 };
+    const toU = (px, side) => (st.unit === 'px' ? px : st.unit === 'pct' ? px / N[side] * 100 : px / st.dpi * per[st.unit]);
+    const fromU = (v, side) => (st.unit === 'px' ? v : st.unit === 'pct' ? v / 100 * N[side] : v / per[st.unit] * st.dpi);
+    const fmt = (v) => (st.unit === 'px' ? String(Math.round(v)) : String(+v.toFixed(2)));
+    const body = `<form class="ce-isz" novalidate>
+      <p class="small muted">Now ${N.w} × ${N.h} px · ${(N.w * N.h / 1e6).toFixed(1)} megapixels</p>
+      <label>Fit to <select data-fit>${FIT.map(([k, l]) => `<option value="${k}">${esc(l)}</option>`).join('')}</select></label>
+      <div class="ce-isz-grid">
+        <label>Width <input type="number" step="any" min="0.01" data-iw></label>
+        <button type="button" class="ce-isz-link" data-ilink aria-pressed="true" title="Keep proportions">🔗</button>
+        <label>Height <input type="number" step="any" min="0.01" data-ih></label>
+        <label class="ce-isz-unit">Unit <select data-iu><option value="px">Pixels</option><option value="pct">Percent</option><option value="in">Inches</option><option value="cm">Centimetres</option><option value="mm">Millimetres</option></select></label>
+      </div>
+      <label>Resolution <span class="ce-isz-row"><input type="number" step="any" min="1" max="2400" data-idpi> <select data-idu><option value="in">Pixels / inch (DPI)</option><option value="cm">Pixels / centimetre</option></select></span></label>
+      <label class="ce-check"><input type="checkbox" data-irs checked> Resample (change the number of pixels)</label>
+      <label data-im>Method <select data-imethod>${P.RESAMPLE.map(([k, l]) => `<option value="${k}">${esc(l)}</option>`).join('')}</select></label>
+      <label data-inz>Reduce noise <span class="ce-isz-row"><input type="range" min="0" max="100" data-inoise> <output data-inoise-out></output></span></label>
+      <p class="small" data-iread aria-live="polite"></p>
+      <p class="small muted">Without Resample the pixels stay the same and only the print size and DPI change. The DPI is written into the saved JPEG or PNG.</p></form>`;
+    const pr = dialog({ title: 'Image size & resolution', body, actions: [{ label: 'Cancel', value: null, ghost: true }, { label: 'Reset to original', value: 'reset', ghost: true }, { label: 'OK', value: 'ok' }] });
+    const box = [...document.querySelectorAll('dialog.modal')].at(-1);
+    const q = (x) => box.querySelector(x);
+    const dpiU = () => (q('[data-idu]').value === 'cm' ? 1 / 2.54 : 1);
+    const clampPx = () => { const k = Math.min(1, MAX_CANVAS / Math.max(st.w, st.h)); st.w = Math.max(1, st.w * k); st.h = Math.max(1, st.h * k); };
+    const paint = (skip) => {
+      if (skip !== 'w') q('[data-iw]').value = fmt(toU(st.w, 'w')); if (skip !== 'h') q('[data-ih]').value = fmt(toU(st.h, 'h'));
+      if (skip !== 'dpi') q('[data-idpi]').value = +(st.dpi * dpiU()).toFixed(2);
+      q('[data-ilink]').setAttribute('aria-pressed', String(st.link));
+      q('[data-im]').hidden = !st.resample; q('[data-inz]').hidden = !st.resample || !['details', 'auto'].includes(st.method);
+      q('[data-inoise]').value = st.noise; q('[data-inoise-out]').textContent = `${st.noise}%`; q('[data-imethod]').value = st.method;
+      const W = Math.round(st.w), H = Math.round(st.h);
+      q('[data-iread]').innerHTML = `Result: <strong>${W} × ${H} px</strong> · ${(W * H / 1e6).toFixed(1)} MP · ${Math.round(st.dpi)} DPI · prints at ${(W / st.dpi * 2.54).toFixed(1)} × ${(H / st.dpi * 2.54).toFixed(1)} cm (${(W / st.dpi).toFixed(2)} × ${(H / st.dpi).toFixed(2)} in)`;
+    };
+    box.addEventListener('input', (e) => {
+      const t = e.target;
+      if (t.matches('[data-iw],[data-ih]')) {
+        const side = t.matches('[data-iw]') ? 'w' : 'h'; const o = side === 'w' ? 'h' : 'w'; const v = +t.value; if (!(v > 0)) return;
+        q('[data-fit]').value = '';
+        if (st.resample) { st[side] = fromU(v, side); if (st.link) st[o] = st[side] * N[o] / N[side]; clampPx(); }
+        else if (['in', 'cm', 'mm'].includes(st.unit)) st.dpi = Math.max(1, st[side] / (v / per[st.unit]));   // the same pixels on a different print size
+        return paint(side);
+      }
+      if (t.matches('[data-idpi]')) {
+        const v = +t.value / dpiU(); if (!(v > 0)) return;
+        if (st.resample && ['in', 'cm', 'mm'].includes(st.unit)) { st.w *= v / st.dpi; st.h *= v / st.dpi; clampPx(); }
+        st.dpi = v; return paint('dpi');
+      }
+      if (t.matches('[data-inoise]')) { st.noise = +t.value; return paint(); }
+    });
+    box.addEventListener('change', (e) => {
+      const t = e.target;
+      if (t.matches('[data-iu]')) { st.unit = t.value; q('[data-iw]').disabled = q('[data-ih]').disabled = !st.resample && ['px', 'pct'].includes(st.unit); paint(); }
+      if (t.matches('[data-idu]')) paint();
+      if (t.matches('[data-imethod]')) { st.method = t.value; paint(); }
+      if (t.matches('[data-irs]')) {
+        st.resample = t.checked;
+        if (!st.resample) { st.w = cur.w; st.h = cur.h; }   // only DPI and print size change
+        q('[data-iw]').disabled = q('[data-ih]').disabled = !st.resample && ['px', 'pct'].includes(st.unit); paint();
+      }
+      if (t.matches('[data-fit]') && t.value) {
+        if (t.value === 'orig') { st.w = N.w; st.h = N.h; st.dpi = r.output?.dpi || 72; }
+        else { const [fw, fh, d] = PRE[t.value]; const k = Math.min(fw / N.w, fh / N.h); st.w = N.w * k; st.h = N.h * k; st.dpi = d; }
+        st.resample = true; q('[data-irs]').checked = true; q('[data-iw]').disabled = q('[data-ih]').disabled = false; paint();
+      }
+    });
+    box.addEventListener('click', (e) => { if (e.target.closest('[data-ilink]')) { st.link = !st.link; if (st.link) st.h = st.w * N.h / N.w; paint(); } });
+    paint();
+    const v = await pr;
+    if (v === 'reset') { delete r.output; return commit(); }
+    if (v !== 'ok') return;
+    const W = Math.round(st.w), H = Math.round(st.h);
+    r.output = W === N.w && H === N.h ? { dpi: Math.round(st.dpi) } : { w: W, h: H, from: { w: N.w, h: N.h }, dpi: Math.round(st.dpi), method: st.method, noise: st.noise };
+    commit(); toast(`Saved size: ${W} × ${H} px at ${Math.round(st.dpi)} DPI.`);
+  }
+  /** Put a picture onto the selected layer itself (an empty layer, or any picture layer); inside the selection when there is one. */
+  async function placeOnLayer() {
+    const l = r.layers[layerSel];
+    if (!l || l.type === 'group') return toast('Select an empty layer (or a picture layer) in the Layers panel first.', 'error');
+    if (l.locked) return toast('This layer is locked. Unlock it first.', 'error');
+    const url = await libraryImage(); if (!url) return;
+    await P.preload({ layers: [{ type: 'image', src: url }], ops: [] }, assets);
+    const pic = assets.get(url); if (!pic) return toast('This picture could not be opened.', 'error');
+    const W = Math.abs(l.w) * cv.width, H = Math.abs(l.h) * cv.height; const ar = pic.width / pic.height;
+    let b; let ls = null;
+    if (sel) {
+      ls = localSel(l); const xs = ls.pts.map((q) => q[0]), ys = ls.pts.map((q) => q[1]);
+      const sb = { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
+      let w = sb.w, h = (w * W / ar) / H; if (h < sb.h) { h = sb.h; w = (h * H * ar) / W; }
+      b = { x: sb.x + (sb.w - w) / 2, y: sb.y + (sb.h - h) / 2, w, h };
+    } else {
+      let w = 0.6, h = (w * W / ar) / H; if (h > 0.9) { w *= 0.9 / h; h = 0.9; }
+      b = { x: (1 - w) / 2, y: (1 - h) / 2, w, h };
+    }
+    (l.edits ||= []).push({ op: 'image', src: url, x: +b.x.toFixed(5), y: +b.y.toFixed(5), w: +b.w.toFixed(5), h: +b.h.toFixed(5), ...(ls ? { sel: ls } : {}) });
+    commit();
+    toast('The picture is now part of this layer. Paint, erase or cut on it like the rest of the layer; move the layer to move it.');
+  }
+  function addEmptyLayer() {
+    if (full()) return;
+    const n = r.layers.filter((x) => x.type === 'paint').length + 1;
+    const at = layerSel >= 0 ? layerSel + 1 : r.layers.length;
+    r.layers.splice(at, 0, { type: 'paint', name: `Layer ${n}`, x: 0, y: 0, w: 1, h: 1, rotate: 0, opacity: 100, edits: [] });
+    layerSel = at; selected = -1; editMask = false; commit();
+    if (mode !== 'paint' && mode !== 'erase') setMode('paint');
+    openGroup('brush');
+    toast('Empty layer added. Paint on it, fill a selection on it, or place an image in a selection.');
+  }
   async function addImageLayer(src) {
     if (!src || full()) return;
     await P.preload({ layers: [{ type: 'image', src }], ops: [] }, assets);
@@ -1164,9 +1401,23 @@ export async function mount({ d, side, rside, stage, bar, item, key }) {
   const onClick = async (e) => {
     const t = e.target.closest('button'); if (!t) return;
     const ds = t.dataset;
-    if (ds.brush) { if (ds.brush !== 'blur' && !isPaint()) { const l = paintTarget(); if (l && !l.mask && !l.locked) { l.mask = { strokes: [], invert: false }; commit(); } } if (ds.brush !== 'blur') editMask = true; return setMode(ds.brush); }
+    if (ds.brush) {
+      const b = ds.brush;
+      if (b === 'maskhide' || b === 'maskreveal') { const l = paintTarget(); if (l && !l.mask && !l.locked) { l.mask = { strokes: [], invert: false }; commit(); } editMask = true; }
+      if (b === 'paint' || b === 'erase') editMask = false;
+      return setMode(b);
+    }
     if ('bundo' in ds) { const list = strokeList(); if (list?.length) { list.pop(); commit(); } return; }
-    if ('bclear' in ds) { const list = strokeList(); if (list?.length) { list.length = 0; commit(); } return; }
+    if ('bclear' in ds) {
+      const l = r.layers[layerSel]; if (!l) return;
+      if (editMask && l.mask) l.mask.strokes.length = 0; else { delete l.edits; delete l.blurs; }
+      return commit();
+    }
+    if ('addempty' in ds) return addEmptyLayer();
+    if ('placeimg' in ds) return placeOnLayer();
+    if ('imgsize' in ds) return imageSizeDialog();
+    if (ds.loadsel) { const x = r.selections?.[+ds.loadsel]; if (x) { sel = structuredClone(x.shape); selBase = structuredClone(x.shape); if (mode !== 'select') setMode('select'); else { sync(); drawOv(); } } return; }
+    if (ds.delsel) { r.selections?.splice(+ds.delsel, 1); return commit(); }
     if ('cvfree' in ds) return mode === 'canvas' ? leaveCanvasMode(false) : enterCanvasMode();
     if (ds.pick) {
       const [kind, i] = ds.pick.split(':');
@@ -1222,7 +1473,7 @@ export async function mount({ d, side, rside, stage, bar, item, key }) {
     if (ds.filter) { put(r, fxPath('effects.filter'), ds.filter); return commit(); }
     if (ds.bg) { r.background.mode = ds.bg; if (ds.bg === 'image' && !bgImage) await pickBg(); return commit(); }
     if ('bgPick' in ds) { await pickBg(); return commit(); }
-    if (ds.sw?.startsWith('_')) { tools[ds.sw.slice(1)] = ds.c; return sync(); }
+    if (ds.sw?.startsWith('_')) { tools[ds.sw.slice(1)] = ds.c; $$(`[data-sw="${ds.sw}"]`).forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.c === ds.c))); return sync(); }
     if (ds.sw?.startsWith('canvas.')) ensureCanvas();
     if (ds.sw) { put(r, ds.sw, ds.c); if (/overlays\.\d+\.color$/.test(ds.sw) && r.overlays[selected]?.fill) r.overlays[selected].fill = ds.c; return commit(); }
     if (ds.add) {
@@ -1255,7 +1506,7 @@ export async function mount({ d, side, rside, stage, bar, item, key }) {
     const b = e.target.closest('[data-b]')?.dataset.b; if (!b) return;
     if (b === 'undo' && undo.length) { redo.push(last); restore(undo.pop()); }
     if (b === 'redo' && redo.length) { undo.push(last); restore(redo.pop()); }
-    if (b === 'reset') { if (mode === 'crop') leaveCrop(false); if (mode === 'canvas') leaveCanvasMode(false); r = P.blankRecipe(); ensureBase(); bgImage = null; selected = -1; layerSel = -1; editMask = false; sel = null; mode = 'view'; lastB = null; commit(); }
+    if (b === 'reset') { if (mode === 'crop') leaveCrop(false); if (mode === 'canvas') leaveCanvasMode(false); r = P.blankRecipe(); ensureBase(); bgImage = null; selected = -1; layerSel = -1; editMask = false; sel = null; selBase = null; mode = 'view'; lastB = null; commit(); }
     if (b === 'layers') toggleLayers();
     if (b === 'canvas') { if (mode === 'canvas') leaveCanvasMode(false); else enterCanvasMode(); }
     if (b === 'compare') { compare = !compare; e.target.setAttribute('aria-pressed', String(compare)); if (!compare) stageEl.replaceChildren(wrap); schedule(); }
@@ -1269,15 +1520,19 @@ export async function mount({ d, side, rside, stage, bar, item, key }) {
   const keys = (e) => {
     if (!d.open || !stage.contains(stageEl) || e.target.closest('input, textarea, select')) return;
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); $(`[data-b=${e.shiftKey ? 'redo' : 'undo'}]`, barEl).click(); }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'x' && sel) { e.preventDefault(); return selAction('cut'); }
+    if ((e.key === 'Delete' || e.key === 'Backspace') && sel && selected < 0) { e.preventDefault(); return selAction('cut'); }   // with a selection, Delete cuts it
     if ((e.key === 'Delete' || e.key === 'Backspace') && selected >= 0) { e.preventDefault(); r.overlays.splice(selected, 1); selected = -1; commit(); }
     else if ((e.key === 'Delete' || e.key === 'Backspace') && layerSel >= 0 && !r.layers[layerSel]?.locked) { e.preventDefault(); layerDo('del'); }
     if (e.key === 'Enter' && mode === 'crop') leaveCrop(true);
     if (e.key === 'Enter' && mode === 'canvas') leaveCanvasMode(true);
     if (e.key === 'Escape' && mode === 'canvas') { e.preventDefault(); return leaveCanvasMode(false); }
     if (e.key === 'Enter' && draft?.kind === 'poly') finishPoly();
+    else if (e.key === 'Enter' && mode === 'select' && selPending()) selAction('apply');
     if (e.key === 'Escape' && (draft || sel || mode === 'select' || isPaint())) {
       e.preventDefault();
-      if (draft) draft = null; else if (sel) sel = null; else mode = 'view';
+      if (draft?.s0) sel = draft.s0;
+      if (draft) draft = null; else if (selPending()) sel = selBase ? structuredClone(selBase) : null; else if (sel) { sel = null; selBase = null; } else mode = 'view';
       sync(); drawOv();
     }
   };
@@ -1308,7 +1563,7 @@ export async function mount({ d, side, rside, stage, bar, item, key }) {
         await P.preload(r, assets);
         if (P.assetsOf(r).some((u) => !assets.get(u))) throw new Error('A picture used by a layer could not be loaded. Delete that layer (Layers panel) and save again.');
         const out = P.render(img, r, { bgImage, assets });
-        const blob = await P.toBlob(out, P.needsAlpha(r), 0.92);
+        const blob = await P.toBlob(out, P.needsAlpha(r), 0.92, r.output?.dpi || 0);
         return { recipe: structuredClone(r), blob, width: out.width, height: out.height };
       } finally { busy.remove(); }
     },
