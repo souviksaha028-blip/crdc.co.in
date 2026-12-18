@@ -29,7 +29,7 @@ export const NAV = [
   ['admin-requests', 'requests.html', 'Requests & quotes', 'requests'],
   ['admin-paylinks', 'paylinks.html', 'Payment links', 'paylinks'],
   ['admin-artworks', 'artworks.html', 'Artwork Management', 'artworks'],
-  ['admin-gallery', 'gallery.html', 'Gallery', 'content'],
+  ['admin-gallery', 'gallery.html', 'Gallery', 'gallery'],   // needs content.view (as the server)
   ['admin-collaborators', 'collaborators.html', 'Collaboration Management', 'collaborators'],
   ['admin-students', 'students.html', 'Student Community', 'students'],
   ['admin-orders', 'orders.html', 'Orders', 'orders'],
@@ -128,6 +128,7 @@ export function canOpen(cat) {
   if (cat === 'teacher') return !!ctx.access?.is_teacher;   // the server checks the link again
   if (cat === 'settings') return ctx.isAdmin() || [...ctx.perms].some((p) => p.startsWith('web_'));
   if (cat === 'structure') return ctx.isAdmin() || ctx.can('content.categories');
+  if (cat === 'gallery') return ctx.can('content.view');
   return ctx.any(cat);
 }
 

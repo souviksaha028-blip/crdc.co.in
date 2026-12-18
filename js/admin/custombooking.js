@@ -383,6 +383,7 @@ let dirty = false;
 
 export async function render() {
   const id = qs('id');
+  if (!ctx.can('bookings.custom')) { area().innerHTML = `<p class="notice error">Custom bookings need the “Custom bookings” permission. Ask the administrator to give you access in Settings → Roles & permissions.</p><p><a href="${url('admin/bookings.html')}">All bookings</a></p>`; return; }
   if (!id && !qs('new')) return listView();
   if (!id && !ctx.can('bookings.custom')) { area().innerHTML = '<p class="notice error">You do not have permission to create custom bookings.</p>'; return; }
   return editor(id);

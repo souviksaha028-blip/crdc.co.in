@@ -2221,6 +2221,30 @@ await step('payment links: expiry by cron, cancel, quotation links, the webhook,
   ok(await manage(boss, { action: 'update', user_id: ninaId, permissions: [] }));
 });
 
+await step('every role on the server: the Media Library chooser and administrator-only screens', async () => {
+  const media = (c, body) => c.functions.invoke('media', { body });
+  if (!(await alice.auth.getSession()).data.session) ok(await alice.auth.signInWithPassword({ email: 'alice@example.com', password: pw }));
+  const outsiders = [['visitor', anon], ['customer', alice], ['collaborator', colin], ['staff without permissions', nina]];
+  for (const [who, c] of outsiders) {
+    await denied(media(c, { action: 'list' }), `${who}: no Media Library`);
+    await denied(c.functions.invoke('email-log', { body: {} }), `${who}: no email log`);
+    await denied(manage(c, { action: 'list' }), `${who}: no roles & permissions`);
+    await denied(gal(c, { action: 'admin_list' }), `${who}: no gallery manager`);
+    await denied(gal(c, { action: 'order', ids: [] }), `${who}: cannot reorder the gallery`);
+    await denied(plinks(c, { action: 'list' }), `${who}: no payment links`);
+  }
+  await denied(wf(alice, { action: 'my_classes' }), 'a customer has no classes to complete');
+  // The chooser's search and filters are applied on the server
+  const all = ok(await media(boss, { action: 'list', all_versions: true, limit: 300 }));
+  assert.ok(all.assets.length > 0 && Array.isArray(all.sections), 'library with its sections');
+  const imgs = ok(await media(boss, { action: 'list', kind: 'image', limit: 300 })).assets;
+  assert.ok(imgs.length > 0 && imgs.every((a) => a.kind === 'image'), 'type filter');
+  const one = imgs[0];
+  const word = String(one.name || one.title || one.path || '').split(/[^A-Za-z0-9]+/).find((w) => w.length > 2);
+  if (word) assert.ok(ok(await media(boss, { action: 'list', q: word, limit: 300 })).assets.some((a) => a.id === one.id), 'search finds it');
+  assert.equal(ok(await media(boss, { action: 'list', q: 'no-such-file-zzqx', limit: 300 })).assets.length, 0, 'search narrows');
+});
+
 await step('administrator: full access, sees bank details, old section permissions still understood', async () => {
   const tax = ok(await boss.from('site_settings').select('value').eq('key', 'tax').single()).value;
   assert.equal(tax.account_no, '123456789012');

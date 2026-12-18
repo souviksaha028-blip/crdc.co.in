@@ -26,9 +26,9 @@ async function load() {
 function draw() {
   const f = rows.filter((r) => !filter.q || `${r.code} ${r.customer_name} ${r.customer_email} ${r.service_title} ${r.title || ''}`.toLowerCase().includes(filter.q));
   $('[data-list]').innerHTML = table([
-    { label: 'When (IST)', html: (r) => (r.kind === 'custom'
+    { label: 'When (IST)', html: (r) => (r.kind === 'custom' && ctx.can('bookings.custom')
       ? `<a class="strong" href="${url('admin/custom-booking.html')}?id=${r.id}">${r.starts_at ? esc(fmtDateTime(r.starts_at, TZ)) : 'Date not set'}</a><div class="small muted">${esc(r.code)} · custom</div>`
-      : `<button class="link strong" data-open="${r.id}">${esc(fmtDateTime(r.starts_at, TZ))}</button><div class="small muted">${esc(r.code)}</div>`) },
+      : `<button class="link strong" data-open="${r.id}">${r.starts_at ? esc(fmtDateTime(r.starts_at, TZ)) : 'Date not set'}</button><div class="small muted">${esc(r.code)}${r.kind === 'custom' ? ' · custom' : ''}</div>`) },
     { label: 'Service', html: (r) => `${esc(r.kind === 'custom' ? r.title : r.service_title)}<div class="small muted">${r.mode === 'online' ? 'Online' : 'In person'}</div>` },
     { label: 'Client', html: (r) => `${esc(r.customer_name)}<div class="small muted">${esc(r.customer_email)}</div>` },
     { label: 'Consultant', html: (r) => (r.kind === 'custom' ? '' : r.consultant_id ? esc(conName(r.consultant_id)) : r.session_id || r.series_id ? '<span class="small muted">class</span>' : '<span class="badge warn">Not assigned</span>') },
@@ -39,7 +39,7 @@ function draw() {
 
 async function open(id) {
   const b = rows.find((r) => r.id === id) || must(await ctx.db.from('bookings').select('*').eq('id', id).single());
-  if (b.kind === 'custom' && !ctx.isAdmin()) { location.href = `${url('admin/custom-booking.html')}?id=${b.id}`; return; }
+  if (b.kind === 'custom' && ctx.can('bookings.custom') && !ctx.isAdmin()) { location.href = `${url('admin/custom-booking.html')}?id=${b.id}`; return; }
   const { data: pays } = await ctx.db.from('payments').select('*').eq('purpose', 'booking').eq('ref_id', b.id).order('created_at');
   const paid = (pays || []).find((p) => ['paid', 'refund_pending'].includes(p.status));
   const wf = b.kind === 'custom' ? null : (await invoke('completion', { action: 'record', booking_id: b.id }).catch(() => null))?.booking;
