@@ -56,6 +56,7 @@ final class Functions
             'bookings' => Bookings::route(),
             'reviews' => Reviews::route(),
             'fonts' => Fonts::route(),
+            'search' => Search::route(),
             default => throw new HttpError(404, 'Function not found'),
         };
     }

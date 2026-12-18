@@ -101,7 +101,8 @@ export function fontFaceCss(manifest, keys = null) {
   return r.join('\n');
 }
 
-function rootUrl(p) { return (document.body?.dataset.root || '') + p; }
+/* Absolute, so the cached CSS (written on one page) still finds the files from pages in other folders. */
+function rootUrl(p) { const rel = (document.body?.dataset.root || '') + p; try { return new URL(rel, location.href).href; } catch { return rel; } }
 
 const num = (v, lo, hi) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : null);
 const TRANSFORM = { none: 'none', upper: 'uppercase', lower: 'lowercase', title: 'capitalize' };

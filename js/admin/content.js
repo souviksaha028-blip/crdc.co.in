@@ -253,6 +253,7 @@ export async function render(page) {
   // Opened from Pending approvals ("Edit before publishing") or from "My drafts" on the dashboard.
   const fromUrl = await revisionFromUrl();
   if (fromUrl && fromUrl.kind === 'entries') edit(fromUrl.op === 'create' ? null : fromUrl.target_id, false, fromUrl).catch(showError);
+  else if (params.get('id')) edit(params.get('id')).catch(showError);   // opened from search
   const filt = () => list({ q: $('[data-q]').value.trim().toLowerCase(), status: $('[data-status]').value });
   $('[data-q]').oninput = filt; $('[data-status]').onchange = filt;
   const nb = document.querySelector('[data-new]'); if (nb) nb.onclick = () => edit(null);

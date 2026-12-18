@@ -33,7 +33,7 @@ const PUBLIC_PAGES = new Set([
   'contact', 'education', 'encyclopedia', 'exhibitions', 'faq', 'fellowship',
   'founder', 'founding-story', 'gallery', 'interviews', 'journal', 'library',
   'materials', 'payment-process', 'post', 'privacy', 'publications', 'research',
-  'research-project', 'service', 'timeline', 'students', 'student', 'student-work', 'guardian', 'pay', 'topic',
+  'research-project', 'service', 'timeline', 'students', 'student', 'student-work', 'guardian', 'pay', 'topic', 'search',
 ]);
 const BARE_PAGE = /^([a-z0-9-]+)\.html(?:[?#]|$)/i;
 const isPublicPage = (p) => PUBLIC_PAGES.has(BARE_PAGE.exec(p)?.[1]);
@@ -210,15 +210,27 @@ export async function renderLayout() {
           </a>
           ${area === 'public' ? `<nav class="nav" aria-label="Main">${navHtml}</nav>` : ''}
           <div class="header-actions">
+            ${area !== 'admin' ? `<button type="button" class="icon-btn" data-search-open aria-label="Search" aria-expanded="false" aria-controls="site-search">${icon.search}</button>` : ''}
             ${area !== 'admin' ? `<a class="icon-btn" href="${url('cart.html')}" aria-label="Cart">${icon.bag}<span class="count" data-cart-count hidden>0</span></a>` : ''}
             <a class="icon-btn" href="${url(area === 'admin' ? 'admin/dashboard.html' : 'customer/dashboard.html')}" aria-label="Account" data-account>${icon.user}</a>
             ${area === 'public' ? `<a class="btn small gold book-cta" href="${url('booking.html')}">Book a consultation</a>` : ''}
             <button class="icon-btn menu-toggle" aria-label="Open menu" aria-expanded="false" aria-controls="drawer">${icon.menu}</button>
           </div>
         </div>
+        ${area !== 'admin' ? `<div class="site-search" id="site-search" hidden>
+          <form class="search-bar" role="search" action="${url('search.html')}" method="get">
+            <label class="visually-hidden" for="site-search-q">Search CRDC</label>
+            <span class="search-bar-icon" aria-hidden="true">${icon.search}</span>
+            <input id="site-search-q" name="q" type="search" placeholder="Search artworks, research, collaborators, materials…" maxlength="100" enterkeyhint="search">
+            <button class="btn small" type="submit">Search</button>
+            <button type="button" class="icon-btn" data-search-close aria-label="Close search">${icon.close}</button>
+          </form>
+          <div class="sr-quick" data-search-results hidden></div>
+        </div>` : ''}
       </header>
       <div class="drawer" id="drawer" aria-hidden="true">
         <button class="icon-btn drawer-close" aria-label="Close menu">${icon.close}</button>
+        <form class="drawer-search" role="search" action="${url('search.html')}" method="get"><label class="visually-hidden" for="drawer-q">Search CRDC</label><input id="drawer-q" name="q" type="search" placeholder="Search CRDC" maxlength="100" enterkeyhint="search"><button class="icon-btn" type="submit" aria-label="Search">${icon.search}</button></form>
         ${nav.map((item) => item.children ? `<h4>${esc(item.label)}</h4>${item.children.map((c) => `<a href="${esc(url(c.href))}">${esc(c.label)}</a>`).join('')}` : `<h4>${esc(item.label)}</h4><a href="${esc(url(item.href))}">${esc(item.label)}</a>`).join('')}
         <h4>Account</h4><a href="${url('customer/dashboard.html')}">My account</a><a href="${url('booking.html')}">Book a consultation</a>
       </div>`;
@@ -277,6 +289,30 @@ function wireHeader() {
   };
   addEventListener('scroll', onScroll, { passive: true }); onScroll();
   window.crdcHeaderRefresh = onScroll;
+
+  /* Search: the magnifier (or "/") opens a search box under the header with results as you type
+     (js/search.js, loaded the first time it is opened). Enter opens the full results page. */
+  const sBtn = $('[data-search-open]'); const sBox = $('#site-search');
+  if (sBtn && sBox) {
+    const input = $('input', sBox); let wired = null;
+    const openSearch = async (open) => {
+      sBox.hidden = !open; sBtn.setAttribute('aria-expanded', String(open)); header.classList.toggle('is-searching', open);
+      if (!open) { wired?.close(); return; }
+      header.classList.remove('is-hidden'); input.focus();
+      if (!wired) {
+        const { quickSearch, sitePages } = await import('./search.js');
+        wired = quickSearch(input, $('[data-search-results]', sBox), { scope: 'site', pages: sitePages, pagesKey: 'pages', pagesLabel: 'Pages' });
+        if (input.value.trim()) input.dispatchEvent(new Event('input'));
+      }
+    };
+    sBtn.addEventListener('click', () => openSearch(sBox.hidden));
+    $('[data-search-close]', sBox).addEventListener('click', () => { openSearch(false); sBtn.focus(); });
+    sBox.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('[data-search-results]', sBox).innerHTML) { openSearch(false); sBtn.focus(); } });
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey || e.target.closest('input, textarea, select, [contenteditable]')) return;
+      e.preventDefault(); openSearch(true);
+    });
+  }
 
   /* Keep each menu panel inside the window: a panel centred under the first or last heading
      would otherwise run past the edge (seen on iPad landscape). Measured each time it may open. */

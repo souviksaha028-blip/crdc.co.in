@@ -103,6 +103,11 @@ export function crud(opts) {
     draw();
     const r = kind ? await revisionFromUrl() : null;
     if (r && r.kind === kind) edit(r.op === 'create' ? null : r.target_id, r).catch(showError);
+    else {
+      // Opened from search (?open=<id>): only a row of this list, so another list on the page ignores it.
+      const want = new URLSearchParams(location.search).get('open');
+      if (want && rows.some((x) => x.id === want)) edit(want).catch(showError);
+    }
     return api;
   });
 }

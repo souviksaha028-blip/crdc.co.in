@@ -65,6 +65,9 @@ async function billsTab(el) {
     } catch (err) { showError(err); }
   };
   await draw();
+  // Opened from search: show that bill straight away.
+  const want = new URLSearchParams(location.search).get('id');
+  if (want) openBill(want, () => draw().catch(showError)).catch(showError);
 }
 
 /* -------------------------------------------------------------- editor -- */

@@ -93,6 +93,7 @@ What every visitor sees at crdc.co.in. Page body text/pictures come from the Adm
 | **144** | [`pages/conservation/conservation.html`](../pages/conservation/conservation.html) | Conservation and Restoration request form | Code: #607 | 1.3 KB |
 | **145** | [`pages/pay/pay.html`](../pages/pay/pay.html) | Pay CRDC from a private payment link | Code: #613 | 1.2 KB |
 | **146** | [`collaborator/login.html`](../collaborator/login.html) | Collaborator sign in (decorative page, same secure sign-in) | Code: js/auth.js (#512) | 1.2 KB |
+| **147** | [`pages/search/search.html`](../pages/search/search.html) | Search the website: results by kind, filters, empty and error states | Code: #543 | 1.7 KB |
 
 ## 2 · CUSTOMER PORTAL (200–299) — folder customer/
 
@@ -152,6 +153,7 @@ Staff only: crdc.co.in/admin/… Each page's code is in js/admin/ (700s), style 
 | **331** | [`admin/collab-requests.html`](../admin/collab-requests.html) | Collaboration requests admin page | Code: js/admin/collabrequests.js (#742) | 1.1 KB |
 | **332** | [`admin/reviews.html`](../admin/reviews.html) | Reviews & ratings admin page | Code: js/admin/reviews.js (#746) | 1 KB |
 | **333** | [`admin/fonts.html`](../admin/fonts.html) | Fonts & typography admin page | Code: js/admin/fonts.js (#747) | 1 KB |
+| **334** | [`admin/search.html`](../admin/search.html) | Search the administration: every record this person may see | Code: #749 | 1.2 KB |
 
 ## 4 · DESIGN / STYLE — CSS (400–499) — folder css/
 
@@ -210,6 +212,7 @@ Logic used by many pages.
 | **540** | [`js/reviews.js`](../js/reviews.js) | Stars, rating summaries, public review lists and the client review form (approved reviews only) | #1056 | 6 KB |
 | **541** | [`js/typography.js`](../js/typography.js) | Website typography: built-in and uploaded fonts, real weights only, roles, pages, devices, cached CSS, preview | #1057 #747 | 13 KB |
 | **542** | [`js/canvas.js`](../js/canvas.js) | Free-layout homepage sections: elements, per-device CSS (computer, tablet, phone column), slideshows | #535 #748 | 14 KB |
+| **543** | [`js/search.js`](../js/search.js) | Global search: header search with results as you type, the results pages, filters, loading/empty/error states | #1058 #147 #749 | 15 KB |
 
 ## 6 · JAVASCRIPT — PUBLIC PAGE CODE (600–699) — folder js/pages/
 
@@ -283,6 +286,7 @@ One file per group of public pages.
 | **746** | [`js/admin/reviews.js`](../js/admin/reviews.js) | Reviews & ratings: approve, hide, remove, reply; review settings and the Highly rated rule | #332 #1056 | 8 KB |
 | **747** | [`js/admin/fonts.js`](../js/admin/fonts.js) | Fonts & typography: font library, checked uploads, usage checks, typography with live preview, presets, publish | #333 #1057 #541 | 37 KB |
 | **748** | [`js/admin/canvas.js`](../js/admin/canvas.js) | Free-layout editor: drag and resize (mouse, pen, finger), snap, align, layers, text, media, link tree, devices, undo | #733 #542 | 46 KB |
+| **749** | [`js/admin/search.js`](../js/admin/search.js) | Admin search results page (admin screens plus permitted records) | #334 #543 #1058 | 0.5 KB |
 
 ## 8 · PICTURES, LOGOS, FONTS, VIDEO (800–899) — folder assets/
 
@@ -517,6 +521,7 @@ Runs on Hostinger beside the pages and replaces Supabase. Secrets are never in t
 | **1055** | [`api/lib/BillTemplates.php`](../api/lib/BillTemplates.php) | API: bill designs (functions/v1/billtemplates): required invoice fields, default design | #969 | 11 KB |
 | **1056** | [`api/lib/Reviews.php`](../api/lib/Reviews.php) | API: client reviews, moderation, ratings from approved reviews, highlight rule (functions/v1/reviews) | #970 #540 #746 | 16 KB |
 | **1057** | [`api/lib/Fonts.php`](../api/lib/Fonts.php) | API: font uploads (checked from the file itself), usage checks, the public font list, the typography format (functions/v1/fonts) | #971 #541 #747 | 29 KB |
+| **1058** | [`api/lib/Search.php`](../api/lib/Search.php) | API: global search, each group gated by permission, Policy rules reused, safe fields only (functions/v1/search) | #543 | 26 KB |
 
 ## Uploading changes to GitHub
 

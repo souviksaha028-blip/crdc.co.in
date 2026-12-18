@@ -20,7 +20,7 @@ const MODULES = {
   artworks: './pages/shop.js', artwork: './pages/shop.js', cart: './pages/shop.js', checkout: './pages/shop.js',
   collaborators: './pages/collaborators.js', collaborator: './pages/collaborators.js',
   students: './pages/students.js', student: './pages/students.js', 'student-work': './pages/students.js', guardian: './pages/students.js',
-  topic: './pages/topic.js', pay: './pages/pay.js',
+  topic: './pages/topic.js', pay: './pages/pay.js', search: './search.js',
   education: './pages/education.js', 'client-booking': './pages/clientbooking.js',
   'customer-login': './auth.js', 'customer-register': './auth.js', 'customer-reset': './auth.js',
   'customer-dashboard': './customer.js', 'customer-bookings': './customer.js', 'customer-orders': './customer.js',

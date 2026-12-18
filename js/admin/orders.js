@@ -62,4 +62,10 @@ export async function render() {
     const f = e.target.closest('[data-st]'); if (f) { st = f.dataset.st; area().querySelectorAll('[data-st]').forEach((x) => x.classList.toggle('is-active', x === f)); await load(); draw(); }
     const o = e.target.closest('[data-open]'); if (o) open(o.dataset.open);
   });
+  // Opened from search: the order may be in another tab, so look in all of them.
+  const want = new URLSearchParams(location.search).get('id');
+  if (want) {
+    if (!rows.some((r) => r.id === want)) { st = ''; area().querySelectorAll('[data-st]').forEach((x) => x.classList.toggle('is-active', x.dataset.st === '')); await load(); draw(); }
+    if (rows.some((r) => r.id === want)) open(want).catch(showError);
+  }
 }

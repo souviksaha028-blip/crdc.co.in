@@ -410,4 +410,6 @@ export async function render() {
   });
   $('[data-s]').onchange = async (e) => { filter.status = e.target.value; await load(); draw(); };
   $('[data-q]').oninput = (e) => { filter.q = e.target.value.trim().toLowerCase(); draw(); };
+  // Opened from search: show that request straight away.
+  const want = new URLSearchParams(location.search).get('id'); if (want) open(want).catch(showError);
 }

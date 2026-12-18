@@ -2818,4 +2818,63 @@ await step('fonts: only real font files, stored safely, real weights only, never
   assert.equal((await fetch(`${BASE}/storage/v1/object/public/media/${f.files[0].src.split('/media/')[1]}`)).status, 400, 'its file is gone');
 });
 
+const srch = (c, body) => c.functions.invoke('search', { body });
+await step('search: published content for everyone, private records only for those allowed, drafts only for staff', async () => {
+  // something public and something private that share one word
+  const art = ok(await boss.from('artworks').insert({ slug: 'qz-lapis-river', title: 'Qzlapis River', artist: 'Test Artist', status: 'published', images: [] }).select().single());
+  const draft = ok(await boss.from('artworks').insert({ slug: 'qz-lapis-draft', title: 'Qzlapis Draft', status: 'draft', images: [] }).select().single());
+  const res = ok(await boss.from('entries').insert({ collection: 'research', slug: 'qz-lapis-study', title: 'Qzlapis study', summary: 'pigment', status: 'published' }).select().single());
+  const hid = ok(await boss.from('entries').insert({ collection: 'research', slug: 'qz-lapis-hidden', title: 'Qzlapis hidden', status: 'draft' }).select().single());
+  const titles = (r) => r.groups.flatMap((g) => g.items.map((i) => i.title));
+  const keys = (r) => r.groups.map((g) => g.key);
+
+  assert.equal(st(await srch(anon, { q: 'q' })), 400, 'two letters at least');
+  const pub = ok(await srch(anon, { q: 'qzlapis' }));
+  assert.deepEqual(titles(pub).sort(), ['Qzlapis River', 'Qzlapis study']);
+  assert.equal(pub.groups.find((g) => g.key === 'artworks').items[0].href, 'artwork.html?slug=qz-lapis-river');
+  assert.equal(pub.groups.find((g) => g.key === 'research').items[0].href, 'research-project.html?slug=qz-lapis-study');
+  // %, _ and quotes are searched as text
+  assert.deepEqual(ok(await srch(anon, { q: '%%' })).groups, []);
+  assert.deepEqual(ok(await srch(anon, { q: "qzlapis' OR 1=1 --" })).groups, []);
+  // the website search never shows drafts, even to the administrator
+  assert.ok(!titles(ok(await srch(boss, { q: 'qzlapis' }))).includes('Qzlapis Draft'));
+  // the administration search: staff only, and only the groups their permissions open
+  assert.equal(st(await srch(anon, { q: 'qzlapis', scope: 'admin' })), 403);
+  assert.equal(st(await srch(bob, { q: 'qzlapis', scope: 'admin' })), 403, 'a customer is not staff');
+  const adm = ok(await srch(boss, { q: 'qzlapis', scope: 'admin' }));
+  assert.ok(titles(adm).includes('Qzlapis Draft') && titles(adm).includes('Qzlapis hidden'), 'the administrator finds drafts');
+  assert.equal(adm.groups.find((g) => g.key === 'artworks').items.find((i) => i.title === 'Qzlapis Draft').href, `admin/artworks.html?open=${draft.id}`);
+  ok(await manage(boss, { action: 'update', user_id: ninaId, permissions: [] }));
+  const nn = ok(await srch(nina, { q: 'qzlapis', scope: 'admin' }));
+  assert.deepEqual(nn.groups, [], 'no permissions, nothing found');
+  assert.deepEqual(nn.types, []);
+  // customers' details: the administrator finds a customer by email; nobody else does
+  const cust = ok(await srch(boss, { q: 'bob@example.com', scope: 'admin' }));
+  assert.ok(cust.groups.find((g) => g.key === 'customers')?.items.some((i) => i.title.includes('Bob')));
+  for (const who of [anon, bob]) {
+    const r = ok(await srch(who, { q: 'bob@example.com' }));
+    assert.ok(!keys(r).includes('customers') && !keys(r).some((k) => k.startsWith('my_') && who === anon));
+  }
+  assert.ok(!keys(ok(await srch(nina, { q: 'bob@example.com', scope: 'admin' }))).includes('customers'));
+  // a customer finds their own bookings, never someone else's
+  const theirs = ok(await boss.from('bookings').select('code,user_id').neq('status', 'draft').not('user_id', 'is', null).limit(50));
+  const other = theirs.find((b) => b.user_id !== bobId); const own = theirs.find((b) => b.user_id === bobId);
+  if (other) assert.deepEqual(ok(await srch(bob, { q: other.code })).groups.filter((g) => g.key === 'my_bookings'), [], 'another client\'s booking');
+  if (other) assert.deepEqual(ok(await srch(anon, { q: other.code })).groups, [], 'visitors find no bookings');
+  if (own) assert.ok(ok(await srch(bob, { q: own.code })).groups.some((g) => g.key === 'my_bookings'));
+  // staff with one permission get that group only
+  ok(await manage(boss, { action: 'update', user_id: ninaId, permissions: ['artworks.view'] }));
+  const n2 = ok(await srch(nina, { q: 'qzlapis', scope: 'admin' }));
+  assert.deepEqual(keys(n2), ['artworks']); assert.equal(n2.groups[0].total, 2);
+  // bills for someone who keeps the bills, but still no customer accounts
+  ok(await manage(boss, { action: 'update', user_id: ninaId, permissions: ['billing.view'] }));
+  assert.deepEqual(ok(await srch(nina, { q: 'qzlapis', scope: 'admin' })).types.map((t) => t.key), ['bills']);
+  ok(await manage(boss, { action: 'update', user_id: ninaId, permissions: [] }));
+  // one kind at a time, with paging
+  const one = ok(await srch(anon, { q: 'qzlapis', type: 'artworks' }));
+  assert.deepEqual(keys(one), ['artworks']);
+  for (const id of [art.id, draft.id]) ok(await boss.from('artworks').delete().eq('id', id));
+  for (const id of [res.id, hid.id]) ok(await boss.from('entries').delete().eq('id', id));
+});
+
 console.log(`${passed} checks passed`);

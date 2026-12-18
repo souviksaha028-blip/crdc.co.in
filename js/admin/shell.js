@@ -46,6 +46,7 @@ export const NAV = [
   ['admin-people', 'people.html', 'Staff directory', 'admin'],
   ['admin-settings', 'settings.html', 'Settings', 'settings'],
   ['admin-account', 'account.html', 'My account', 'account'],
+  ['admin-search', 'search.html', 'Search', null, 'admin-dashboard'],   // opened from the search box; not in the menu
 ];
 const MODULE = {
   'admin-dashboard': './dashboard.js', 'admin-content': './content.js', 'admin-research': './content.js', 'admin-bookings': './bookings.js',
@@ -57,6 +58,7 @@ const MODULE = {
   'admin-design': './design.js', 'admin-fonts': './fonts.js', 'admin-consultants': './consultants.js', 'admin-structure': './structure.js',
   'admin-gallery': './gallery.js', 'admin-classes': './classes.js', 'admin-paylinks': './paylinks.js', 'admin-emails': './emails.js',
   'admin-collab-requests': './collabrequests.js', 'admin-people': './people.js', 'admin-reviews': './reviews.js',
+  'admin-search': './search.js',
 };
 
 /* The left menu: the four content folders (Research, Art, Institution, Learn) and any main heading the
@@ -144,6 +146,11 @@ function frame(page, title, inner) {
       <aside class="admin-side is-dark">
         <div class="admin-bar"><a class="admin-brand" href="${url('admin/dashboard.html')}"><img src="${url('assets/logo/crdc-wordmark-ivory.svg')}" alt="CRDC"><span>Administration</span></a>
           <button type="button" class="admin-menu-btn" data-admin-menu aria-expanded="false" aria-controls="admin-menu">Menu</button></div>
+        <form class="admin-search" role="search" action="${url('admin/search.html')}" method="get" data-admin-search>
+          <label class="visually-hidden" for="admin-q">Search the administration</label>
+          <input id="admin-q" name="q" type="search" placeholder="Search CRDC…" maxlength="100" enterkeyhint="search">
+          <div class="sr-quick" data-admin-search-results hidden></div>
+        </form>
         <nav id="admin-menu">${menuHTML(page)}</nav>
         <div class="admin-me"><span>${esc(ctx.profile?.full_name || ctx.profile?.email || '')}</span><small>${esc(who || ctx.profile?.role || '')}</small>
           <a href="${url('index.html')}" target="_blank">View site ↗</a><button class="link" data-signout>Sign out</button></div>
@@ -152,9 +159,34 @@ function frame(page, title, inner) {
         <div data-admin-error></div><div data-admin>${inner}</div></section>
     </div>`;
   $('[data-signout]')?.addEventListener('click', () => signOut());
+  // Search: results as you type (only what this person may see; the server checks), Enter for the full page.
+  const sf = $('[data-admin-search]');
+  if (sf && isConfigured()) {
+    import('../search.js').then(({ quickSearch }) => quickSearch(sf.q, $('[data-admin-search-results]', sf), {
+      scope: 'admin', pages: adminPages, pagesKey: 'admin_pages', pagesLabel: 'Admin screens', fullHref: (q) => url('admin/search.html') + '?q=' + encodeURIComponent(q),
+    })).catch(() => {});
+  }
   // Phones and tablets: the menu folds behind a "Menu" button so the page heading comes first.
   const side = $('.admin-side'); const btn = $('[data-admin-menu]');
   btn?.addEventListener('click', () => { const open = !side.classList.contains('is-menu-open'); side.classList.toggle('is-menu-open', open); btn.setAttribute('aria-expanded', String(open)); btn.textContent = open ? 'Close' : 'Menu'; });
+}
+
+/* Other words people use for a screen. */
+const ALSO = {
+  'bills.html': 'bills invoices gst hsn sac tax', 'paylinks.html': 'payment links pay', 'requests.html': 'commissions quotes quotations materials',
+  'customers.html': 'clients newsletter', 'people.html': 'staff team employees roles', 'settings.html': 'roles permissions gst bank email',
+  'calendar.html': 'availability holidays schedule hours', 'students.html': 'students student work studio', 'collaborators.html': 'artists professions',
+  'design.html': 'homepage home page layout', 'fonts.html': 'typography fonts', 'media.html': 'images videos library uploads', 'structure.html': 'menu navigation categories',
+  'approvals.html': 'drafts review approve', 'activity.html': 'audit log history', 'emails.html': 'email log mail', 'pricing.html': 'services prices classes',
+};
+
+/** Admin screens in this person's menu whose name matches (the menu already leaves out what they may not open). */
+export function adminPages(q) {
+  const words = String(q || '').toLowerCase().split(/\s+/).filter(Boolean);
+  const seen = new Set();
+  const file = (h) => new URL(h).pathname.split('/').pop();
+  return [...document.querySelectorAll('#admin-menu a')].map((a) => ({ title: a.textContent.replace(/\s+\d+\s*$/, '').trim(), href: a.href, sub: a.closest('details')?.querySelector('summary')?.textContent || 'Administration', badge: 'Screen' }))
+    .filter((p) => { const hay = (p.title + ' ' + p.sub + ' ' + (ALSO[file(p.href)] || '')).toLowerCase(); if (seen.has(p.href) || !words.every((w) => hay.includes(w))) return false; seen.add(p.href); return true; });
 }
 
 export function setActions(html) { $('[data-admin-actions]').innerHTML = html; }

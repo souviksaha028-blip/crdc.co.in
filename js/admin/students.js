@@ -144,7 +144,7 @@ async function workTab(el, status) {
 }
 
 async function studentsTab(el) {
-  let q = { status: '', mode: '', q: '' };
+  let q = { status: '', mode: '', q: new URLSearchParams(location.search).get('q') || '' };
   const draw = async () => {
     const { students, is_admin: admin } = await api('admin_list', q);
     el.innerHTML = `<div class="flex"><label class="small">Account <select data-q="status"><option value="">All</option>${Object.entries(ACCOUNT).map(([k, [l]]) => `<option value="${k}" ${q.status === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
@@ -215,4 +215,7 @@ export async function render() {
   if (tab === 'students') await studentsTab(body);
   else if (tab === 'template') { loadCardCss(); await templateTab(body); }
   else await workTab(body, tab === 'review' ? 'submitted' : '');
+  // Opened from search: show that piece of work straight away.
+  const post = new URLSearchParams(location.search).get('id');
+  if (post) openPost(post, () => render().catch(showError)).catch(showError);
 }

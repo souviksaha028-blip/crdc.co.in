@@ -50,4 +50,7 @@ export async function render() {
     }
   });
   $('[data-q]').oninput = (e) => { q = e.target.value.trim().toLowerCase(); draw(); };
+  // Opened from search: show that customer straight away.
+  const want = new URLSearchParams(location.search).get('id');
+  if (want && rows.some((r) => r.id === want)) open(want).catch(showError);
 }
