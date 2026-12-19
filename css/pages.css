@@ -139,7 +139,8 @@ section[id] { scroll-margin-top: calc(var(--header-h) + 4rem); }
 .booking h2 { font-size: var(--step-2); margin-top: 0; }
 .date-time { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 2rem; margin-top: 1.4rem; }
 .date-time h4 { margin: 0 0 1rem; font-size: 1.2rem; }
-.tz-field { max-width: 360px; }
+.tz-field { max-width: 34rem; }
+.tz-field select { width: 100%; text-overflow: ellipsis; }
 .slot small { font-size: .7rem; color: var(--muted); margin-top: .2rem; }
 .confirm { text-align: left; }
 .confirm .seal { margin-bottom: 1.6rem; }

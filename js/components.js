@@ -59,11 +59,38 @@ export function fmtDate(d, opts = { dateStyle: 'long' }) {
   const date = typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) ? new Date(d + 'T00:00:00') : new Date(d);
   return new Intl.DateTimeFormat('en-GB', opts).format(date);
 }
+/* Times are written the Indian way, 12-hour with AM/PM ("6:30 PM"); a full date and time also names its zone ("… 6:30 PM IST"). */
+const ampm = (s) => s.replace(/\b(am|pm)\b/gi, (m) => m.toUpperCase());
 export function fmtTime(d, tz) {
-  return new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: tz }).format(new Date(d));
+  return ampm(new Intl.DateTimeFormat('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: tz }).format(new Date(d)));
 }
 export function fmtDateTime(d, tz) {
-  return new Intl.DateTimeFormat('en-GB', { dateStyle: 'full', timeStyle: 'short', timeZone: tz }).format(new Date(d));
+  const t = ampm(new Intl.DateTimeFormat('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true, timeZone: tz }).format(new Date(d)));
+  return `${t} ${tzAbbr(tz || userTimeZone(), new Date(d))}`;
+}
+const tzPart = (z, d, o, l) => { try { return new Intl.DateTimeFormat(l, { timeZone: z, ...o }).formatToParts(d).find((x) => x.type === 'timeZoneName')?.value || ''; } catch { return ''; } };
+/** UTC offset of a zone on a date: "UTC+5:30", "UTC+0", "UTC-5". */
+export const tzOffset = (z, d = new Date()) => (tzPart(z, d, { timeZoneName: 'shortOffset' }, 'en-GB') || 'GMT').replace(/^GMT/, 'UTC').replace(/^UTC$/, 'UTC+0');
+/** Short name of a zone: IST, GMT, EST, GST…; the UTC offset where a zone has no common short name. */
+export function tzAbbr(z, d = new Date()) {
+  for (const l of ['en-IN', 'en-US']) { const s = tzPart(z, d, { timeZoneName: 'short' }, l); if (s && !/^(GMT|UTC)[+-]/.test(s)) return s === 'GMT' && z === 'UTC' ? 'UTC' : s; }
+  return tzOffset(z, d);
+}
+/** A zone as people read it: "India Standard Time (IST, UTC+5:30) · Kolkata". */
+export function zoneLabel(z, d = new Date()) {
+  if (z === 'UTC') return 'Coordinated Universal Time (UTC)';
+  const long = tzPart(z, d, { timeZoneName: 'long' }, 'en-IN'); const ab = tzAbbr(z, d); const off = tzOffset(z, d);
+  return `${long || z} (${ab === off ? off : `${ab}, ${off}`}) · ${z.split('/').pop().replace(/_/g, ' ')}`;
+}
+export const COMMON_TZ = ['Asia/Kolkata', 'Asia/Dubai', 'Asia/Singapore', 'Asia/Tokyo', 'Europe/London', 'Europe/Paris', 'Europe/Berlin', 'America/New_York', 'America/Chicago', 'America/Los_Angeles', 'Australia/Sydney', 'Africa/Johannesburg', 'UTC'];
+/** <option>s for a time zone picker: IST first, then common zones, then every other zone. */
+export function tzOptions(selected) {
+  if (selected === 'Asia/Calcutta') selected = 'Asia/Kolkata';
+  let all = []; try { all = Intl.supportedValuesOf('timeZone'); } catch { /* older browsers: common zones only */ }
+  const common = [...new Set([...COMMON_TZ, ...(selected && !COMMON_TZ.includes(selected) ? [selected] : [])])];
+  const rest = all.filter((z) => !common.includes(z) && z !== 'Asia/Calcutta');
+  const opt = (z) => `<option value="${esc(z)}" ${z === selected ? 'selected' : ''}>${esc(zoneLabel(z))}</option>`;
+  return `<optgroup label="Common time zones">${common.map(opt).join('')}</optgroup>${rest.length ? `<optgroup label="All time zones">${rest.map(opt).join('')}</optgroup>` : ''}`;
 }
 export const userTimeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || CONFIG.STUDIO_TIMEZONE;
 export const statusLabel = (s) => String(s ?? '').replace(/_/g, ' ');

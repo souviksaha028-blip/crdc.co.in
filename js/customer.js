@@ -6,7 +6,7 @@
    payment history and printable invoices.
    Every query is limited to the signed-in customer by Row Level Security.
    ========================================================================== */
-import { $, $$, esc, url, qs, money, fmtDate, fmtDateTime, fmtTime, statusBadge, statusLabel, notice, showError, setBusy, validate, confirmDialog, dialog, toast, configNotice, fileDrop, icon } from './components.js';
+import { $, $$, esc, url, qs, money, fmtDate, fmtDateTime, fmtTime, zoneLabel, tzOptions, statusBadge, statusLabel, notice, showError, setBusy, validate, confirmDialog, dialog, toast, configNotice, fileDrop, icon } from './components.js';
 import { supabase, must, invoke, availableDates, availableSlots, uploadFiles, signedUrl, bookingSettings } from './database.js';
 import { isConfigured, CONFIG } from './config.js';
 import { requireUser, currentProfile, signOut, profileComplete } from './session.js';
@@ -18,7 +18,7 @@ import { billHTML, KIND_LABEL } from './bills.js';
 const view = () => $('[data-view]');
 let db; let user; let profile; let tz; let studioOk = false;
 const IST = 'Asia/Kolkata';
-const tzLabel = (z) => z === IST || z === 'Asia/Calcutta' ? 'India Standard Time, IST' : z;
+const tzLabel = (z) => zoneLabel(z === 'Asia/Calcutta' ? IST : z);
 
 const NAV = [
   ['customer-dashboard', 'dashboard.html', 'Overview'], ['customer-bookings', 'bookings.html', 'Bookings'], ['customer-orders', 'orders.html', 'Orders'],
@@ -103,7 +103,7 @@ async function bookings() {
     const canOK = canChange && new Date(b.starts_at).getTime() - now > cfg.cancel_hours * 36e5;
     return `<article class="booking-card">
       <div class="flex between"><div><p class="eyebrow mb-0">${esc(b.code)}</p><h3>${esc(b.service_title)}</h3></div><div class="flex">${statusBadge(b.status)}${b.payment_status !== 'paid' ? statusBadge(b.payment_status) : ''}</div></div>
-      <dl class="specs small"><dt>When</dt><dd>${esc(fmtDateTime(b.starts_at, tz))} <span class="muted">(${esc(tzLabel(tz))})</span></dd>
+      <dl class="specs small"><dt>When</dt><dd>${esc(fmtDateTime(b.starts_at, tz))}</dd>
         <dt>Mode</dt><dd>${b.mode === 'online' ? 'Online' : 'In person'}${b.meeting_link && b.status === 'confirmed' ? ` · <a href="${esc(b.meeting_link)}" target="_blank" rel="noopener">Join link</a>` : b.mode === 'online' && b.status === 'confirmed' ? ' · link will be emailed before the session' : ''}</dd>
         ${con ? `<dt>${b.series_id ? 'Teacher' : 'Consultant'}</dt><dd>${esc(con.name)}${con.title ? ` <span class="muted">· ${esc(con.title)}</span>` : ''}</dd>` : ''}
         ${b.participant?.name ? `<dt>Attending</dt><dd>${esc(b.participant.name)}</dd>` : ''}
@@ -384,7 +384,6 @@ async function quotation() {
 async function profilePage() {
   layout('customer-profile', 'Profile & documents', '');
   const p = profile; const a = p.address || {};
-  let zones = []; try { zones = Intl.supportedValuesOf('timeZone'); } catch { zones = [CONFIG.STUDIO_TIMEZONE]; }
   const f = (n, l, v, t = 'text', ac = '') => `<div class="field"><label for="p-${n}">${l}</label><input id="p-${n}" name="${n}" type="${t}" value="${esc(v || '')}" autocomplete="${ac}"></div>`;
   pane().innerHTML = `
     <form class="form form-grid" data-profile novalidate>
@@ -392,7 +391,7 @@ async function profilePage() {
       <h3 class="form-heading full">Registration details</h3>
       ${detailsFields(p)}
       <div class="field"><label>Email</label><input value="${esc(user.email)}" readonly></div>${f('country', 'Country', p.country, 'text', 'country-name')}
-      <div class="field"><label for="p-tz">Time zone</label><select id="p-tz" name="timezone">${zones.map((z) => `<option ${z === (p.timezone || IST) ? 'selected' : ''}>${esc(z)}</option>`).join('')}</select></div><div></div>
+      <div class="field"><label for="p-tz">Time zone</label><select id="p-tz" name="timezone">${tzOptions(p.timezone || IST)}</select></div><div></div>
       <h3 class="form-heading full">Shipping address</h3>
       <div class="full">${f('line1', 'Address line 1', a.line1, 'text', 'address-line1')}</div><div class="full">${f('line2', 'Address line 2', a.line2, 'text', 'address-line2')}</div>
       ${f('city', 'City', a.city, 'text', 'address-level2')}${f('state', 'State', a.state, 'text', 'address-level1')}${f('postcode', 'Postcode', a.postcode, 'text', 'postal-code')}${f('acountry', 'Country', a.country, 'text', 'country-name')}
