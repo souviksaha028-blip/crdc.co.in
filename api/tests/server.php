@@ -20,6 +20,7 @@ Net::$fake = function (string $method, string $url, array $headers, ?string $bod
     $b = $body ? (json_decode($body, true) ?? []) : [];
     if (str_contains($url, '/images/edits')) {   // fake image AI: answers with the picture it was sent
         if (!in_array('Authorization: Bearer sk-test', $headers, true)) return ['status' => 401, 'body' => json_encode(['error' => ['message' => 'bad key']])];
+        if (str_contains((string) $body, 'no credit please')) return ['status' => 429, 'body' => json_encode(['error' => ['message' => 'You have no credits remaining. Add credits to continue using the API.', 'code' => 'credit_balance_exhausted']])];
         if (str_contains((string) $body, 'please fail')) return ['status' => 400, 'body' => json_encode(['error' => ['message' => 'Your request was rejected by the safety system.']])];
         $head = "name=\"image\"; filename=\"image.png\"\r\nContent-Type: image/png\r\n\r\n";
         $from = strpos((string) $body, $head) + strlen($head);

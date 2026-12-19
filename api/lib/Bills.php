@@ -702,6 +702,7 @@ final class Bills
         $plan = ['add' => [], 'update' => [], 'unchanged' => 0, 'skipped' => []];
         $existing = [];
         foreach (Db::all('SELECT * FROM tax_codes') as $r) $existing[$r['code']][] = $r;
+        $seen = [];   // the same code and description twice in one file is imported once
         foreach ($rows as $n => $raw) {
             try {
                 $c = self::cleanCode(is_array($raw) ? $raw : [], $n + 1);
@@ -709,6 +710,9 @@ final class Bills
                 $plan['skipped'][] = ['row' => $n + 1, 'reason' => $e->getMessage()];
                 continue;
             }
+            $key = $c['code'] . '|' . mb_strtolower($c['description']);
+            if (isset($seen[$key])) { $plan['skipped'][] = ['row' => $n + 1, 'reason' => 'Repeats row ' . ($seen[$key] + 1) . ' of this file (code ' . $c['code'] . ')']; continue; }
+            $seen[$key] = $n + 1;
             if ($verified !== '' && $c['verified_on'] === null) $c['verified_on'] = $verified;
             $same = $existing[$c['code']] ?? [];
             $match = count($same) === 1 ? $same[0] : (array_values(array_filter($same, fn($r) => mb_strtolower($r['description']) === mb_strtolower($c['description'])))[0] ?? null);

@@ -482,7 +482,8 @@ function importCodes(reload) {
     title: 'Import HSN / SAC codes from a CSV file',
     body: `<p class="small">Use a CSV with a header row: <code>code, description, rate, treatment, note</code> (treatment: taxable, nil_rated, exempt or non_gst; taxable when empty). For example, the HSN list from the GST portal saved as CSV, or a sheet from your accountant.
         Nothing is saved until you check the preview and confirm. Existing codes are matched by code (and description when a code is listed more than once). Imported or changed codes need approval before they can be used on bills.</p>
-      <div class="field"><label for="f1">CSV file *</label><input id="f1" type="file" accept=".csv,text/csv" data-file></div>
+      <div class="field"><label for="f1">CSV file <span class="req" aria-hidden="true">*</span><span class="visually-hidden">(required)</span></label><input id="f1" type="file" accept=".csv,text/csv,text/plain,application/vnd.ms-excel" data-csvfile>
+        <span class="hint" data-csvinfo>CSV only, up to 2 MB and 5,000 rows.</span></div>
       <div class="form-grid"><div class="field"><label for="f2">Source *</label><input id="f2" data-src maxlength="200" placeholder="e.g. GST portal HSN list, downloaded 15 Dec 2026"></div>
         <div class="field"><label for="f3">Rates verified on</label><input id="f3" type="date" data-ver><span class="hint">Leave empty if the rates still need checking.</span></div></div>
       <div data-prev></div>`,
@@ -495,22 +496,39 @@ function importCodes(reload) {
       $('[data-prev]', dd).innerHTML = `<h3 class="form-heading">Preview</h3><p><strong>${s.added}</strong> new · <strong>${s.updated}</strong> changed · ${s.unchanged} unchanged · ${s.skipped} skipped</p>
         ${p.update.length ? `<h4>Changes</h4><ul class="small">${p.update.slice(0, 60).map((u) => `<li><strong>${esc(u.code)}</strong>: ${Object.entries(u.changes).map(([k, ch]) => `${esc(k)} ${esc(String(ch.from ?? '—'))} → ${esc(String(ch.to))}`).join('; ')}</li>`).join('')}</ul>` : ''}
         ${p.add.length ? `<h4>New codes</h4><ul class="small">${p.add.slice(0, 60).map((c) => `<li><strong>${esc(c.code)}</strong> ${esc(c.description)} ${c.rate != null ? `· ${c.rate}%` : ''}</li>`).join('')}</ul>` : ''}
-        ${p.skipped.length ? `<h4>Skipped rows</h4><ul class="small">${p.skipped.slice(0, 40).map((x) => `<li>${esc(x.reason)}</li>`).join('')}</ul>` : ''}
+        ${p.skipped.length ? `<h4>Skipped rows</h4><ul class="small">${p.skipped.slice(0, 40).map((x) => `<li>Row ${x.row + 1}: ${esc(x.reason)}</li>`).join('')}${p.skipped.length > 40 ? `<li>…and ${p.skipped.length - 40} more</li>` : ''}</ul>` : ''}
         ${s.added || s.updated ? '<button type="button" class="btn small gold" data-apply>Confirm and import</button>' : '<p class="small muted">Nothing to change.</p>'}`;
       return false;
     },
   });
-  $('[data-file]', d).addEventListener('change', async (e) => {
-    const file = e.target.files[0]; if (!file) return;
-    fileName = file.name; $('[data-prev]', d).innerHTML = '';
-    try { rows = parseCsv(await file.text()); toast(`${rows.length} rows read.`); } catch (err) { rows = null; showError(err, $('[data-sp-status]', d)); }
+  $('[data-csvfile]', d).addEventListener('change', async (e) => {
+    const file = e.target.files[0]; const info = $('[data-csvinfo]', d);
+    rows = null; fileName = ''; $('[data-prev]', d).innerHTML = '';
+    if (!file) { info.textContent = 'CSV only, up to 2 MB and 5,000 rows.'; return; }
+    const kb = Math.max(1, Math.round(file.size / 1024));
+    try {
+      if (!/\.csv$/i.test(file.name) && !/csv|text\/plain/i.test(file.type)) throw new Error(`“${file.name}” is not a CSV file. Save the sheet as CSV (comma separated) and choose it again.`);
+      if (file.size > 2 * 1024 * 1024) throw new Error(`“${file.name}” is ${Math.round(kb / 1024 * 10) / 10} MB; the limit is 2 MB. Split it into smaller files.`);
+      const text = await file.text();
+      rows = parseCsv(text); fileName = file.name;
+      if (!rows.length) throw new Error('The file has a header row but no codes under it.');
+      if (rows.length > 5000) throw new Error(`The file has ${rows.length.toLocaleString('en-IN')} rows; import at most 5,000 at a time.`);
+      const cols = Object.keys(rows[0]);
+      info.innerHTML = `<strong>${esc(file.name)}</strong> · ${kb} KB · ${rows.length.toLocaleString('en-IN')} rows · columns found: ${cols.map((c) => esc(c)).join(', ')}`;
+      $('[data-prev]', d).innerHTML = `<h3 class="form-heading">First rows</h3><div class="table-wrap"><table class="data admin-table small"><thead><tr><th>Row</th>${cols.map((c) => `<th>${esc(c)}</th>`).join('')}</tr></thead>
+        <tbody>${rows.slice(0, 5).map((r, i) => `<tr><td>${i + 2}</td>${cols.map((c) => `<td>${esc(r[c] || '')}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
+        <p class="small muted">Press “Check the file” to see what would be added or changed. Nothing is saved yet.</p>`;
+      $('[data-sp-status]', d).textContent = '';
+    } catch (err) { rows = null; fileName = ''; e.target.value = ''; info.textContent = 'CSV only, up to 2 MB and 5,000 rows.'; showError(err, $('[data-sp-status]', d)); }
   });
   d.addEventListener('click', async (e) => {
-    if (!e.target.closest('[data-apply]')) return;
+    const go = e.target.closest('[data-apply]'); if (!go) return;
+    if (go.disabled) return;
+    go.disabled = true; go.textContent = 'Importing…';   // one tap, one import
     try {
       const r = await api('codes_import', { rows, source: $('[data-src]', d).value.trim(), verified_on: $('[data-ver]', d).value, file_name: fileName, apply: true });
       toast(`Imported: ${r.summary.added} new, ${r.summary.updated} changed.`, 'success'); d.close(); d.remove(); reload();
-    } catch (err) { showError(err, $('[data-sp-status]', d)); }
+    } catch (err) { go.disabled = false; go.textContent = 'Confirm and import'; showError(err, $('[data-sp-status]', d)); }
   });
 }
 

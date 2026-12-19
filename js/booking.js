@@ -19,9 +19,12 @@ import { duration, priceLabel } from './pages/consultancy.js';
 const KEY = 'crdc.booking';
 const STEPS = ['Service', 'Options', 'Date & time', 'Your details', 'Review & pay'];
 const MODE = { online: ['Online', 'Video call — link sent before the session'], in_person: ['In person', 'At the CRDC studio, West Bengal'] };
+// Times are shown in India Standard Time unless the visitor chooses another zone (never silently changed).
+const isIST = (z) => z === 'Asia/Kolkata' || z === 'Asia/Calcutta';   // some devices still report the old name
+const tzName = (z) => (isIST(z) ? 'India Standard Time (IST, UTC+5:30)' : z);
 const COMMON_TZ = ['Asia/Kolkata', 'Asia/Dubai', 'Asia/Singapore', 'Asia/Tokyo', 'Europe/London', 'Europe/Paris', 'Europe/Berlin', 'America/New_York', 'America/Chicago', 'America/Los_Angeles', 'Australia/Sydney', 'Africa/Johannesburg', 'UTC'];
 
-let state = { step: 0, service: null, mode: null, date: null, slot: null, tz: userTimeZone(), month: null, payOption: 'deposit', type: 'regular', teacher: null, picks: [], payMethod: 'online' };
+let state = { step: 0, service: null, mode: null, date: null, slot: null, tz: 'Asia/Kolkata', month: null, payOption: 'deposit', type: 'regular', teacher: null, picks: [], payMethod: 'online' };
 /* Addendum C: a demo class, a teacher the client chose, several dates in one booking, cash at CRDC. */
 const isDemo = () => state.type === 'demo' && state.service?.demo && state.service.demo !== 'none';
 const multi = () => state.service && !isClass(state.service) && !isDemo() && (state.service.max_sessions || 1) > 1;
@@ -68,7 +71,7 @@ function renderSummary() {
     ${s && isDemo() ? `<div class="summary-row"><span class="muted">Fee</span><span>${s.demo === 'free' ? 'Free' : money(s.demo_price_paise)}</span></div>` : s && price != null ? `<div class="summary-row"><span class="muted">Fee</span><span>${priceLabel(s)}${sessionsCount() > 1 ? ` × ${sessionsCount()}` : ''}</span></div>` : ''}
     ${s && !isDemo() && charge != null && charge !== price ? `<div class="summary-row"><span class="muted">Balance later</span><span>${money((price - charge) * sessionsCount())}</span></div>` : ''}
     <div class="summary-row total"><span>${state.payMethod === 'cash' && s?.cash_allowed ? 'Pay in cash at CRDC' : !isDemo() && charge != null && charge !== price ? 'Pay now (advance)' : 'Pay now'}</span><span>${s && total() != null ? money(total()) : '—'}</span></div>
-    <p class="small muted">Times in ${esc(state.tz)}. ${s?.cancel_policy ? esc(s.cancel_policy) : `Cancel up to ${cfg.cancel_hours} h before.`} ${s?.reschedule_policy ? esc(s.reschedule_policy) : isClass(s) ? '' : `Reschedule up to ${cfg.reschedule_hours} h before.`}</p>`;
+    <p class="small muted">Times in ${esc(tzName(state.tz))}. ${s?.cancel_policy ? esc(s.cancel_policy) : `Cancel up to ${cfg.cancel_hours} h before.`} ${s?.reschedule_policy ? esc(s.reschedule_policy) : isClass(s) ? '' : `Reschedule up to ${cfg.reschedule_hours} h before.`}</p>`;
 }
 
 function go(step) { state.step = step; save(); draw(); }
@@ -154,7 +157,7 @@ function stepDate() {
       <div class="flex between mt-2"><button class="btn ghost" data-back>Back</button></div>`;
   }
   return `<h2>${isClass(state.service) ? (state.service.format === 'course' ? 'Choose a course start date' : 'Choose a class') : 'Choose a date and time'}</h2>
-    <div class="field tz-field"><label for="tz">Show times in</label><select id="tz">${tzOptions()}</select></div>
+    <div class="field tz-field"><label for="tz">Show times in</label><select id="tz">${tzOptions()}</select>${!isIST(userTimeZone()) && state.tz === 'Asia/Kolkata' ? `<span class="hint">Times are in India Standard Time (IST). Your device uses ${esc(userTimeZone())}: choose it here to see your local times.</span>` : ''}</div>
     ${multi() ? `<p class="small">You can book up to <strong>${state.service.max_sessions}</strong> sessions at once: choose a date, pick a time, then another date. You pay for all of them together.</p>` : ''}
     <div class="date-time"><div class="cal" data-cal></div><div><h4 data-slot-title>Select a date</h4><div class="slots" data-slots></div>${multi() ? '<div data-picks class="mt-1"></div>' : ''}</div></div>
     <ul class="cal-legend small mt-1" aria-label="Calendar key"><li><span class="cal-key is-open"></span>Open for booking</li><li><span class="cal-key is-soon"></span>Bookings open soon</li>
@@ -260,7 +263,7 @@ function stepReview() {
   const n = sessionsCount();
   if (!s.cash_allowed || !total()) state.payMethod = 'online';
   return `<h2>Review and pay</h2>
-    <dl class="specs mt-1"><dt>Service</dt><dd>${esc(s.title)}${isDemo() ? ' — demo class' : ''}</dd><dt>${s.format === 'course' ? 'Starts' : n > 1 ? `${n} sessions` : 'When'}</dt><dd>${(n > 1 ? state.picks.map((p) => p.starts_at) : [state.slot.starts_at]).map((t) => esc(fmtDateTime(t, state.tz))).join('<br>')} <span class="muted">(${esc(state.tz)})</span></dd>
+    <dl class="specs mt-1"><dt>Service</dt><dd>${esc(s.title)}${isDemo() ? ' — demo class' : ''}</dd><dt>${s.format === 'course' ? 'Starts' : n > 1 ? `${n} sessions` : 'When'}</dt><dd>${(n > 1 ? state.picks.map((p) => p.starts_at) : [state.slot.starts_at]).map((t) => esc(fmtDateTime(t, state.tz))).join('<br>')} <span class="muted">(${esc(tzName(state.tz))})</span></dd>
       ${teacherName() ? `<dt>Teacher</dt><dd>${esc(teacherName())}</dd>` : ''}
       ${state.slot.sessions ? `<dt>Sessions</dt><dd>${state.slot.sessions.map((t) => esc(fmtDateTime(t, state.tz))).join('<br>')}</dd>` : ''}
       ${state.slot.consultant && !teacherName() ? `<dt>${isClass(s) ? 'Teacher' : 'Consultant'}</dt><dd>${esc(state.slot.consultant)}</dd>` : ''}
@@ -299,7 +302,7 @@ function confirmation(result) {
       <h2>${approved ? 'Thank you. Your booking is confirmed.' : 'Thank you. Your booking is with CRDC for approval.'}</h2>
       ${cash ? notice('info', 'Pay in cash at CRDC. ', `Please bring ${money(result.amount_paise)}. Your booking is marked paid, and your invoice emailed, when CRDC receives the cash.`) : ''}
       <dl class="specs mt-2"><dt>Booking ID</dt><dd><strong>${esc(b.code)}</strong></dd><dt>Service</dt><dd>${esc(b.service || state.service.title)}</dd>
-      ${sessions.length > 1 ? `<dt>Sessions</dt><dd>${sessions.map((x) => `${esc(fmtDateTime(x.starts_at, state.tz))} · ${esc(x.code)}`).join('<br>')}</dd>` : b.starts_at ? `<dt>When</dt><dd>${esc(fmtDateTime(b.starts_at, state.tz))} (${esc(state.tz)})</dd>` : ''}
+      ${sessions.length > 1 ? `<dt>Sessions</dt><dd>${sessions.map((x) => `${esc(fmtDateTime(x.starts_at, state.tz))} · ${esc(x.code)}`).join('<br>')}</dd>` : b.starts_at ? `<dt>When</dt><dd>${esc(fmtDateTime(b.starts_at, state.tz))} (${esc(tzName(state.tz))})</dd>` : ''}
       ${b.consultant?.name ? `<dt>${isClass(state.service) ? 'Teacher' : 'Consultant'}</dt><dd>${esc(b.consultant.name)}${b.consultant.title ? ` <span class="muted">· ${esc(b.consultant.title)}</span>` : ''}</dd>` : ''}
       ${result.invoice ? `<dt>Invoice</dt><dd>${esc(result.invoice)}</dd>` : ''}</dl>
       <p class="mt-2">${free ? 'A confirmation email is on its way.' : 'A confirmation email and your invoice (PDF) are on their way.'} ${approved ? '' : 'We will email you as soon as CRDC approves the booking. '}You can follow its progress, reschedule or cancel from your account.</p>

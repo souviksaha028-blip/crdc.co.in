@@ -56,17 +56,17 @@ export const SETTINGS = {
       { label: 'Artist Interviews', href: 'interviews.html', note: 'Conversations on making' },
       { label: 'Publications', href: 'publications.html', note: 'Texts and catalogues' },
     ] },
-    { label: 'Consultancy', href: 'consultancy.html' },
-    { label: 'Custom Material Development', children: [
+    { label: 'Consultancy and Teaching', href: 'consultancy.html' },
+    { label: 'Material Innovation Studio', children: [
       { label: 'Material Catalogue', href: 'materials.html#catalogue', note: 'Materials CRDC has developed' },
       { label: 'Request a Material', href: 'materials.html#request', note: 'Pigments & surfaces made to order' },
     ] },
+    { label: 'Daily Journal', href: 'journal.html' },
     { label: 'Learn', children: [
       { label: 'Education & Workshops', href: 'education.html', note: 'Classes and programmes' },
       { label: 'Research Fellowship', href: 'fellowship.html', note: 'Open research submissions' },
       { label: 'FAQs', href: 'faq.html', note: 'Practical answers' },
     ] },
-    { label: 'Daily Journal', href: 'journal.html' },
   ],
   footer: {
     dedication: 'In memory of Subhas Saha, whose dream this institution continues.',

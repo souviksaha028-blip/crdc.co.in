@@ -573,6 +573,7 @@ dialog.modal::backdrop { background: rgba(13, 21, 48, .6); }
 .modal-foot { display: flex; justify-content: flex-end; gap: .6rem; padding: 1rem 1.6rem; border-top: 1px solid var(--line); }
 
 .visually-hidden { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.req { color: #b3261e; font-weight: 600; margin-left: .15em; }
 .center { text-align: center; }
 .mt-0 { margin-top: 0; } .mt-1 { margin-top: 1rem; } .mt-2 { margin-top: 2rem; } .mt-3 { margin-top: 3rem; } .mt-4 { margin-top: 4.5rem; }
 .mb-0 { margin-bottom: 0; } .mb-1 { margin-bottom: 1rem; } .mb-2 { margin-bottom: 2rem; }

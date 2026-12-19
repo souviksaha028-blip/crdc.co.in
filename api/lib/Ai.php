@@ -196,6 +196,7 @@ final class Ai
                 $res['status'] === 403 && str_contains($msg, 'verif') => 'OpenAI asks for your organisation to be verified before it allows image editing (OpenAI Settings > Organization > Verify).',
                 $res['status'] === 403 && str_contains($msg, 'does not have access to model') => 'Your OpenAI account cannot use the image model yet. Add credit in OpenAI Billing, or allow the model under the project’s Limits.',
                 $res['status'] === 403 => 'OpenAI refused the request: ' . mb_substr($msg !== '' ? $msg : 'access denied', 0, 300),
+                $res['status'] === 429 && (str_contains($msg, 'credit') || str_contains($msg, 'quota') || str_contains($msg, 'billing')) => 'The AI account has no credit left. The administrator needs to add credit (OpenAI or Claude billing page), then try again.',
                 $res['status'] === 429 => 'The AI service is busy or the account has no credit left. Try again later.',
                 $res['status'] === 400 && $msg !== '' => 'The AI service could not do this: ' . mb_substr($msg, 0, 300),
                 default => 'The AI service did not answer correctly (' . $res['status'] . '). Try again in a moment.',

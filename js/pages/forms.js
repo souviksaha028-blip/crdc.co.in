@@ -9,7 +9,7 @@
    from their account.
    ========================================================================== */
 import { $, $$, esc, url, thumb, reveal, arrowLink, safeHTML, bindLightbox } from '../components.js';
-import { getSetting, listArtworks, artCover, listEntries } from '../database.js';
+import { getSetting, listArtworks, artCover, listEntries, getCategory } from '../database.js';
 import { formHTML, bindRequestForm, contactFields, collect } from '../formkit.js';
 
 const view = () => $('[data-view]');
@@ -254,7 +254,15 @@ const MATERIAL_TYPES = [
   ['ground', 'Ground / gesso', 'Prepared surfaces'], ['surface_treatment', 'Surface treatment', 'Patinas, etches, finishes'], ['medium', 'Custom medium', 'Binders and varnishes'],
 ];
 async function materials() {
-  // The catalogue (Admin → Custom Material Development → Material Catalogue): published entries, in their order.
+  // The heading and tagline come from Admin → Site structure (the "custom-material-development" row, shown as
+  // Material Innovation Studio): renaming it there renames this page without changing its address.
+  getCategory('custom-material-development').then((c) => {
+    if (!c) return;
+    $('[data-hero-title]').textContent = c.title;
+    if (c.seo_description) $('[data-hero-lede]').textContent = c.seo_description;   // the tagline: the row's menu note
+    document.title = `${c.title} — CRDC`;
+  }).catch(() => {});
+  // The catalogue (Admin → Material Innovation Studio → Material Catalogue): published entries, in their order.
   const [rows, { materialCard }] = await Promise.all([listEntries('material_list').catch(() => []), import('./topic.js')]);
   view().innerHTML = `
     ${rows.length ? `<section class="section is-ivory" id="catalogue"><div class="wrap">

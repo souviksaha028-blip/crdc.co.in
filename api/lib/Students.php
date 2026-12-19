@@ -42,6 +42,7 @@ final class Students
             'guardian_decide' => self::guardianDecide((string) ($b['token'] ?? ''), (string) ($b['decision'] ?? '')),
             // the student
             'me' => self::me(),
+            'access' => self::access(),
             'send_code' => self::sendCode(),
             'enrol' => self::enrol($b),
             'resend_guardian' => self::resendGuardian($b),
@@ -358,7 +359,8 @@ final class Students
     {
         Ctx::requireUser();
         $s = self::profile(Ctx::uid());
-        if (!$s) return ['student' => null, 'terms_version' => self::TERMS_VERSION, 'kinds' => self::KINDS, 'can_enrol' => !Ctx::isStaff()];
+        if (!$s) return ['student' => null, 'terms_version' => self::TERMS_VERSION, 'kinds' => self::KINDS, 'can_enrol' => !Ctx::isStaff() && self::approved(Ctx::uid()),
+            'staff' => Ctx::isStaff()];
         $posts = array_map(function ($p) { $p['media'] = self::json($p['media']); $p['tags'] = self::json($p['tags']); $p['layout'] = $p['layout'] === null ? null : self::json($p['layout']); return self::out($p); },
             Db::all('SELECT * FROM student_posts WHERE student_id = ? ORDER BY updated_at DESC', [Ctx::uid()]));
         $s['age'] = self::age($s['birth_date']); $s['minor'] = $s['age'] < self::ADULT;
@@ -367,10 +369,30 @@ final class Students
             'can_design' => self::canDesign($s), 'template' => self::template(), 'presets' => self::BG_PRESETS];
     }
 
+    /** A Student Collaboration request approved by CRDC: needed before a studio can be opened. */
+    private static function approved(string $uid): bool
+    {
+        return (bool) Db::value("SELECT COUNT(*) FROM collaboration_requests WHERE user_id = ? AND kind = 'student' AND status = 'approved'", [$uid]);
+    }
+
+    private static function mustBeApproved(): void
+    {
+        if (!self::approved(Ctx::uid())) self::raise('MY STUDIO opens after CRDC approves your Student Collaboration request. Send one from “Collaborate with CRDC” in your account.', 403);
+    }
+
+    /** Whether the account menu shows MY STUDIO: an approved student, or a student who already has a studio. */
+    private static function access(): array
+    {
+        Ctx::requireUser();
+        if (Ctx::isStaff()) return ['studio' => false];
+        return ['studio' => self::profile(Ctx::uid()) !== null || self::approved(Ctx::uid())];
+    }
+
     private static function sendCode(): array
     {
         $u = Ctx::requireUser();
         if (Ctx::isStaff()) self::raise('Staff accounts cannot enrol as students', 403);
+        self::mustBeApproved();
         if (self::profile(Ctx::uid())) self::raise('You are already enrolled', 409);
         Auth::throttlePublic('student-code:' . Ctx::uid(), 5, 3600);
         Auth::attemptPublic('student-code:' . Ctx::uid(), false);   // counts towards the limit
@@ -388,6 +410,7 @@ final class Students
     {
         $u = Ctx::requireUser();
         if (Ctx::isStaff()) self::raise('Staff accounts cannot enrol as students', 403);
+        self::mustBeApproved();
         foreach (['accept_terms' => 'the student terms', 'accept_privacy' => 'the privacy policy', 'accept_licence' => 'the licence to show your work'] as $k => $what) {
             if (($b[$k] ?? false) !== true) self::raise("Please accept $what");
         }

@@ -28,7 +28,7 @@ async function listPage() {
   box.innerHTML = `<section class="section is-ivory"><div class="wrap">
     <form class="filters student-filters" data-f role="search" aria-label="Filter student work"></form>
     <div class="grid grid-4 mt-2" data-grid></div><div class="mt-2 center" data-more></div></div></section>
-    <section class="section is-parchment"><div class="wrap band"><h2>Are you a student?</h2><div class="flex"><a class="btn" href="${url('customer/studio.html')}">Open your studio</a></div></div></section>`;
+    <section class="section is-parchment"><div class="wrap band"><h2>Are you a student?</h2><div class="flex"><a class="btn" href="${url('customer/collaborate.html')}">Request Student Collaboration</a></div></div></section>`;
   let filters = null;
   const load = async (append = false) => {
     const r = await api('public_list', { ...state, limit: 24 });

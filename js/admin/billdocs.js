@@ -77,7 +77,7 @@ function docForm(billId, doc, done) {
       body: `<div class="form-grid">
         <div class="field"><label for="dt">Document type *</label><select id="dt" name="type_id">${doc ? '' : '<option value="">Choose…</option>'}${typeOpts}</select></div>
         <div class="field"><label for="dr">Document ID / reference</label><input id="dr" name="reference" maxlength="60" autocomplete="off" placeholder="${doc?.has_reference ? esc(doc.reference ?? doc.reference_masked ?? 'kept — type to replace') : 'Optional'}"><span class="hint" data-ref-hint>Optional.</span></div>
-        <div class="field full"><label for="df">${doc ? 'Replace the file (optional)' : 'File *'}</label><input id="df" type="file" accept="application/pdf,image/jpeg,image/png,image/webp" data-file><span class="hint">PDF, JPG, PNG or WebP, up to 10 MB. Encrypted on the server.</span></div></div>
+        <div class="field full"><label for="df">${doc ? 'Replace the file (optional)' : 'File *'}</label><input id="df" type="file" accept="application/pdf,image/jpeg,image/png,image/webp" data-docfile><span class="hint">PDF, JPG, PNG or WebP, up to 10 MB. Encrypted on the server.</span></div></div>
         <div data-ocr class="mt-1"></div>
         <h3 class="form-heading">Details on the document</h3>
         <p class="small muted">Check each value against the document. Leave a field empty if it is not needed: keep only what the bill needs.</p>
@@ -104,7 +104,7 @@ function docForm(billId, doc, done) {
       $('[data-ref-hint]', d).textContent = r === 'required' ? 'Required for this type.' : r === 'none' ? 'Not asked for this type.' : `Optional.${o?.dataset.sens === '1' ? ' Masked everywhere, except the last 4 characters.' : ''}`;
       $('[name=reference]', d).disabled = r === 'none'; };
     $('[name=type_id]', d).addEventListener('change', hint); hint();
-    $('[data-file]', d).addEventListener('change', async (e) => {
+    $('[data-docfile]', d).addEventListener('change', async (e) => {
       file = e.target.files[0] || null;
       const box = $('[data-ocr]', d); box.innerHTML = '';
       if (!file) return;

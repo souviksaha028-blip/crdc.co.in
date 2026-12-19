@@ -6,7 +6,7 @@
    payment history and printable invoices.
    Every query is limited to the signed-in customer by Row Level Security.
    ========================================================================== */
-import { $, $$, esc, url, qs, money, fmtDate, fmtDateTime, fmtTime, userTimeZone, statusBadge, statusLabel, notice, showError, setBusy, validate, confirmDialog, dialog, toast, configNotice, fileDrop, icon } from './components.js';
+import { $, $$, esc, url, qs, money, fmtDate, fmtDateTime, fmtTime, statusBadge, statusLabel, notice, showError, setBusy, validate, confirmDialog, dialog, toast, configNotice, fileDrop, icon } from './components.js';
 import { supabase, must, invoke, availableDates, availableSlots, uploadFiles, signedUrl, bookingSettings } from './database.js';
 import { isConfigured, CONFIG } from './config.js';
 import { requireUser, currentProfile, signOut, profileComplete } from './session.js';
@@ -16,7 +16,9 @@ import { billDocHTML, paintBillQR, STATES } from './hsn.js';
 import { billHTML, KIND_LABEL } from './bills.js';
 
 const view = () => $('[data-view]');
-let db; let user; let profile; let tz;
+let db; let user; let profile; let tz; let studioOk = false;
+const IST = 'Asia/Kolkata';
+const tzLabel = (z) => z === IST || z === 'Asia/Calcutta' ? 'India Standard Time, IST' : z;
 
 const NAV = [
   ['customer-dashboard', 'dashboard.html', 'Overview'], ['customer-bookings', 'bookings.html', 'Bookings'], ['customer-orders', 'orders.html', 'Orders'],
@@ -26,8 +28,8 @@ const NAV = [
 function layout(page, title, inner) {
   view().innerHTML = `<section class="portal-wrap is-ivory"><div class="wrap portal-grid">
     <aside class="portal-nav"><p class="eyebrow">My CRDC</p><p class="portal-name">${esc(profile?.full_name || user?.email || '')}</p>
-      <nav>${NAV.map(([p, h, l]) => `<a href="${url('customer/' + h)}" ${p === page ? 'aria-current="page"' : ''}>${esc(l)}</a>`).join('')}
-      ${profile && profile.role !== 'customer' ? `<a href="${url('admin/dashboard.html')}">Administration</a>` : ''}
+      <nav>${NAV.filter(([p]) => p !== 'customer-studio' || studioOk).map(([p, h, l]) => `<a href="${url('customer/' + h)}" ${p === page ? 'aria-current="page"' : ''}>${esc(l)}</a>`).join('')}
+      ${profile?.staff_type === 'collaborator' ? `<a href="${url('admin/dashboard.html')}">MY STUDIO</a>` : profile && profile.role !== 'customer' ? `<a href="${url('admin/dashboard.html')}">Administration</a>` : ''}
       <button class="link" data-signout>Sign out</button></nav></aside>
     <div class="portal-main"><h1>${esc(title)}</h1>${page !== 'customer-profile' && !profileComplete(profile) ? `<div class="notice mb-2"><strong>Please complete your profile.</strong> CRDC now asks every account for a full name, date of birth, contact number and education. <a href="${url('customer/profile.html')}?complete=1">Complete it now</a></div>` : ''}<div data-portal>${inner}</div></div>
   </div></section>`;
@@ -101,7 +103,7 @@ async function bookings() {
     const canOK = canChange && new Date(b.starts_at).getTime() - now > cfg.cancel_hours * 36e5;
     return `<article class="booking-card">
       <div class="flex between"><div><p class="eyebrow mb-0">${esc(b.code)}</p><h3>${esc(b.service_title)}</h3></div><div class="flex">${statusBadge(b.status)}${b.payment_status !== 'paid' ? statusBadge(b.payment_status) : ''}</div></div>
-      <dl class="specs small"><dt>When</dt><dd>${esc(fmtDateTime(b.starts_at, tz))} <span class="muted">(${esc(tz)})</span></dd>
+      <dl class="specs small"><dt>When</dt><dd>${esc(fmtDateTime(b.starts_at, tz))} <span class="muted">(${esc(tzLabel(tz))})</span></dd>
         <dt>Mode</dt><dd>${b.mode === 'online' ? 'Online' : 'In person'}${b.meeting_link && b.status === 'confirmed' ? ` · <a href="${esc(b.meeting_link)}" target="_blank" rel="noopener">Join link</a>` : b.mode === 'online' && b.status === 'confirmed' ? ' · link will be emailed before the session' : ''}</dd>
         ${con ? `<dt>${b.series_id ? 'Teacher' : 'Consultant'}</dt><dd>${esc(con.name)}${con.title ? ` <span class="muted">· ${esc(con.title)}</span>` : ''}</dd>` : ''}
         ${b.participant?.name ? `<dt>Attending</dt><dd>${esc(b.participant.name)}</dd>` : ''}
@@ -123,7 +125,7 @@ async function bookings() {
   };
   const up = rows.filter((b) => new Date(b.starts_at).getTime() > now && !['cancelled', 'rejected'].includes(b.status));
   const past = rows.filter((b) => !up.includes(b));
-  pane().innerHTML = `<div class="flex between"><p class="muted mb-0">Times shown in ${esc(tz)}.</p><a class="btn small" href="${url('booking.html')}">New booking</a></div>
+  pane().innerHTML = `<div class="flex between"><p class="muted mb-0">Times shown in ${esc(tzLabel(tz))}.</p><a class="btn small" href="${url('booking.html')}">New booking</a></div>
     <h2 class="h3 mt-2">Upcoming</h2>${up.map(card).join('') || empty('No upcoming sessions.')}
     <h2 class="h3 mt-3">Past & cancelled</h2>${past.map(card).join('') || empty('None yet.')}
     <div data-reviews></div>`;
@@ -168,7 +170,7 @@ async function bookings() {
 async function reschedule(b) {
   const d = document.createElement('dialog'); d.className = 'modal wide';
   d.innerHTML = `<div class="modal-head"><h3>Reschedule ${esc(b.code)}</h3><button class="icon-btn" data-x aria-label="Close">${icon.close}</button></div>
-    <div class="modal-body"><p class="small muted">Currently ${esc(fmtDateTime(b.starts_at, tz))}. Choose a new date (studio calendar), then a time (${esc(tz)}).</p>
+    <div class="modal-body"><p class="small muted">Currently ${esc(fmtDateTime(b.starts_at, tz))}. Choose a new date (studio calendar), then a time (${esc(tzLabel(tz))}).</p>
       <div class="filters" data-dates><span class="small muted">Loading dates…</span></div><div class="slots mt-1" data-slots></div><div data-st class="mt-1"></div></div>
     <div class="modal-foot"><button class="btn small ghost" data-x>Close</button><button class="btn small" data-ok disabled>Confirm new time</button></div>`;
   document.body.appendChild(d); d.showModal();
@@ -390,7 +392,7 @@ async function profilePage() {
       <h3 class="form-heading full">Registration details</h3>
       ${detailsFields(p)}
       <div class="field"><label>Email</label><input value="${esc(user.email)}" readonly></div>${f('country', 'Country', p.country, 'text', 'country-name')}
-      <div class="field"><label for="p-tz">Time zone</label><select id="p-tz" name="timezone">${zones.map((z) => `<option ${z === (p.timezone || userTimeZone()) ? 'selected' : ''}>${esc(z)}</option>`).join('')}</select></div><div></div>
+      <div class="field"><label for="p-tz">Time zone</label><select id="p-tz" name="timezone">${zones.map((z) => `<option ${z === (p.timezone || IST) ? 'selected' : ''}>${esc(z)}</option>`).join('')}</select></div><div></div>
       <h3 class="form-heading full">Shipping address</h3>
       <div class="full">${f('line1', 'Address line 1', a.line1, 'text', 'address-line1')}</div><div class="full">${f('line2', 'Address line 2', a.line2, 'text', 'address-line2')}</div>
       ${f('city', 'City', a.city, 'text', 'address-level2')}${f('state', 'State', a.state, 'text', 'address-level1')}${f('postcode', 'Postcode', a.postcode, 'text', 'postal-code')}${f('acountry', 'Country', a.country, 'text', 'country-name')}
@@ -587,6 +589,10 @@ function downloadPdf({ pdf, filename }) {
 /* ------------------------------------------------------------ MY STUDIO -- */
 async function studioPage() {
   layout('customer-studio', 'MY STUDIO', '<p class="muted">Loading…</p>');
+  if (!studioOk) {
+    pane().innerHTML = `<div class="empty">MY STUDIO opens after CRDC approves your Student Collaboration request.<p class="mt-1 small" style="font-style:normal"><a href="${url('customer/collaborate.html')}">Collaborate with CRDC</a></p></div>`;
+    return;
+  }
   const { studio } = await import('./studio.js');
   await studio(pane(), { user, profile });
 }
@@ -663,6 +669,8 @@ export async function render(page) {
   user = await requireUser();
   db = await supabase();
   profile = await currentProfile();
-  tz = profile?.timezone || userTimeZone();
+  tz = profile?.timezone || IST;   // CRDC works in India: IST unless the person chose another zone
+  // MY STUDIO is listed only after CRDC approves a Student Collaboration request (the server checks again)
+  studioOk = profile?.role === 'customer' ? await invoke('students', { action: 'access' }).then((r) => !!r.studio, () => false) : false;
   await PAGES[page]();
 }

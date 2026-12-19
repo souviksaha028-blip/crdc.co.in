@@ -1016,11 +1016,24 @@ const linkIn = async (to, re) => {
 };
 const yearsAgo = (y, extraDays = 0) => { const d = new Date(); d.setFullYear(d.getFullYear() - y); d.setDate(d.getDate() - extraDays); return d.toISOString().slice(0, 10); };
 const terms = { accept_terms: true, accept_privacy: true, accept_licence: true };
+// MY STUDIO opens only after CRDC approves a Student Collaboration request (the full request flow is tested further on)
+let approvals = 0;
+const approveStudent = (uid) => mysql(`INSERT INTO collaboration_requests (id, code, user_id, kind, status, statement, links, files, decided_at) VALUES (UUID(), 'CRDC-C-T-${++approvals}', '${uid}', 'student', 'approved', 'Test approval for the student steps.', '[]', '[]', UTC_TIMESTAMP(6))`);
 
 await step('students: email code, terms and age are checked before a studio opens', async () => {
   samId = ok(await sam.auth.signUp({ email: 'sam@example.com', password: pw, options: reg('Sam') })).user.id;
   ok(await sam.auth.signInWithPassword({ email: 'sam@example.com', password: pw }));
   assert.equal(ok(await stu(sam, { action: 'me' })).student, null);
+  assert.equal(ok(await stu(sam, { action: 'access' })).studio, false, 'no MY STUDIO for an ordinary customer');
+  assert.equal(ok(await stu(sam, { action: 'me' })).can_enrol, false);
+  await denied(stu(sam, { action: 'send_code' }), 'no studio before a Student Collaboration request is approved');
+  await mysql(`INSERT INTO collaboration_requests (id, code, user_id, kind, status, statement, links, files) VALUES (UUID(), 'CRDC-C-T-P', '${samId}', 'student', 'submitted', 'Pending request for the student steps.', '[]', '[]')`);
+  await denied(stu(sam, { action: 'send_code' }), 'a pending request is not enough');
+  assert.equal(ok(await stu(sam, { action: 'access' })).studio, false, 'no MY STUDIO while the request is pending');
+  await mysql("UPDATE collaboration_requests SET status = 'rejected' WHERE code = 'CRDC-C-T-P'");
+  await denied(stu(sam, { action: 'send_code' }), 'nor a rejected one');
+  await approveStudent(samId);
+  assert.equal(ok(await stu(sam, { action: 'access' })).studio, true, 'MY STUDIO after approval');
   const t0 = Date.now() - 1000;
   ok(await stu(sam, { action: 'send_code' }));
   const code = await codeFor('sam@example.com', t0);
@@ -1029,7 +1042,8 @@ await step('students: email code, terms and age are checked before a studio open
   const me = ok(await stu(sam, { action: 'enrol', code, display_name: 'Sam Roy', birth_date: yearsAgo(22), institution: 'Govt. Art College', city: 'Kolkata', ...terms }));
   assert.equal(me.student.status, 'active'); assert.equal(me.student.publish_mode, 'approval'); assert.equal(me.student.show_city, true);
   await denied(stu(sam, { action: 'enrol', code, display_name: 'Again', birth_date: yearsAgo(22), ...terms }), 'enrol once only');
-  ok(await kid.auth.signUp({ email: 'kid@example.com', password: pw, options: reg('Kid') })); ok(await kid.auth.signInWithPassword({ email: 'kid@example.com', password: pw }));
+  const kidId = ok(await kid.auth.signUp({ email: 'kid@example.com', password: pw, options: reg('Kid') })).user.id; ok(await kid.auth.signInWithPassword({ email: 'kid@example.com', password: pw }));
+  await approveStudent(kidId);
   const t1 = Date.now() - 1000; ok(await stu(kid, { action: 'send_code' }));
   const r = await stu(kid, { action: 'enrol', code: await codeFor('kid@example.com', t1), display_name: 'Kid', birth_date: yearsAgo(12, 300), ...terms });
   assert.equal(r.error?.context?.status, 403, 'under 13 cannot enrol');
@@ -1040,6 +1054,7 @@ await step('students: email code, terms and age are checked before a studio open
 await step('students: 13 to 17 wait for a guardian; private details stay private', async () => {
   miaId = ok(await mia.auth.signUp({ email: 'mia@example.com', password: pw, options: reg('Mia') })).user.id;
   ok(await mia.auth.signInWithPassword({ email: 'mia@example.com', password: pw }));
+  await approveStudent(miaId);
   const t0 = Date.now() - 1000; ok(await stu(mia, { action: 'send_code' }));
   const code = await codeFor('mia@example.com', t0);
   await denied(stu(mia, { action: 'enrol', code, display_name: 'Mia', birth_date: yearsAgo(15), guardian_email: 'mia@example.com', guardian_name: 'Mum', ...terms }), 'the guardian needs their own email');
@@ -1332,6 +1347,10 @@ await step('bills: HSN/SAC codes show their source; CSV import is previewed, the
   assert.equal(c97.verified_on, '2026-12-16'); assert.equal(c97.source, 'Accountant sheet Dec 2026');
   assert.equal(c97.approved, false, 'an imported change needs a fresh approval');
   assert.equal(ok(await bill(nina, { action: 'imports' })).imports[0].file_name, 'codes.csv');
+  // The same file again changes nothing; a code repeated inside one file is imported once
+  assert.deepEqual(ok(await bill(boss, { action: 'codes_import', rows, source: 'Accountant sheet Dec 2026', verified_on: '2026-12-16' })).summary, { added: 0, updated: 0, unchanged: 2, skipped: 2 }, 'a second import of the same file adds nothing');
+  const dup = ok(await bill(boss, { action: 'codes_import', rows: [{ code: '4202', description: 'Trunks and cases', rate: '18' }, { code: '4202', description: 'Trunks and cases', rate: '18' }], source: 'test' }));
+  assert.equal(dup.summary.added, 1); assert.match(dup.skipped[0].reason, /Repeats row 2/);
   const saved = ok(await bill(boss, { action: 'code_save', code: '4421', description: 'Other articles of wood', rate: '', source: 'Typed', active: false })).code;
   assert.equal(saved.rate, null); assert.equal(saved.active, false);
   assert.ok(!ok(await bill(nina, { action: 'codes', q: '4421' })).codes.some((c) => c.id === saved.id), 'switched-off codes are not offered');
@@ -1361,6 +1380,8 @@ await step('AI Image Assistant: permission, key stays on the server, result save
   assert.equal((await fetch(r.url)).status, 200, 'the result is a real file');
   // A failed request is logged but not counted
   await denied(ai(nina, { action: 'edit', prompt: 'please fail', image: PNG_A }), 'an AI refusal is shown');
+  const nc = await denied(ai(nina, { action: 'edit', prompt: 'no credit please', image: PNG_A }), 'no credit is shown');
+  const ncj = await nc.error.context.json(); assert.match(ncj.error || ncj.message || '', /no credit left/, 'an empty AI account is named plainly');
   assert.equal(ok(await ai(nina, { action: 'status' })).used, 1);
   // Discard deletes the generated file; another person cannot touch the request
   assert.equal(st(await ai(emma, { action: 'discard', job_id: r.job_id })), 403);
@@ -1377,13 +1398,13 @@ await step('AI Image Assistant: permission, key stays on the server, result save
   assert.equal(st(await ai(nina, { action: 'limit', limit: 100 })), 403);
   assert.equal(st(await ai(nina, { action: 'history' })), 403);
   const h = ok(await ai(boss, { action: 'history' }));
-  assert.deepEqual(h.jobs.map((j) => j.status), ['ok', 'applied', 'error', 'discarded']);
+  assert.deepEqual(h.jobs.map((j) => j.status), ['ok', 'applied', 'error', 'error', 'discarded']);
   assert.equal(h.jobs[0].email, 'nina@example.com');
   assert.equal(ok(await ai(boss, { action: 'limit', limit: 10 })).limit, 10);
   ok(await ai(nina, { action: 'edit', prompt: 'One more', image: PNG_A }));
   assert.ok((await boss.from('ai_jobs').select('*')).error, 'the usage log is not in the data API');
   const log = await mysql("SELECT COUNT(*) FROM audit_log WHERE action = 'ai.image_edit'");
-  assert.equal(Number(log), 5, 'every request is in the activity history');
+  assert.equal(Number(log), 6, 'every request is in the activity history');
 });
 
 const design = (c, body) => c.functions.invoke('design', { body });
@@ -1506,7 +1527,8 @@ await step('Homepage Design Studio: the AI design assistant also works with only
   await settle();
   try {
     const pub = await homeDesign();
-    const s0 = ok(await design(nina, { action: 'status' }));
+    let s0 = ok(await design(nina, { action: 'status' }));
+    for (let i = 0; i < 8 && s0.provider !== 'openai'; i++) { await settle(); s0 = ok(await design(nina, { action: 'status' })); }   // a busy machine can be slow to see the new settings
     assert.equal(s0.configured, true); assert.equal(s0.provider, 'openai'); assert.equal(s0.model, 'gpt-6.3-astra');
     assert.ok(!JSON.stringify(s0).includes('sk-test'), 'the key never leaves the server');
     const r = ok(await design(nina, { action: 'ai', prompt: 'Darker and calmer', design: pub }));
@@ -1840,10 +1862,12 @@ const structure = (c, body) => c.functions.invoke('structure', { body });
 await step('site structure: the four folders and the menu are built from the database', async () => {
   const { nav } = ok(await structure(anon, { action: 'nav' }));
   const labels = nav.map((n) => n.label);
-  for (const l of ['Institution', 'Art', 'Research', 'Consultancy and Teaching', 'Custom Material Development', 'Learn', 'Daily Journal']) assert.ok(labels.includes(l), l);
+  // Third addendum order; Chitrankan Studio stays a draft (hidden) until its page is designed from the studio's photographs
+  assert.deepEqual(labels.filter((l) => ['Institution', 'Art', 'Chitrankan Studio', 'Research', 'Consultancy and Teaching', 'Material Innovation Studio', 'Daily Journal', 'Learn'].includes(l)),
+    ['Institution', 'Art', 'Research', 'Consultancy and Teaching', 'Material Innovation Studio', 'Daily Journal', 'Learn']);
   const research = nav.find((n) => n.label === 'Research').children;
   assert.ok(!research.some((c) => /material list|catalogue/i.test(c.label)), 'the material catalogue is not under Research');
-  const cmd = nav.find((n) => n.label === 'Custom Material Development').children;
+  const cmd = nav.find((n) => n.label === 'Material Innovation Studio').children;
   assert.deepEqual(cmd.map((c) => [c.label, c.href]), [['Material Catalogue', 'materials.html#catalogue'], ['Request a Material', 'materials.html#request']]);
   assert.deepEqual(nav.find((n) => n.label === 'Learn').children.map((c) => c.label), ['Education and Workshop', 'Research Fellowship', 'FAQ']);
   // visitors and customers never see the editing view

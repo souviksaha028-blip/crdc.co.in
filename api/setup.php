@@ -515,6 +515,23 @@ try {
         }
         $pdo->exec("INSERT INTO counters (name, value) VALUES ('upgrade:material-catalogue', 1)");
     }
+    // Third addendum, once: Custom Material Development is shown as "Material Innovation Studio" (same address and records),
+    // Chitrankan Studio gets a menu heading (a draft until its page is published) and the main menu takes the order
+    // Institution, Art, Chitrankan Studio, Research, Consultancy and Teaching, Material Innovation Studio, Daily Journal, Learn.
+    // Only titles the administrator has not changed are renamed; afterwards Admin > Site structure decides.
+    if (!(int) $pdo->query("SELECT COUNT(*) FROM counters WHERE name = 'upgrade:addendum3-menu'")->fetchColumn()) {
+        $pdo->exec("UPDATE site_categories SET title = 'Material Innovation Studio' WHERE slug = 'custom-material-development' AND title = 'Custom Material Development'");
+        $pdo->prepare("UPDATE site_categories SET nav_note = ? WHERE slug = 'custom-material-development' AND (nav_note IS NULL OR nav_note = '')")->execute(['Custom materials, developed for artistic vision.']);
+        if (!(int) $pdo->query("SELECT COUNT(*) FROM site_categories WHERE slug = 'chitrankan-studio'")->fetchColumn()) {
+            $b = random_bytes(16); $b[6] = chr((ord($b[6]) & 0x0f) | 0x40); $b[8] = chr((ord($b[8]) & 0x3f) | 0x80);
+            $pdo->prepare("INSERT INTO site_categories (id, parent_id, title, slug, kind, sort, in_nav, status, builtin) VALUES (?, NULL, 'Chitrankan Studio', 'chitrankan-studio', 'heading', 25, 1, 'draft', 1)")
+                ->execute([vsprintf('%s%s-%s-%s-%s-%s%s%s', str_split(bin2hex($b), 4))]);
+        }
+        $sort = $pdo->prepare('UPDATE site_categories SET sort = ? WHERE slug = ? AND parent_id IS NULL');
+        foreach (['institution', 'art', 'chitrankan-studio', 'research', 'consultancy-and-teaching', 'custom-material-development', 'daily-journal', 'learn'] as $i => $slug) $sort->execute([($i + 1) * 10, $slug]);
+        $pdo->exec("INSERT INTO counters (name, value) VALUES ('upgrade:addendum3-menu', 1)");
+        $say('database upgraded: menu order of the third addendum, Material Innovation Studio, Chitrankan Studio heading (draft)');
+    }
     // Addendum phase E: client reviews and ratings (only from completed bookings, shown once approved).
     $hadReviews = (int) $pdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'reviews'")->fetchColumn();
     $pdo->exec((string) file_get_contents(dirname(__DIR__) . '/database/mysql/reviews.sql'));

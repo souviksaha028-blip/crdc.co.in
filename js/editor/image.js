@@ -1347,6 +1347,8 @@ export async function mount({ d, side, rside, stage, bar, item, key }) {
       $('[data-ai-result]')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     } catch (err) {
       toast(err.message, 'error');
+      // Keep the reason in the panel as well: a toast is easy to miss on a tablet.
+      const box = $('[data-ai-result]'); if (box) box.innerHTML = `<p class="ce-note warn" role="alert">${esc(err.message || 'The AI request failed.')}</p>`;
       if (err.errorCode === 'AI_NOT_CONFIGURED') aiLoad();
     } finally { busy.remove(); }
   }

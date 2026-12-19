@@ -34,15 +34,16 @@ return [
         ['consultancy', 'Consultancy', 'page', 'consultancy.html?area=consultancy', null, 'pricing.html', 'Studio, material and project advice'],
         ['teaching', 'Teaching', 'page', 'consultancy.html?area=teaching', null, 'pricing.html', 'Hobby classes, kids and schools'],
     ]],
-    // A service of its own, not part of Research (addendum section 7): the catalogue of materials CRDC developed, and requests.
-    ['slug' => 'custom-material-development', 'title' => 'Custom Material Development', 'children' => [
+    // A service of its own, not part of Research (addendum section 7), shown as "Material Innovation Studio" since the
+    // third addendum (the slug stays, so addresses and records keep working): the materials CRDC developed, and requests.
+    ['slug' => 'custom-material-development', 'title' => 'Material Innovation Studio', 'children' => [
         ['custom-material-list', 'Material Catalogue', 'page', 'materials.html#catalogue', 'material_list', 'content.html?c=material_list', 'Materials CRDC has developed'],
         ['custom-material-request', 'Request a Material', 'page', 'materials.html#request', null, 'requests.html?kind=material', 'Pigments & surfaces made to order'],
     ]],
+    ['slug' => 'daily-journal', 'title' => 'Daily Journal', 'href' => 'journal.html', 'admin' => 'journal.html', 'children' => []],
     ['folder' => 'learn', 'slug' => 'learn', 'title' => 'Learn', 'children' => [
         ['education-and-workshop', 'Education and Workshop', 'page', 'education.html', null, 'courses.html', 'Courses, workshops, programmes'],
         ['research-fellowship', 'Research Fellowship', 'page', 'fellowship.html', 'fellowships', 'content.html?c=fellowships', 'Opportunities and guidelines'],
         ['faq', 'FAQ', 'page', 'faq.html', 'faqs', 'content.html?c=faqs', 'Practical answers'],
     ]],
-    ['slug' => 'daily-journal', 'title' => 'Daily Journal', 'href' => 'journal.html', 'admin' => 'journal.html', 'children' => []],
 ];

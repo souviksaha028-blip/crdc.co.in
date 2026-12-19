@@ -95,7 +95,11 @@ const reload = async () => { me = await api('me'); draw(); };
 
 /* -------------------------------------------------------------- enrol --- */
 function enrolForm() {
-  if (me.can_enrol === false) { box.innerHTML = '<div class="empty">Staff accounts cannot open a student studio.</div>'; return; }
+  if (me.can_enrol === false) {
+    box.innerHTML = me.staff ? '<div class="empty">Staff accounts cannot open a student studio.</div>'
+      : `<div class="empty">MY STUDIO opens after CRDC approves your Student Collaboration request. <a href="${url('customer/collaborate.html')}">Collaborate with CRDC</a></div>`;
+    return;
+  }
   const max = new Date(); max.setFullYear(max.getFullYear() - 13);
   box.innerHTML = `<p class="lede">Open your student studio to keep your work, share it with CRDC and, when approved, show it on the CRDC website.</p>
     <form class="form form-grid mt-2" data-enrol novalidate>
