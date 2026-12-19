@@ -1364,7 +1364,13 @@ export async function mount({ d, side, rside, stage, bar, item, key }) {
     aiResult = null; aiCompare = false; stageEl.replaceChildren(wrap); aiResultBox(); schedule();
     try { await invoke('ai', { action: 'discard', job_id: res.job_id }); } catch { /* the file stays in the library */ }
   }
-  sideEl.addEventListener('toggle', (e) => { if (e.target.dataset?.g === 'ai' && e.target.open && !ai) aiLoad(); }, true);
+  // Check AI availability when the panel opens. Listened on the panel itself and on its heading too:
+  // some tablet browsers do not pass the panel's "toggle" event on to the side bar.
+  let aiLoading = false;
+  const aiOpen = () => { const g = $('[data-g="ai"]'); if (!g?.open || ai || aiLoading) return; aiLoading = true; $('[data-ai]').innerHTML = '<p class="ce-note">Checking whether AI is available…</p>'; aiLoad().finally(() => { aiLoading = false; }); };
+  sideEl.addEventListener('toggle', (e) => { if (e.target.dataset?.g === 'ai') aiOpen(); }, true);
+  $('[data-g="ai"]')?.addEventListener('toggle', aiOpen);
+  $('[data-g="ai"] > summary')?.addEventListener('click', () => setTimeout(aiOpen, 0));
 
   /* ---------------------------------------------------------- inputs -- */
   const onInput = (e) => {

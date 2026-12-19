@@ -681,7 +681,9 @@ TXT;
             $msg = is_array($out) ? (string) ($out['error']['message'] ?? '') : '';
             error_log('[crdc] AI design (OpenAI) failed: HTTP ' . $res['status'] . ' ' . mb_substr($msg ?: $res['body'], 0, 300));
             throw new HttpError(502, match (true) {
-                $res['status'] === 401 || $res['status'] === 403 => 'The OpenAI API key in the server settings was refused. The administrator needs to check it.',
+                $res['status'] === 401 => 'The OpenAI API key in the server settings was refused. The administrator needs to check it.',
+                $res['status'] === 403 && str_contains($msg, 'does not have access to model') => 'Your OpenAI account cannot use the model ' . $model . ' yet. Add credit in OpenAI Billing, or allow the model under the project’s Limits, or choose another model in the server settings (text_model).',
+                $res['status'] === 403 => 'OpenAI refused the request: ' . mb_substr($msg !== '' ? $msg : 'access denied', 0, 300),
                 $res['status'] === 429 => 'The AI service is busy or the account has no credit left. Try again later.',
                 $res['status'] === 400 && $msg !== '' => 'The AI service could not do this: ' . mb_substr($msg, 0, 300),
                 default => 'The AI service did not answer correctly (' . $res['status'] . '). Try again in a moment.',

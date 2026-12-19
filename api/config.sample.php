@@ -56,7 +56,7 @@ return [
     // The key is only ever read here on the server; it is never sent to browsers.
     'ai' => [
         'api_key' => '',                 // an OpenAI API key (platform.openai.com > API keys)
-        'image_model' => 'gpt-image-2',  // image editing model
+        'image_model' => 'gpt-image-2.6-sunburst', // image editing model (gpt-image-2.6-flare is the faster one)
         'quality' => 'medium',           // low, medium, high (higher costs more and takes longer)
         'monthly_limit' => 50,           // requests per month for all staff together (the administrator can change it in the editor)
         'text_model' => 'gpt-6.3-astra', // used by the homepage design assistant when no Claude key is set below
