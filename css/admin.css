@@ -690,3 +690,14 @@ body.dce-open { overflow: hidden; }
 .admin-search .sr-badge { display: none; }
 .admin-body-main .search-page { max-width: 900px; }
 .admin-search .sr-text strong { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+
+/* Gallery → Homepage slideshows (js/admin/showcase.js) */
+.showcase-admin { border: 1px solid var(--line); border-radius: 8px; padding: 1rem 1.2rem 1.2rem; }
+.showcase-admin legend { padding: 0 .4rem; margin: 0; }
+.showcase-settings { gap: 1.2rem; flex-wrap: wrap; align-items: center; }
+.showcase-picked { list-style: decimal; padding-left: 1.4rem; margin: 0; display: grid; gap: .5rem; }
+.showcase-picked li { display: grid; grid-template-columns: 64px 1fr auto; gap: .8rem; align-items: center; }
+.showcase-picked li.empty { display: block; list-style: none; margin-left: -1.4rem; }
+.showcase-picked img { width: 64px; height: 64px; object-fit: cover; border-radius: 4px; background: var(--line); }
+.showcase-row-btns { display: flex; gap: .6rem; }
+.showcase-preview { width: min(860px, 80vw); }

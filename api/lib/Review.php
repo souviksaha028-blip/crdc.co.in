@@ -531,7 +531,7 @@ final class Review
         }
         if (!$admin) {
             // Staff never decide publishing; the administrator does when approving.
-            foreach (['status', 'publish_at', 'featured', 'sort', 'author_id'] as $k) unset($out[$k]);
+            foreach (['status', 'publish_at', 'featured', 'sort', 'author_id', 'founders'] as $k) unset($out[$k]);
             if ($kind === 'services' || $kind === 'service_categories') unset($out['is_active']);
         }
         if ($live === null && $kind === 'entries' && empty($out['collection'])) throw new HttpError(400, 'Which collection is this for?');

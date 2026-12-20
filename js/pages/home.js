@@ -29,22 +29,19 @@ function showSection(key, has, emptyNote) {
   folios();
 }
 
-/** Student Collaborations: the newest published student work, one every 3 seconds. */
-async function students() {
-  const box = $('[data-students]'); if (!box) return;
-  const r = await invoke('students', { action: 'public_list', limit: 12 }).catch(() => ({ posts: [] }));
-  const posts = (r.posts || []).filter((p) => p.student?.slug);
-  if (posts.length) { const { carousel } = await import('../studentcard.js'); carousel(box, posts); }
-  showSection('students', posts.length > 0, 'No student work is published yet.');
+/* Student Collaborations and Collaborators' Artwork: slideshows of the works CRDC picked (Admin → Gallery →
+   Homepage slideshows). Nothing is added automatically; the server drops any pick that is no longer public. */
+let showcaseData = null;
+const showcase = () => (showcaseData ||= invoke('gallery', { action: 'showcase' }).catch(() => ({})));
+async function showcaseSection(key, group, boxSel, label, emptyNote) {
+  const box = $(boxSel); if (!box) return;
+  const g = (await showcase())[group] || {};
+  const items = g.published ? g.items || [] : [];
+  if (items.length) { const { slideshow } = await import('../showcase.js'); slideshow(box, { items, interval: g.interval, transition: g.transition, label }); }
+  showSection(key, items.length > 0, emptyNote);
 }
-
-/** Collaborators' Artwork: published artworks by collaborators whose "public" switch is on (the server filters). */
-async function collabWorks() {
-  const box = $('[data-collabworks]'); if (!box) return;
-  const works = await listArtworks({ whose: 'collaborators', limit: 6 }).catch(() => []);
-  box.innerHTML = works.map(workCard).join('');
-  showSection('collabworks', works.length > 0, 'Publish an artwork linked to a collaborator to show it here.');
-}
+const students = () => showcaseSection('students', 'students', '[data-students]', 'Student collaborators’ work', 'Choose student work in Admin → Gallery → Homepage slideshows and publish the slideshow.');
+const collabWorks = () => showcaseSection('collabworks', 'artists', '[data-collabworks]', 'Artist collaborators’ work', 'Choose collaborators’ artwork in Admin → Gallery → Homepage slideshows and publish the slideshow.');
 
 /** CRDC in numbers: counted by the server from the database (Settings → Homepage statistics). */
 async function stats() {

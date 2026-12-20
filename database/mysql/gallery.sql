@@ -7,7 +7,7 @@
 
 CREATE TABLE IF NOT EXISTS gallery_items (
   id          CHAR(36)      NOT NULL PRIMARY KEY,
-  source      VARCHAR(20)   NOT NULL,                  -- artwork, exhibition, commission, collaborator, gallery
+  source      VARCHAR(20)   NOT NULL,                  -- artwork, exhibition, commission, collaborator, gallery, student
   source_id   CHAR(36)      NOT NULL,                  -- the row the picture belongs to
   src         VARCHAR(1000) NOT NULL,                  -- the picture's address, as stored on that row
   src_hash    CHAR(64)      NOT NULL,                  -- sha256 of src: the same picture is collected once
@@ -20,5 +20,5 @@ CREATE TABLE IF NOT EXISTS gallery_items (
   UNIQUE KEY gallery_items_src_uq (src_hash),
   KEY gallery_items_source_idx (source, source_id),
   KEY gallery_items_order_idx (hidden, featured, sort),
-  CONSTRAINT gallery_items_source_chk CHECK (source IN ('artwork', 'exhibition', 'commission', 'collaborator', 'gallery'))
+  CONSTRAINT gallery_items_source_chk CHECK (source IN ('artwork', 'exhibition', 'commission', 'collaborator', 'gallery', 'student'))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

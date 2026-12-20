@@ -210,21 +210,25 @@ async function gallery() {
   if (!isConfigured()) return galleryPreview();
   // The gallery collects the pictures of published artworks, exhibitions, commissions, collaborators and
   // gallery posts (api/lib/Gallery.php): each picture once, in CRDC's order, with CRDC's captions.
-  const f = { category: '', artist: '', project: '' };
+  // Main filters: whose work (founders, collaborators, student collaborators); then kind, artist and project.
+  const f = { group: '', category: '', artist: '', project: '' };
   const want = location.hash.slice(1);
   const first = await invoke('gallery', { action: 'list', limit: 200 });
   const { facets } = first;
-  if (want && facets.categories.some((c) => c.key === want)) f.category = want;
-  const sel = (k, list, all) => (list.length > 1 ? `<select data-gf="${k}" aria-label="${esc(all)}"><option value="">${esc(all)}</option>${list.map((v) => `<option>${esc(v)}</option>`).join('')}</select>` : '');
+  const groups = facets.groups || [];
+  if (groups.some((g) => g.key === want)) f.group = want;
+  else if (facets.categories.some((c) => c.key === want)) f.category = want;
+  const sel = (k, list, all) => (list.length > 1 ? `<select data-gf="${k}" aria-label="${esc(all)}"><option value="">${esc(all)}</option>${list.map(([v, l]) => `<option value="${esc(v)}" ${f[k] === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>` : '');
   view().innerHTML = `<section class="section is-ivory"><div class="wrap">
-    <div class="filters" role="toolbar" aria-label="Filter the gallery"><button class="chip ${f.category ? '' : 'is-active'}" data-cat="">All</button>${facets.categories.map((c) => `<button class="chip ${f.category === c.key ? 'is-active' : ''}" data-cat="${esc(c.key)}">${esc(c.label)}</button>`).join('')}
-      ${sel('artist', facets.artists, 'All artists')}${sel('project', facets.projects, 'All projects')}</div>
+    <div class="filters" role="toolbar" aria-label="Whose work"><button class="chip ${f.group ? '' : 'is-active'}" data-grp="">All Gallery</button>${groups.map((g) => `<button class="chip ${f.group === g.key ? 'is-active' : ''}" data-grp="${esc(g.key)}">${esc(g.label)}</button>`).join('')}</div>
+    <div class="filters mt-05" role="toolbar" aria-label="Narrow the gallery">${sel('category', facets.categories.map((c) => [c.key, c.label]), 'All kinds')}${sel('artist', facets.artists.map((v) => [v, v]), 'All artists')}${sel('project', facets.projects.map((v) => [v, v]), 'All projects')}</div>
     <div data-grid></div></div></section>`;
+  const EMPTY = { founders: 'No founders’ artwork in the gallery yet.', collaborators: 'No collaborators’ artwork in the gallery yet.', students: 'No student collaborators’ work in the gallery yet.' };
   const draw = async () => {
-    const r = (f.category || f.artist || f.project) ? await invoke('gallery', { action: 'list', limit: 200, ...f }) : first;
-    $('[data-grid]').innerHTML = r.items.length ? galleryGrid(r.items.map((g) => ({ src: g.src, title: [g.title, g.artist].filter(Boolean).join(' — '), caption: g.caption })), 'gallery') : '<p class="empty">Nothing here yet.</p>';
+    const r = (f.group || f.category || f.artist || f.project) ? await invoke('gallery', { action: 'list', limit: 200, ...f }) : first;
+    $('[data-grid]').innerHTML = r.items.length ? galleryGrid(r.items.map((g) => ({ src: g.src, title: [g.title, g.artist].filter(Boolean).join(' — '), caption: g.caption })), 'gallery') : `<p class="empty">${esc(EMPTY[f.group] || 'Nothing here yet.')}</p>`;
   };
-  $$('[data-cat]').forEach((b) => b.addEventListener('click', () => { $$('[data-cat]').forEach((x) => x.classList.toggle('is-active', x === b)); f.category = b.dataset.cat; draw(); history.replaceState(null, '', b.dataset.cat ? '#' + b.dataset.cat : location.pathname); }));
+  $$('[data-grp]').forEach((b) => b.addEventListener('click', () => { $$('[data-grp]').forEach((x) => x.classList.toggle('is-active', x === b)); f.group = b.dataset.grp; draw(); history.replaceState(null, '', b.dataset.grp ? '#' + b.dataset.grp : location.pathname); }));
   $$('[data-gf]').forEach((el) => el.addEventListener('change', () => { f[el.dataset.gf] = el.value; draw(); }));
   await draw();
 }

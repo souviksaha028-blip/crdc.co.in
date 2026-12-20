@@ -216,6 +216,7 @@ Logic used by many pages.
 | **542** | [`js/canvas.js`](../js/canvas.js) | Free-layout homepage sections: elements, per-device CSS (computer, tablet, phone column), slideshows | #535 #748 | 14 KB |
 | **543** | [`js/search.js`](../js/search.js) | Global search: header search with results as you type, the results pages, filters, loading/empty/error states | #1058 #147 #749 | 15 KB |
 | **544** | [`js/idle.js`](../js/idle.js) | Sign-out after inactivity: warning, Stay signed in, ends when the browser closes, Remember me cookie | #1059 | 7.8 KB |
+| **545** | [`js/showcase.js`](../js/showcase.js) | Homepage slideshow of hand-picked student and artist collaborators' work (fade or slide, timing, swipe) | #601 #750 #1043 | 4 KB |
 
 ## 6 · JAVASCRIPT — PUBLIC PAGE CODE (600–699) — folder js/pages/
 
@@ -290,6 +291,7 @@ One file per group of public pages.
 | **747** | [`js/admin/fonts.js`](../js/admin/fonts.js) | Fonts & typography: font library, checked uploads, usage checks, typography with live preview, presets, publish | #333 #1057 #541 | 37 KB |
 | **748** | [`js/admin/canvas.js`](../js/admin/canvas.js) | Free-layout editor: drag and resize (mouse, pen, finger), snap, align, layers, text, media, link tree, devices, undo | #733 #542 | 46 KB |
 | **749** | [`js/admin/search.js`](../js/admin/search.js) | Admin search results page (admin screens plus permitted records) | #334 #543 #1058 | 0.5 KB |
+| **750** | [`js/admin/showcase.js`](../js/admin/showcase.js) | Gallery → Homepage slideshows: pick, order, timing, transition, preview, publish | #326 #545 #1043 | 6 KB |
 
 ## 8 · PICTURES, LOGOS, FONTS, VIDEO (800–899) — folder assets/
 

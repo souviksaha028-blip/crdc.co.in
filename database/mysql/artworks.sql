@@ -10,6 +10,7 @@ CREATE TABLE IF NOT EXISTS artwork_categories (
   summary     TEXT         NULL,
   description MEDIUMTEXT   NULL,
   cover       TEXT         NULL,
+  founders    TINYINT(1)   NOT NULL DEFAULT 0,      -- 1: one of the Founders' Artwork categories (A, B, C… in sort order)
   status      VARCHAR(10)  NOT NULL DEFAULT 'draft',
   sort        INT          NOT NULL DEFAULT 0,
   created_at  DATETIME(6)  NOT NULL DEFAULT CURRENT_TIMESTAMP(6),

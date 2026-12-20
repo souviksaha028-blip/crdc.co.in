@@ -534,6 +534,33 @@ try {
     }
     // Third addendum: sign-out after inactivity needs the time of each session's last genuine activity.
     if ($addCols('auth_sessions', ['active_at' => 'DATETIME(6) NULL AFTER expires_at'])) $say('database upgraded: sign-out after inactivity (auth_sessions.active_at)');
+    // Third addendum Phase 3: Founders' Artwork categories, student work in the gallery, hand-picked homepage slideshows.
+    $added3b = $addCols('artwork_categories', ['founders' => 'TINYINT(1) NOT NULL DEFAULT 0 AFTER cover']);
+    $chk = (string) $pdo->query("SELECT CHECK_CLAUSE FROM information_schema.CHECK_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE() AND CONSTRAINT_NAME = 'gallery_items_source_chk'")->fetchColumn();
+    if ($chk !== '' && !str_contains($chk, 'student')) {
+        $pdo->exec('ALTER TABLE gallery_items DROP CONSTRAINT gallery_items_source_chk');
+        $pdo->exec("ALTER TABLE gallery_items ADD CONSTRAINT gallery_items_source_chk CHECK (source IN ('artwork', 'exhibition', 'commission', 'collaborator', 'gallery', 'student'))");
+        $added3b++;
+    }
+    if (!(int) $pdo->query("SELECT COUNT(*) FROM counters WHERE name = 'upgrade:addendum3-founders'")->fetchColumn()) {
+        // The three categories the founder named (2026-12-19). Descriptions are left for CRDC to write.
+        $ins = $pdo->prepare("INSERT INTO artwork_categories (id, slug, title, founders, status, sort) VALUES (UUID(), ?, ?, 1, 'published', ?)");
+        foreach ([['philosophy-deconstruction', 'Philosophy – Deconstruction'], ['metaphysics-light-absorption-theory', 'Metaphysics – Light Absorption Theory'],
+                  ['shadow-theory', 'Shadow Theory – How Past and Present Exist Together']] as $i => [$slug, $title]) {
+            $has = $pdo->prepare('SELECT COUNT(*) FROM artwork_categories WHERE slug = ?'); $has->execute([$slug]);
+            if (!(int) $has->fetchColumn()) $ins->execute([$slug, $title, $i - 3]);
+        }
+        // The homepage slideshows start with what the homepage showed until now (the newest four of each); afterwards CRDC picks.
+        if (!(int) $pdo->query("SELECT COUNT(*) FROM site_settings WHERE `key` = 'home_showcase'")->fetchColumn()) {
+            $students = $pdo->query("SELECT p.id FROM student_posts p JOIN student_profiles s ON s.user_id = p.student_id WHERE p.status = 'published' AND s.status = 'active' ORDER BY p.published_at DESC LIMIT 4")->fetchAll(\PDO::FETCH_COLUMN);
+            $artists = $pdo->query("SELECT a.id FROM artworks a JOIN collaborators c ON c.id = a.collaborator_id WHERE a.status = 'published' AND c.status = 'published' AND c.art_public = 1 ORDER BY a.sort, a.created_at DESC LIMIT 4")->fetchAll(\PDO::FETCH_COLUMN);
+            $group = fn(array $ids) => ['published' => true, 'interval' => 5, 'transition' => 'fade', 'items' => array_values($ids)];
+            $pdo->prepare("INSERT INTO site_settings (`key`, value) VALUES ('home_showcase', ?)")->execute([json_encode(['students' => $group($students), 'artists' => $group($artists)])]);
+        }
+        $pdo->exec("INSERT INTO counters (name, value) VALUES ('upgrade:addendum3-founders', 1)");
+        $added3b++;
+    }
+    if ($added3b) $say("database upgraded: Founders' Artwork categories, student work in the gallery, homepage slideshows");
     // Addendum phase E: client reviews and ratings (only from completed bookings, shown once approved).
     $hadReviews = (int) $pdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'reviews'")->fetchColumn();
     $pdo->exec((string) file_get_contents(dirname(__DIR__) . '/database/mysql/reviews.sql'));

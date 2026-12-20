@@ -2997,4 +2997,55 @@ await step('sessions: signed out on the server after the inactivity time; only r
   ok(await boss.from('site_settings').delete().eq('key', 'login_layout'));
 });
 
+await step('founders\' artwork categories, gallery filters by whose work, hand-picked homepage slideshows', async () => {
+  // the three Founders' Artwork categories (setup), and only the administrator marks a category as one
+  const fc = ok(await anon.from('artwork_categories').select('slug,founders').eq('founders', true).order('sort'));
+  assert.deepEqual(fc.map((c) => c.slug), ['philosophy-deconstruction', 'metaphysics-light-absorption-theory', 'shadow-theory']);
+  ok(await manage(boss, { action: 'update', user_id: ninaId, category: 'artworks', actions: ['artworks.view', 'artworks.taxonomy'] }));
+  const fx = ok(await drafts(nina, { action: 'save', kind: 'artwork_categories', op: 'create', data: { slug: 'f-x', title: 'X', founders: true } })).revision;
+  assert.equal((typeof fx.data === 'string' ? JSON.parse(fx.data) : fx.data).founders, undefined, 'a staff draft never carries the Founders\' choice');
+  assert.ok((await nina.from('artwork_categories').update({ founders: true }).eq('slug', 'shadow-theory')).error, 'nor can staff set it directly');
+  // gallery: whose work
+  const g = ok(await gal(anon, { action: 'list' }));
+  assert.deepEqual(g.facets.groups.map((x) => x.key), ['founders', 'collaborators', 'students']);
+  for (const k of ['founders', 'collaborators', 'students']) {
+    const items = ok(await gal(anon, { action: 'list', group: k })).items;
+    assert.ok(items.every((i) => i.group === k), `only ${k}`);
+  }
+  assert.ok(ok(await gal(anon, { action: 'list', group: 'collaborators' })).items.some((i) => i.title === 'River Study'), 'a collaborator\'s artwork is under collaborators');
+  assert.ok(!ok(await gal(anon, { action: 'list', group: 'founders' })).items.some((i) => i.title === 'River Study'), 'and not under founders');
+  const pubPosts = ok(await stu(anon, { action: 'public_list', limit: 100 })).posts.map((p) => p.title);
+  const studentPics = ok(await gal(anon, { action: 'list', group: 'students' })).items;
+  assert.ok(studentPics.every((i) => pubPosts.includes(i.title)), 'only published student work reaches the gallery');
+  // slideshows: candidates and preview are the administrator's
+  assert.ok((await gal(emma, { action: 'showcase_candidates' })).error, 'staff cannot pick');
+  assert.ok((await gal(anon, { action: 'showcase', preview: { artists: { items: [] } } })).error, 'visitors cannot preview');
+  const cand = ok(await gal(boss, { action: 'showcase_candidates' }));
+  assert.ok(cand.artists.some((a) => a.id === kavyaArt.id), 'a public collaborator artwork can be picked');
+  const draftArt = ok(await boss.from('artworks').insert({ slug: 'unseen-collab', title: 'Unseen', collaborator_id: kavya.id, images: [{ src: 'media/edited/2026-12/unseen.jpg' }], status: 'draft' }).select().single());
+  assert.ok(!cand.artists.some((a) => a.id === draftArt.id), 'a draft cannot');
+  assert.ok((await anon.from('site_settings').upsert({ key: 'home_showcase', value: {} })).error, 'only the administrator saves the slideshows');
+  const many = Array.from({ length: 9 }, () => crypto.randomUUID());
+  const saved = ok(await boss.from('site_settings').upsert({ key: 'home_showcase', value: {
+    artists: { published: 'yes', interval: 99, transition: 'spin', items: [kavyaArt.id, kavyaArt.id, draftArt.id, 'nope', ...many] },
+    students: { published: false, items: cand.students.slice(0, 1).map((s) => s.id) }, evil: { items: [1] } } }).select().single()).value;
+  assert.deepEqual(Object.keys(saved).sort(), ['artists', 'students']);
+  assert.equal(saved.artists.interval, 15); assert.equal(saved.artists.transition, 'fade'); assert.equal(saved.artists.published, true);
+  assert.equal(saved.artists.items.length, 6, 'at most six, no repeats, real ids only');
+  assert.equal(saved.artists.items[0], kavyaArt.id);
+  const shown = ok(await gal(anon, { action: 'showcase' }));
+  assert.deepEqual(shown.artists.items.map((i) => i.id), [kavyaArt.id], 'drafts and unknown ids are left out when shown');
+  assert.deepEqual(shown.students.items, [], 'an unpublished slideshow shows nothing');
+  if (cand.students.length) {
+    const prev = ok(await gal(boss, { action: 'showcase', preview: { students: { published: false, items: [cand.students[0].id] } } }));
+    assert.equal(prev.students.items[0].id, cand.students[0].id, 'the administrator previews unsaved choices');
+  }
+  // a collaborator's "public" switch off removes the pick at once
+  ok(await boss.from('collaborators').update({ art_public: false }).eq('id', kavya.id));
+  assert.deepEqual(ok(await gal(anon, { action: 'showcase' })).artists.items, []);
+  ok(await boss.from('collaborators').update({ art_public: true }).eq('id', kavya.id));
+  ok(await boss.from('artworks').delete().eq('id', draftArt.id));
+  ok(await boss.from('site_settings').delete().eq('key', 'home_showcase'));
+});
+
 console.log(`${passed} checks passed`);

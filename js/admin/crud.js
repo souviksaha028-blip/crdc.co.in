@@ -9,7 +9,7 @@ import { table, panel, formHTML, readForm, slugify } from './ui.js';
 import { drafts, review, usesDrafts, openDraft, revisionFromUrl, draftBar, draftButtons, wireDraft, requestDelete, historyPanel, statusPill } from './review.js';
 
 /** Columns only the administrator decides (publishing, featuring, order). */
-const PUBLISHING = ['status', 'featured', 'sort', 'is_active'];
+const PUBLISHING = ['status', 'featured', 'sort', 'is_active', 'founders'];
 
 /**
  * opts: { el, table, select, canEdit (false: view only), order:[col,asc], columns, fields, defaults, noun, filter(q) , canCreate, canDelete, beforeSave(v, rec), afterSave(rec), extraActions(rec),

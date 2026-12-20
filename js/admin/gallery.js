@@ -12,12 +12,14 @@ import { $, $$, esc, url, thumb, toast, showError } from '../components.js';
 import { invoke } from '../database.js';
 import { area, setActions } from './shell.js';
 
-let data = { items: [], facets: { categories: [], artists: [], projects: [] } };
+let data = { items: [], facets: { groups: [], categories: [], artists: [], projects: [] } };
 let canEdit = false;
-const filter = { category: '', artist: '', project: '', hidden: 'all' };
+const filter = { group: '', category: '', artist: '', project: '', hidden: 'all' };
+const TABS = [['pictures', 'Pictures'], ['showcase', 'Homepage slideshows']];
+const tabs = (cur) => `<nav class="admin-tabs" aria-label="Gallery">${TABS.map(([k, l]) => `<a href="?tab=${k}" class="${k === cur ? 'is-active' : ''}" ${k === cur ? 'aria-current="page"' : ''}>${esc(l)}</a>`).join('')}</nav>`;
 
 async function load() {
-  const r = await invoke('gallery', { action: 'admin_list', category: filter.category, artist: filter.artist, project: filter.project, limit: 2000 });
+  const r = await invoke('gallery', { action: 'admin_list', group: filter.group, category: filter.category, artist: filter.artist, project: filter.project, limit: 2000 });
   data = r; canEdit = !!r.can_edit;
 }
 
@@ -29,8 +31,9 @@ const opt = (list, cur, all) => `<option value="">${esc(all)}</option>${list.map
 function draw() {
   const items = data.items.filter((it) => filter.hidden === 'all' || (filter.hidden === 'shown' ? !it.hidden : it.hidden));
   const f = data.facets;
-  area().innerHTML = `<p class="small muted">Pictures come from published artworks, exhibitions, the commission portfolio, collaborators and gallery posts. Each picture appears once, even if it is used in several places. To add a picture, publish it with its artwork, exhibition or post.</p>
+  area().innerHTML = `${tabs('pictures')}<p class="small muted">Pictures come from published artworks, exhibitions, the commission portfolio, collaborators, student work and gallery posts. Each picture appears once, even if it is used in several places. To add a picture, publish it with its artwork, exhibition or post.</p>
     <div class="flex mt-1 gal-filters">
+      <select data-f="group" aria-label="Whose work">${opt(f.groups || [], filter.group, 'Everyone’s work')}</select>
       <select data-f="category" aria-label="Category">${opt(f.categories, filter.category, 'All categories')}</select>
       <select data-f="artist" aria-label="Artist">${opt(f.artists, filter.artist, 'All artists')}</select>
       <select data-f="project" aria-label="Project">${opt(f.projects, filter.project, 'All projects')}</select>
@@ -65,6 +68,11 @@ async function save(fig, change) {
 
 export async function render() {
   setActions('');
+  if (new URLSearchParams(location.search).get('tab') === 'showcase') {
+    area().innerHTML = `${tabs('showcase')}<div data-showcase></div>`;
+    const { render: showcase } = await import('./showcase.js');
+    return showcase($('[data-showcase]', area()));
+  }
   await load(); draw();
   if (canEdit) setActions('<button type="button" class="btn small" data-save-order>Save order</button>');
   const box = area();
@@ -85,7 +93,7 @@ export async function render() {
   document.addEventListener('click', async (e) => {
     if (!e.target.closest('[data-save-order]')) return;
     try {
-      if (filter.category || filter.artist || filter.project || filter.hidden !== 'all') throw new Error('Show all pictures (no filters) before saving the order');
+      if (filter.group || filter.category || filter.artist || filter.project || filter.hidden !== 'all') throw new Error('Show all pictures (no filters) before saving the order');
       await invoke('gallery', { action: 'order', ids: $$('[data-key]', box).map((x) => x.dataset.key) });
       toast('Order saved.', 'success'); await load(); draw();
     } catch (err) { showError(err); }

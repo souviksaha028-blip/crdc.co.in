@@ -333,3 +333,23 @@ dialog.modal.modal-wide { max-width: min(1200px, calc(100vw - 2rem)); }
 .picks { margin: .4rem 0 0; padding-left: 1.2rem; }
 .picks li { margin: .2rem 0; }
 .booking h2.opt-h { margin-top: 2.2rem; }
+
+/* Founders' Artwork: Category A/B/C tiles and the scrolling series pages (third addendum, Phase 3) */
+.founders-card .frame { background: var(--parchment, #f3ecdf); display: grid; place-items: center; }
+.founders-letter { font-family: var(--serif, Georgia, serif); font-size: clamp(4rem, 9vw, 7rem); color: var(--gold, #a8884a); opacity: .55; line-height: 1; }
+.series-index { position: sticky; top: calc(var(--header-h, 64px) + .4rem); z-index: 5; background: color-mix(in srgb, var(--ivory, #fbf8f2) 92%, transparent); padding: .5rem 0; margin-top: 1.4rem; backdrop-filter: blur(6px); }
+.series-block { margin-top: clamp(2.4rem, 5vw, 4rem); scroll-margin-top: calc(var(--header-h, 64px) + 4rem); }
+.series-head { max-width: 46rem; margin-bottom: 1.2rem; }
+.series-head h2 { margin: .2rem 0 .6rem; }
+.work-row { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: clamp(1.2rem, 3.5vw, 3rem); align-items: start;
+  padding: clamp(1.4rem, 3vw, 2.4rem) 0; border-top: 1px solid var(--line, rgba(0,0,0,.12)); scroll-margin-top: calc(var(--header-h, 64px) + 4rem); }
+.work-row-main { display: block; width: 100%; padding: 0; border: 0; cursor: zoom-in; aspect-ratio: 4 / 3; background: var(--parchment, #f3ecdf); }
+.work-row-main img { width: 100%; height: 100%; object-fit: contain; }
+.work-row-info h3 { font-size: clamp(1.35rem, 2.2vw, 1.8rem); margin: 0 0 .2rem; }
+.work-row-info .specs { display: grid; grid-template-columns: max-content 1fr; gap: .25rem 1rem; margin: 0; }
+.work-row-info .specs dt { color: var(--muted); font-size: .85rem; text-transform: uppercase; letter-spacing: .06em; }
+.work-row-info .specs dd { margin: 0; }
+.work-row-info .flex { align-items: center; gap: 1rem; flex-wrap: wrap; }
+@media (max-width: 760px) { .work-row { grid-template-columns: 1fr; } .thumbs { grid-template-columns: repeat(4, 1fr); } }
+.filters[aria-label="Narrow the gallery"] { display: flex; flex-wrap: wrap; gap: .6rem; }
+.filters[aria-label="Narrow the gallery"] select { width: auto; min-width: 11rem; flex: 0 1 auto; }

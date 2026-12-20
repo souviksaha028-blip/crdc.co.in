@@ -460,6 +460,7 @@ final class Access
             case 'artwork_categories':
             case 'artwork_series':
                 if (($row['status'] ?? 'draft') === 'published') self::deny('Only the administrator publishes. Submit it for approval.');
+                if (!empty($row['founders'])) self::deny('Only the administrator chooses the Founders’ Artwork categories');
                 if (!Ctx::can('artworks.taxonomy')) self::deny('You do not have permission to manage artwork categories and series');
                 break;
             case 'quotes':
@@ -510,7 +511,7 @@ final class Access
                 break;
             case 'artwork_categories':
             case 'artwork_series':
-                if (array_intersect(['status', 'sort'], $ch)) self::deny('Only the administrator publishes or reorders. Submit it for approval.');
+                if (array_intersect(['status', 'sort', 'founders'], $ch)) self::deny('Only the administrator publishes, reorders or chooses the Founders’ Artwork categories. Submit it for approval.');
                 if (!Ctx::can('artworks.taxonomy')) self::deny('You do not have permission to manage artwork categories and series');
                 break;
 

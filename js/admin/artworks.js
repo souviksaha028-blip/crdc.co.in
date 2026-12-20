@@ -120,6 +120,7 @@ const seriesFields = () => [
   { key: 'related_research', label: 'Related research', type: 'multi', options: research.map((r) => [r.slug, r.title]) },
   { key: 'related_artworks', label: 'Related artworks (outside this series)', type: 'multi', options: allWorks.map((a) => [a.id, a.title]) },
   { section: 'Publishing' },
+  { key: 'founders', label: 'Founders’ Artwork category', type: 'checkbox', hint: 'Shown on the Artwork page as Category A, B, C… in the order below. Other categories appear under “More works” while they still hold works.' },
   { key: 'status', label: 'Status', type: 'select', required: true, options: STATUS }, { key: 'sort', label: 'Order', type: 'number' },
 ];
 const seriesWorks = (id) => allWorks.filter((a) => a.series_id === id).length;
@@ -160,6 +161,7 @@ async function categoriesTab(el) {
     columns: [
       { label: 'Category', html: (r) => `${r.cover ? `<img class="tthumb" src="${esc(url(r.cover))}" alt="">` : ''}${esc(r.title)}` },
       { label: 'Series', html: (r) => String(series.filter((s) => s.category_id === r.id).length) },
+      { label: 'Founders’ Artwork', html: (r) => (r.founders ? '<span class="badge">Yes</span>' : '—') },
       { label: 'Publishing', html: (r) => statusBadge(r.status) },
     ],
     extraActions: (r) => `<a class="small" href="${url('artworks.html?category=' + r.slug)}" target="_blank">View</a>`,
@@ -172,7 +174,7 @@ export async function render() {
   const want = params.get('tab') || location.hash.slice(1) || 'artworks';
   const tab = TABS.some(([k]) => k === want) ? want : 'artworks';
   root.innerHTML = `<nav class="admin-tabs" aria-label="Artwork Management">${TABS.map(([k, l]) => `<a href="?tab=${k}" data-tab="${k}" class="${k === tab ? 'is-active' : ''}">${esc(l)}</a>`).join('')}</nav>
-    <p class="small muted">Visitors browse <strong>Category → Series → Artwork</strong>. The artist statement of each series appears before its artworks.</p><div data-tab-body></div>`;
+    <p class="small muted">Visitors browse <strong>Founders’ Artwork → Category → Series → Artwork</strong>. The artist statement of each series appears before its artworks.</p><div data-tab-body></div>`;
   $$('[data-tab]', root).forEach((a) => { a.onclick = (e) => { e.preventDefault(); history.replaceState(null, '', `?tab=${a.dataset.tab}`); render().catch(showError); }; });
   await loadLookups();
   const body = $('[data-tab-body]', root);

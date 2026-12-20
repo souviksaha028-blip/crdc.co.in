@@ -177,6 +177,7 @@ final class Hooks
         elseif ($key === Sessions::KEY) $row['value'] = Sessions::clean($v);           // inactivity sign-out: 5 to 480 minutes
         elseif ($key === Sessions::SLIDES) $row['value'] = Sessions::cleanSlides($v);  // sign-in slideshow: the site's own pictures only
         elseif ($key === Sessions::LAYOUT) $row['value'] = Sessions::cleanLayout($v);  // sign-in pages: where the links were dragged
+        elseif ($key === Gallery::SHOWCASE) $row['value'] = Gallery::cleanShowcase($v);  // homepage slideshows: ids and timings only
         return $row;
     }
 
