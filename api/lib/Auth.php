@@ -129,8 +129,8 @@ final class Auth
         $claims = Jwt::verify(trim($m[1]), $cfg['jwt_secret']);
         if (!$claims || ($claims['role'] ?? '') !== 'authenticated' || !Db::isUuid($claims['sub'] ?? null)) return;
         // The session must still exist (signing out ends it everywhere at once).
-        $s = Db::one('SELECT id FROM auth_sessions WHERE id = ? AND user_id = ? AND expires_at > UTC_TIMESTAMP(6)', [$claims['session_id'] ?? '', $claims['sub']]);
-        if (!$s) return;
+        $s = Db::one('SELECT id, user_id, ' . Sessions::IDLE_SQL . ' AS idle_for FROM auth_sessions WHERE id = ? AND user_id = ? AND expires_at > UTC_TIMESTAMP(6)', [$claims['session_id'] ?? '', $claims['sub']]);
+        if (!$s || Sessions::endIfIdle($s)) return;   // signed out after the inactivity time, on the server
         $u = Db::find('users', 'id', $claims['sub']);
         if (!$u || !self::isActiveAccount($u['id'])) return;   // a deactivated account is treated as signed out
         Ctx::$user = $u;
@@ -207,8 +207,8 @@ final class Auth
         $token = (string) ($b['refresh_token'] ?? '');
         if ($token === '') self::fail(400, 'validation_failed', 'Missing refresh token');
         $hash = hash('sha256', $token);
-        $s = Db::one('SELECT * FROM auth_sessions WHERE token_hash = ? AND expires_at > UTC_TIMESTAMP(6)', [$hash]);
-        if (!$s) self::fail(400, 'refresh_token_not_found', 'Invalid Refresh Token: Refresh Token Not Found');
+        $s = Db::one('SELECT *, ' . Sessions::IDLE_SQL . ' AS idle_for FROM auth_sessions WHERE token_hash = ? AND expires_at > UTC_TIMESTAMP(6)', [$hash]);
+        if (!$s || Sessions::endIfIdle($s)) self::fail(400, 'refresh_token_not_found', 'Invalid Refresh Token: Refresh Token Not Found');
         if (!self::isActiveAccount($s['user_id'])) self::fail(400, 'user_banned', 'This account has been deactivated. Please contact the CRDC administrator.');
         $new = self::randomToken();
         Db::run('UPDATE auth_sessions SET token_hash = ?, last_seen_at = UTC_TIMESTAMP(6), expires_at = ? WHERE id = ?',
@@ -222,7 +222,7 @@ final class Auth
         if (!self::isActiveAccount($userId)) self::fail(400, 'user_banned', 'This account has been deactivated. Please contact the CRDC administrator.');
         $refresh = self::randomToken();
         $sid = Db::uuid();
-        Db::run('INSERT INTO auth_sessions (id, user_id, token_hash, user_agent, ip, expires_at) VALUES (?, ?, ?, ?, ?, ?)', [
+        Db::run('INSERT INTO auth_sessions (id, user_id, token_hash, user_agent, ip, expires_at, active_at) VALUES (?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(6))', [
             $sid, $userId, hash('sha256', $refresh), substr(Http::header('User-Agent'), 0, 255), Http::clientIp(),
             Db::utc(new \DateTimeImmutable('+' . self::SESSION_TTL . ' seconds')),
         ]);

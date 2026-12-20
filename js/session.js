@@ -38,6 +38,8 @@ export async function requireUser(area = 'customer') {
 
 export async function signOut() {
   const db = await supabase();
+  sessionStorage.setItem('crdc-signing-out', '1');   // js/idle.js: a sign-out chosen here, not a timeout
+  document.cookie = 'crdc_live=; path=/; max-age=0; SameSite=Lax';
   await db.auth.signOut();
   location.href = url('index.html');
 }

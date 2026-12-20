@@ -25,7 +25,7 @@ const MODULES = {
   'customer-login': './auth.js', 'customer-register': './auth.js', 'customer-reset': './auth.js',
   'customer-dashboard': './customer.js', 'customer-bookings': './customer.js', 'customer-orders': './customer.js',
   'customer-requests': './customer.js', 'customer-studio': './customer.js', 'customer-profile': './customer.js', 'customer-collaborate': './customer.js', 'customer-invoice': './customer.js', 'customer-quotation': './customer.js',
-  'admin-login': './auth.js', 'collaborator-login': './auth.js',
+  'admin-login': './auth.js', 'administrator-login': './auth.js', 'collaborator-login': './auth.js',
 };
 
 document.documentElement.classList.remove('no-js');
@@ -60,6 +60,7 @@ new MutationObserver((list) => list.forEach((m) => m.addedNodes.forEach((n) => {
     showError(err, document.querySelector('[data-page-error]'));
   }
   fixPageLinks();
+  import('./idle.js').then((m) => m.watch()).catch(() => {});   // sign-out after inactivity (the server enforces it)
   reveal();
   bindLightbox();
   trackView();

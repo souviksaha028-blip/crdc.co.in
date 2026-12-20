@@ -29,6 +29,7 @@ try {
         Db::tx(fn () => Booking::expireStaleHolds());
         Db::run('DELETE FROM login_attempts WHERE created_at < UTC_TIMESTAMP(6) - INTERVAL 1 DAY');
         Db::run('DELETE FROM auth_sessions WHERE expires_at < UTC_TIMESTAMP(6)');
+        Sessions::sweep();   // and every session inactive for longer than the sign-out time
         Db::run('DELETE FROM auth_tokens WHERE expires_at < UTC_TIMESTAMP(6) - INTERVAL 1 DAY');
         // Classes the teacher marked completed and the client did not answer within the set days (30).
         $n = Completion::autoComplete();

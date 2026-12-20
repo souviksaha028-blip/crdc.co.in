@@ -30,9 +30,10 @@ const PAGES = [
 /* Administrator only: never shown to employees or collaborators, and refused by the server. */
 const ADMIN_TABS = [
   ['__password', 'My password & Face ID'], ['__staff', 'Roles & permissions'],
-  ['payment_details', 'Bank & payment details'], ['tax', 'Bills: letterhead, GST, PAN & bank account'], ['__import', 'Import starter content'],
+  ['payment_details', 'Bank & payment details'], ['tax', 'Bills: letterhead, GST, PAN & bank account'],
+  ['session', 'Sign-out after inactivity'], ['login_slides', 'Sign-in pages: slideshow'], ['__import', 'Import starter content'],
 ];
-const HASH = { password: '__password', roles: '__staff', bank: 'payment_details', bills: 'tax' };
+const HASH = { password: '__password', roles: '__staff', bank: 'payment_details', bills: 'tax', signout: 'session', signin: 'login_slides' };
 /* Homepage statistics: the website counts these itself (api/lib/Stats.php). The administrator chooses which are shown and may add
    work done before or outside the website; "Your own number" lines show exactly what is typed. */
 const STAT_SOURCES = [['artworks', 'Artworks (published)'], ['collaborators', 'Collaborators (published)'], ['students', 'Student artists (with published work)'],
@@ -50,6 +51,8 @@ const EXTRA = {
     calc_mode: 'line' },
   support: { phone: '+91 7558702489', email: 'crdcoffice01@gmail.com', email_alt: 'crdcoffice01@crdc.co.in', note: '' },
   payment_details: { bank_details: '', payment_link: '', note: 'Advance payments are non-refundable once work has begun, unless agreed otherwise in writing.' },
+  session: { idle_minutes: 30, warn_seconds: 120 },
+  login_slides: { interval: 7, slides: [{ image: '', section: '', title: '', text: '', alt: '' }] },
   stats: { show: true, title: 'CRDC in numbers', intro: '', items: ['artworks', 'collaborators', 'students', 'research_completed', 'publications', 'classes_held'].map((k) => statItem(k)) },
 };
 const HINTS = {
@@ -68,6 +71,11 @@ const HINTS = {
   bank_details: 'Shown to clients when you request a commission or artwork payment. One item per line, e.g. account name, bank, account number, IFSC, UPI ID. You can still change it for each quotation.',
   payment_link: 'Optional. Used as the default payment link. Do not use the Razorpay account that is registered for consultations only.',
   email_alt: 'Second support email, printed with the phone number on every quotation, receipt and invoice.',
+  idle_minutes: 'Every account (customers, students, collaborators, staff and you) is signed out on the server after this many minutes without activity. 5 to 480; 30 is recommended.',
+  warn_seconds: 'How long before the end the “Are you still there?” warning appears, in seconds (30 to 300).',
+  interval: 'Seconds each picture stays on the sign-in pages (4 to 20).',
+  slides: 'Pictures and words shown on the left of every sign-in page. Use only approved, public pictures of CRDC, the studio, artwork and research. Empty: four pictures from the CRDC collection.',
+  alt: 'A short description of the picture for people who use screen readers.',
   hero_images: 'Images for the opening slideshow (paths or uploaded URLs).', selected_projects: 'Research project slugs.',
 };
 
@@ -80,7 +88,7 @@ const TAX_FIELDS = {
   email: ['Email on bills', 'Printed in the letterhead. Empty: the support emails are used.'],
   logo: ['Logo on bills', 'Logo at the top left of every bill. A square PNG or JPG works best. Empty: the CRDC seal.'],
 };
-const LABELS = { legal_name: 'Legal name', gstin: 'GSTIN', pan: 'PAN', udyam: 'Udyam / MSME number', state: 'State of registration', signatory: 'Signatory name', signatory_title: 'Signatory title', account_name: 'Account holder name', bank_name: 'Bank', account_no: 'Account number', ifsc: 'IFSC', branch: 'Branch', upi: 'UPI ID', terms: 'Notes / terms on bills',
+const LABELS = { alt: 'Picture description', section: 'Part of the site (small line above the title)', idle_minutes: 'Minutes without activity', warn_seconds: 'Warning before sign-out (seconds)', interval: 'Seconds per picture', slides: 'Slides', legal_name: 'Legal name', gstin: 'GSTIN', pan: 'PAN', udyam: 'Udyam / MSME number', state: 'State of registration', signatory: 'Signatory name', signatory_title: 'Signatory title', account_name: 'Account holder name', bank_name: 'Bank', account_no: 'Account number', ifsc: 'IFSC', branch: 'Branch', upi: 'UPI ID', terms: 'Notes / terms on bills',
   calc_mode: 'How GST is worked out' };
 const human = (k) => k.replace(/^data\./, '').replace(/_/g, ' ').replace(/\b\w/, (c) => c.toUpperCase());
 const isImg = (k, v) => /(image|portrait|logo|cover|poster)/.test(k) || (typeof v === 'string' && /\.(jpe?g|png|webp|svg|gif)$/i.test(v));
@@ -114,6 +122,12 @@ function schemaFrom(sample, prefix = '') {
     return { key, label, hint, full: k === 'title' || k === 'tagline' };
   });
 }
+
+/** Sign-in pages: open one in "Arrange" mode to drag its links to the other windows (administrator only). */
+const arrangeHTML = () => `<fieldset class="gst-box mb-2"><legend>Arrange the sign-in pages</legend>
+  <p class="small muted">Opens the page with its links to the other sign-in pages ready to drag. Move them where you like and press Save. On phones they stay under the sign-in box.</p>
+  <div class="flex">${[['customer/login.html', 'Visitors & students'], ['collaborator/login.html', 'Artist collaborators'], ['admin/login.html', 'Staff'], ['admin/administrator.html', 'Administrator']]
+    .map(([p, l]) => `<a class="btn small ghost" target="_blank" rel="noopener" href="${url(p)}?arrange=1">${l}</a>`).join('')}</div></fieldset>`;
 
 const sigHTML = (v) => `<fieldset class="gst-box mt-2"><legend>Signature on bills</legend>
   <div class="flex"><img data-sig-prev src="${esc(v)}" alt="Saved signature" class="sig-prev" ${v ? '' : 'hidden'}><span class="small muted" data-sig-none ${v ? 'hidden' : ''}>No signature saved yet.</span></div>
@@ -187,7 +201,7 @@ async function editSetting(key, rev = null) {
   $('[data-pane]').innerHTML = `${staff ? (editable || rev ? draftBar(rev) : '<div class="draft-bar"><strong>View only.</strong> Ask the administrator if you need to change this section.</div>')
       : reviewing ? `<div class="draft-bar">${statusPill(rev.status)} <span class="small">Reviewing a submission. Correct it if needed, then “Approve & publish”.</span></div>` : ''}
     ${counts}<form data-setting>${key === 'tax' && editable ? `<div class="notice small mb-1 flex between wrap-gap"><span>Have your GST registration certificate or PAN card? Fill your legal name, GSTIN, PAN, state and address from a photo of it, check them, then save.</span>
-      <button type="button" class="btn small ghost" data-fill-doc>Fill from a document…</button></div>` : ''}<fieldset class="plain" ${editable ? '' : 'disabled'}>${formHTML(fields, values)}${sig !== null ? sigHTML(sig) : ''}</fieldset>
+      <button type="button" class="btn small ghost" data-fill-doc>Fill from a document…</button></div>` : ''}<fieldset class="plain" ${editable ? '' : 'disabled'}>${key === 'login_slides' && !staff ? arrangeHTML() : ''}${formHTML(fields, values)}${sig !== null ? sigHTML(sig) : ''}</fieldset>
     ${buttons ? `<div class="flex between mt-2 sticky-save"><span class="small muted">${note}${staff ? 'The website changes only after the administrator approves.' : reviewing ? '' : 'Changes appear on the website immediately after saving.'}</span>
     <div class="flex">${buttons}</div></div>` : ''}<div data-sp-status></div></form>`;
   const form = $('[data-setting]');

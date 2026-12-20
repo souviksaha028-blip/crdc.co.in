@@ -55,6 +55,7 @@ CREATE TABLE IF NOT EXISTS auth_sessions (
   created_at   DATETIME(6)  NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
   last_seen_at DATETIME(6)  NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
   expires_at   DATETIME(6)  NOT NULL,
+  active_at    DATETIME(6)  NULL,                         -- last genuine activity: signed out after the inactivity time (api/lib/Sessions.php)
   UNIQUE KEY auth_sessions_token_uq (token_hash),
   KEY auth_sessions_user_idx (user_id),
   CONSTRAINT auth_sessions_user_fk FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE

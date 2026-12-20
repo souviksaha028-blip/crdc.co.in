@@ -7,24 +7,258 @@
    over HTTPS to Supabase and stored only as salted bcrypt hashes. CRDC code
    never stores or logs a password.
    ========================================================================== */
-import { $, esc, url, qs, validate, setBusy, notice, showError, configNotice } from './components.js';
-import { supabase, must } from './database.js';
+import { $, esc, url, qs, validate, setBusy, notice, showError, configNotice, confirmDialog } from './components.js';
+import { supabase, must, getSetting, saveSetting, invoke, listEntries, listArtworks, artCover } from './database.js';
 import { isConfigured } from './config.js';
 import { captchaToken } from './captcha.js';
 import { currentProfile, nextUrl } from './session.js';
 import { passkeysAvailable, signInWithPasskey } from './passkey.js';
+import { markSignedIn } from './idle.js';
 
 const view = () => $('[data-view]');
-const card = (title, lede, inner, admin = false, variant = '') => `
-  <section class="auth ${admin ? 'is-dark auth-admin' : 'is-ivory'} ${variant === 'collab' ? 'auth-collab' : ''}">
-    ${variant === 'collab' ? `<div class="collab-art" aria-hidden="true"><img src="${url('assets/images/ui/relief-drawing.jpg')}" alt=""><p class="collab-motto">Art · Research · Material · Collaboration</p></div>` : ''}
-    <div class="auth-card">
-      <a class="auth-mark" href="${url('index.html')}"><img src="${url(admin ? 'assets/logo/crdc-wordmark-ivory.svg' : 'assets/logo/crdc-wordmark-midnight.svg')}" alt="CRDC"></a>
-      <h1>${esc(title)}</h1>${lede ? `<p class="muted">${esc(lede)}</p>` : ''}
-      ${isConfigured() ? '' : configNotice('Accounts')}
-      ${inner}
+/* Sign-in pages: a sheet of old paper in ink — the founder's own drawing along the bottom, a short welcome and a
+   rotating "glimpse" of CRDC on the left (what it is, what it does, research, art, where it is from — from the site's own
+   settings and published records; the administrator can replace the lines in Settings > Sign-in pages), the form on the right.
+   Every window uses the same sign-in and the server checks the account's role. */
+/** Plain text: no tags, one line, cut near n characters at a sentence or a word. */
+const short = (t, n = 170) => {
+  const s = String(t || '').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim(); if (s.length <= n) return s;
+  const first = s.match(/^.{40,}?[.?!](\s|$)/)?.[0]?.trim(); if (first && first.length <= n) return first;
+  const cut = s.lastIndexOf(' ', n - 1);
+  return `${s.slice(0, cut > 60 ? cut : n).replace(/[,;:\s—–-]+$/, '')}…`;
+};
+const IMG = 'assets/images/';
+/** The glimpse of the site: settings first (they fall back to the starter texts), then published research, art and journal. */
+async function siteSlides() {
+  const safe = (p, d = []) => p.catch(() => d);
+  const [site, home, about, research, works, journal] = await Promise.all([safe(getSetting('site'), {}), safe(getSetting('page:home'), {}), safe(getSetting('page:about'), {}),
+    isConfigured() ? safe(listEntries('research', { limit: 2 })) : [], isConfigured() ? safe(listArtworks({ featured: true, limit: 2 })) : [], isConfigured() ? safe(listEntries('journal', { order: 'date', limit: 1 })) : []]);
+  const out = [];
+  const add = (o) => { if (o.title || o.text) out.push(o); };
+  add({ section: 'What CRDC is', title: site.tagline || '', text: short(about.intro || site.founded_note), image: IMG + 'works/strata-of-becoming.jpg' });
+  add({ section: 'What we do', title: site.descriptor || '', text: short(home.intro_text || home.hero_text), image: IMG + 'works/marble-relief-framed.jpg' });
+  const r = research.find((x) => x.cover);
+  add(r ? { section: `Research${r.category ? ` · ${r.category}` : ''}`, title: r.title, text: short(r.summary), image: r.cover }
+    : { section: 'Research', title: home.lab_title || '', text: short(home.lab_text), image: IMG + 'research/discs-apparatus.jpg' });
+  const w = works.map((x) => ({ x, image: artCover(x) })).find((y) => y.image);
+  if (w) add({ section: `Art${w.x.series ? ` · ${w.x.series.split(' — ')[0]}` : ''}`, title: w.x.title, text: [w.x.year, w.x.medium].filter(Boolean).join(' · '), image: w.image });
+  const j = journal.find((x) => x.cover);
+  if (j) add({ section: 'Daily Journal', title: j.title, text: short(j.summary || j.excerpt), image: j.cover });
+  if (site.address) add({ section: 'Where we are from', title: site.address, text: short(site.founded_note), image: IMG + 'works/leaf-map-on-lal-mati.jpg' });
+  return out;
+}
+const KIND = {
+  customer: { tone: 'is-ivory auth-tone-visitor', eyebrow: 'Visitors & students' },
+  collab: { tone: 'is-ivory auth-tone-collab auth-tone-artist', eyebrow: 'Artist collaborators' },
+  staff: { tone: 'is-ivory auth-tone-collab auth-tone-team', eyebrow: 'CRDC team' },
+  admin: { tone: 'is-ivory auth-tone-collab auth-tone-team auth-tone-admin', eyebrow: 'Administration' },
+};
+/** The other sign-in windows, listed at the side of each one. */
+const SIDE = {
+  customer: [['admin', 'Admin login'], ['collab', 'Collaborator login']],
+  collab: [['customer', 'Visitor & student login'], ['admin', 'Admin login']],
+  staff: [['admin', 'Administrator login'], ['customer', 'Visitor & student login']],
+  admin: [['staff', 'Staff login'], ['customer', 'Visitor & student login']],
+};
+const card = (title, lede, inner, kind = 'customer') => `
+  <section class="auth auth-paper ${KIND[kind].tone}">
+    <div class="auth-sheet">
+      <header class="auth-top">
+        <a class="auth-brand" href="${url('index.html')}"><span class="auth-emblem"><img src="${url('assets/logo/crdc-mark-ivory.svg')}" alt=""></span><img class="auth-word" src="${url('assets/logo/crdc-wordmark-ivory.svg')}" alt="CRDC"></a>
+        <span class="auth-full" data-auth-full data-edit="full">Chitrankan Research &amp; Development Centre</span>
+        <nav class="auth-nav" aria-label="CRDC"><a href="${url('about.html')}">About</a><a href="${url('research.html')}">Research</a><a href="${url('education.html')}">Programs</a></nav>
+      </header>
+      <div class="auth-intro">
+        <p class="auth-hello" data-edit="hello">A space for<br>research and creation.</p>
+        <span class="auth-rule" aria-hidden="true"></span>
+        <p class="auth-fields" data-edit="fields">Art <i>·</i> Design <i>·</i> Materials<br>Culture <i>·</i> Experimentation</p>
+        <div class="auth-glimpse" aria-label="About CRDC" aria-roledescription="slideshow"><div class="auth-says" data-slides></div><div class="auth-dots" data-dots></div></div>
+      </div>
+      <div class="auth-panel"><div class="auth-card">
+        <p class="eyebrow" data-edit="eyebrow">${esc(KIND[kind].eyebrow)}</p>
+        <h1 data-edit="title">${esc(title)}</h1><p class="muted" data-edit="lede" ${lede ? '' : 'hidden'}>${esc(lede || '')}</p>
+        ${qs('timeout') === '1' ? notice('info', 'You were signed out. ', 'For your security CRDC signs accounts out after a period without activity. Please sign in again.') : ''}
+        ${isConfigured() ? '' : configNotice('Accounts')}
+        ${inner}
+      </div></div>
+      <nav class="auth-side" aria-label="Other sign-in pages">${SIDE[kind].map(([w, label]) => `<a href="${url(WINDOWS[w])}" data-link="${w}" data-edit="link_${w}">${esc(label)}</a>`).join('')}</nav>
+      <div class="auth-sketch" aria-hidden="true"></div>
+      <p class="auth-foot" data-edit="foot">Estd 2019 <b aria-hidden="true">|</b> India</p>
     </div>
   </section>`;
+
+/* Artist collaborator window: the links to the other windows sit level with the Sign in button. */
+function alignSide() {
+  const side = $('.auth-side'); const card = $('.auth-card'); if (!side || !card) return;
+  const place = () => {
+    const btn = [...card.querySelectorAll('form:not([hidden]) button[type=submit]')][0]; const box = side.offsetParent; if (!btn || !box) return;
+    const top = btn.getBoundingClientRect().top + btn.offsetHeight / 2 - box.getBoundingClientRect().top;
+    side.style.setProperty('--side-y', `${Math.round(top)}px`);
+  };
+  place(); new ResizeObserver(place).observe(card); addEventListener('resize', place);
+}
+
+/* "Arrange" (?arrange=1, the administrator only): drag the links to the other windows, change the writing and the background.
+   Saved in site_settings 'login_layout' per window: link places in % of the page (screens wider than 900 px; phones keep
+   them under the card), text {key: words} and bg (a site or Media Library picture). The server cleans it (Sessions::cleanLayout). */
+const WIDE = '(min-width: 901px)';
+const LINK_KEYS = (p) => Object.keys(p || {}).filter((k) => k !== 'text' && k !== 'bg');
+function setLinks(p) {
+  const nav = $('.auth-side'); if (!nav) return;
+  const links = [...nav.querySelectorAll('[data-link]')];
+  const on = !!p && links.every((a) => p[a.dataset.link]) && matchMedia(WIDE).matches;
+  nav.classList.toggle('is-free', on);
+  links.forEach((a) => { const q = on ? p[a.dataset.link] : null; a.style.left = q ? `${q.x}%` : ''; a.style.top = q ? `${q.y}%` : ''; });
+}
+/** Words as typed → page markup: line breaks kept; the dots and the bar in the two decorated lines keep their look. */
+function wordsHTML(key, t) {
+  let h = esc(t).replace(/\n/g, '<br>');
+  if (key === 'fields') h = h.replace(/ · /g, ' <i>·</i> ');
+  if (key === 'foot') h = h.replace(/ \| /g, ' <b aria-hidden="true">|</b> ');
+  return h;
+}
+/** The words in an element as typed: its text, with line breaks (not the capitals that styling shows). */
+function wordsOf(el) {
+  let t = '';
+  const walk = (n) => n.childNodes.forEach((c) => { if (c.nodeType === 3) t += c.nodeValue; else if (c.nodeName === 'BR') t += '\n'; else if (c.nodeName === 'DIV' || c.nodeName === 'P') { if (t && !t.endsWith('\n')) t += '\n'; walk(c); } else walk(c); });
+  walk(el);
+  return t.replace(/\u00a0/g, ' ').replace(/[ \t]+/g, ' ').replace(/ *\n */g, '\n').trim();
+}
+function setWords(text) {
+  for (const el of document.querySelectorAll('.auth-paper [data-edit]')) {
+    const t = text?.[el.dataset.edit]; if (!t) continue;
+    el.innerHTML = wordsHTML(el.dataset.edit, t); el.hidden = false;
+    if (el.dataset.edit === 'full') el.dataset.own = '1';
+  }
+}
+function setBackground(bg) {
+  const sheet = $('.auth-sheet'); if (!sheet) return;
+  sheet.classList.toggle('has-own-bg', !!bg);
+  const src = bg && new URL(/^(https?:)?\//.test(bg) ? bg : url(bg), location.href).href;   // site pictures are kept as site paths
+  if (src) sheet.style.setProperty('--auth-bg', `url("${src.replace(/["\\\s]/g, '')}")`); else sheet.style.removeProperty('--auth-bg');
+}
+async function applyLayout(kind) {
+  let saved = {};
+  try { saved = isConfigured() ? (await getSetting('login_layout')) || {} : {}; } catch { /* the usual page */ }
+  const p = saved[kind]; if (!p) return;
+  setWords(p.text); setBackground(p.bg);
+  if (LINK_KEYS(p).length) { setLinks(p); addEventListener('resize', () => { if (!document.body.classList.contains('auth-arranging')) setLinks(p); }); }
+}
+
+async function arrange(kind) {
+  const nav = $('.auth-side'); const sheet = $('.auth-sheet'); if (!nav || !sheet) return;
+  const saved = { ...(((await getSetting('login_layout')) || {})[kind] || {}) };
+  document.body.classList.add('auth-arranging');
+  const bar = document.createElement('div'); bar.className = 'auth-arrange-bar'; bar.setAttribute('role', 'region'); bar.setAttribute('aria-label', 'Arrange this sign-in page');
+  bar.innerHTML = `<div class="auth-arrange-tabs" role="group" aria-label="What to change">
+      <button type="button" class="btn small" data-a-mode="move" aria-pressed="true">Move the links</button>
+      <button type="button" class="btn small ghost" data-a-mode="words" aria-pressed="false">Change the writing</button>
+      <button type="button" class="btn small ghost" data-a-bg>Change the background…</button>
+      <button type="button" class="btn small ghost" data-a-bg-off ${saved.bg ? '' : 'hidden'}>Usual background</button>
+      <button type="button" class="auth-arrange-min" data-a-min aria-expanded="true" title="Make this bar small to see the whole page">Hide ▴</button></div>
+    <p data-a-help></p>
+    <div class="auth-arrange-do"><button type="button" class="btn small" data-a-save>Save</button><button type="button" class="btn small ghost" data-a-reset>Reset this page</button>
+    <a class="btn small ghost" href="${location.pathname}">Done</a><span class="small" data-a-status aria-live="polite"></span></div>`;
+  document.body.append(bar);
+  const say = (t) => { $('[data-a-status]', bar).textContent = t; };
+  $('[data-a-min]', bar).onclick = (e) => { const min = bar.classList.toggle('is-min'); e.currentTarget.textContent = min ? 'Arrange ▾' : 'Hide ▴'; e.currentTarget.setAttribute('aria-expanded', String(!min)); };
+  const HELP = { move: 'Drag the links to the other sign-in pages where you want them (or select one and use the arrow keys). Phones keep them under the sign-in box.',
+    words: 'Click any writing on the page (the name, the welcome, the title, the links, the line at the bottom) and type. Press Save when done.' };
+  const links = [...nav.querySelectorAll('[data-link]')];
+  const edits = [...document.querySelectorAll('.auth-paper [data-edit]')];
+  const first = Object.fromEntries(edits.map((el) => [el.dataset.edit, wordsOf(el)]));
+  const wide = matchMedia(WIDE).matches;
+  const cur = {}; let moved = LINK_KEYS(saved).length > 0; let bg = saved.bg || '';
+  if (wide) {
+    const r0 = sheet.getBoundingClientRect();
+    links.forEach((a) => { const r = a.getBoundingClientRect(); cur[a.dataset.link] = { x: (r.left - r0.left) / r0.width * 100, y: (r.top - r0.top) / r0.height * 100 }; });
+    setLinks(cur);
+  }
+  let mode = 'move';
+  const setMode = (m) => {
+    mode = m; $('[data-a-help]', bar).textContent = HELP[m] + (m === 'move' && !wide ? ' On this narrow screen the links cannot be moved: use a computer or a tablet held sideways.' : '');
+    bar.querySelectorAll('[data-a-mode]').forEach((b) => { const on = b.dataset.aMode === m; b.setAttribute('aria-pressed', String(on)); b.classList.toggle('ghost', !on); });
+    document.body.classList.toggle('auth-arrange-words', m === 'words');
+    edits.forEach((el) => { if (m === 'words') { el.setAttribute('contenteditable', 'plaintext-only'); el.hidden = false; } else el.removeAttribute('contenteditable'); });
+  };
+  bar.querySelectorAll('[data-a-mode]').forEach((b) => { b.onclick = () => setMode(b.dataset.aMode); });
+  edits.forEach((el) => el.addEventListener('input', () => say('Not saved yet.')));
+  const fix = (a, x, y) => {
+    const box = sheet.getBoundingClientRect(); const r = a.getBoundingClientRect();
+    const mx = 100 - r.width / box.width * 100; const my = 100 - r.height / box.height * 100;
+    cur[a.dataset.link] = { x: Math.round(Math.max(0, Math.min(mx, x)) * 100) / 100, y: Math.round(Math.max(0, Math.min(my, y)) * 100) / 100 };
+    a.style.left = `${cur[a.dataset.link].x}%`; a.style.top = `${cur[a.dataset.link].y}%`; moved = true; say('Not saved yet.');
+  };
+  links.forEach((a) => {
+    a.setAttribute('aria-roledescription', 'movable link'); a.title = 'Drag to move';
+    a.addEventListener('click', (e) => e.preventDefault());
+    a.addEventListener('pointerdown', (e) => {
+      if (mode !== 'move' || !wide) return;
+      e.preventDefault(); a.setPointerCapture(e.pointerId); a.classList.add('is-moving');
+      const box = sheet.getBoundingClientRect(); const r = a.getBoundingClientRect(); const dx = e.clientX - r.left; const dy = e.clientY - r.top;
+      const move = (m) => fix(a, (m.clientX - dx - box.left) / box.width * 100, (m.clientY - dy - box.top) / box.height * 100);
+      const up = () => { a.classList.remove('is-moving'); a.removeEventListener('pointermove', move); a.removeEventListener('pointerup', up); a.removeEventListener('pointercancel', up); };
+      a.addEventListener('pointermove', move); a.addEventListener('pointerup', up); a.addEventListener('pointercancel', up);
+    });
+    a.addEventListener('keydown', (e) => {
+      if (mode !== 'move' || !wide) return;
+      const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key]; if (!d) return;
+      e.preventDefault(); const k = e.shiftKey ? 2 : 0.25; const p = cur[a.dataset.link]; fix(a, p.x + d[0] * k, p.y + d[1] * k);
+    });
+  });
+  // Background: upload a picture or choose one from the Media Library (the same chooser as the rest of the administration)
+  $('[data-a-bg]', bar).onclick = async (e) => {
+    const b = e.currentTarget; setBusy(b, true);
+    try {
+      const [{ ctx }, { pickAndUpload }] = await Promise.all([import('./admin/shell.js'), import('./editor/media.js')]);
+      if (!ctx.access) { ctx.db = await supabase(); const { data, error } = await ctx.db.functions.invoke('my-access', { body: {} }); if (error) throw error; ctx.access = data; ctx.perms = new Set(data.permissions || []); }
+      const [pic] = await pickAndUpload('image/*', { section: 'sign-in' });
+      if (pic?.url) { bg = pic.url; setBackground(bg); $('[data-a-bg-off]', bar).hidden = false; say('Not saved yet.'); }
+    } catch (err) { say(`Could not change the background: ${err.message || err}`); }
+    finally { setBusy(b, false); }
+  };
+  $('[data-a-bg-off]', bar).onclick = (e) => { bg = ''; setBackground(''); e.currentTarget.hidden = true; say('Not saved yet.'); };
+  const store = async (b, change) => {
+    setBusy(b, true);
+    try { const all = { ...((await getSetting('login_layout')) || {}) }; change(all); await saveSetting('login_layout', all); return true; }
+    catch (err) { say(`Could not save: ${err.message || err}`); return false; }
+    finally { setBusy(b, false); }
+  };
+  $('[data-a-save]', bar).onclick = async (e) => {
+    const text = { ...(saved.text || {}) };
+    edits.forEach((el) => { const t = wordsOf(el); const k = el.dataset.edit; if (t !== first[k] || text[k]) { if (t) text[k] = t; else delete text[k]; } });
+    const win = { ...(moved ? cur : {}), ...(Object.keys(text).length ? { text } : {}), ...(bg ? { bg } : {}) };
+    if (await store(e.currentTarget, (all) => { if (Object.keys(win).length) all[kind] = win; else delete all[kind]; })) say('Saved. Everyone sees this page like this now.');
+  };
+  $('[data-a-reset]', bar).onclick = async (e) => {
+    if (!(await confirmDialog('Reset this page?', 'The links, the writing and the background go back to the design.', 'Reset'))) return;
+    if (await store(e.currentTarget, (all) => { delete all[kind]; })) { say('Back to the design.'); setTimeout(() => location.reload(), 600); }
+  };
+  setMode('move');
+}
+
+async function slideshow() {
+  const box = $('[data-slides]'); if (!box) return;
+  let cfg = null;
+  try { cfg = isConfigured() ? await getSetting('login_slides') : null; } catch { /* the site's own lines */ }
+  getSetting('site').then((site) => { const f = $('[data-auth-full]'); if (f && !f.dataset.own && site?.expansion) f.textContent = site.expansion; }).catch(() => {});
+  const slides = (cfg?.slides?.length ? cfg.slides : await siteSlides().catch(() => [])).filter((s) => s.title || s.text);
+  if (!slides.length) return;
+  box.innerHTML = slides.map((s, i) => `<div class="auth-say ${i ? '' : 'is-on'}" ${i ? 'aria-hidden="true"' : ''}>
+    ${s.section ? `<p class="auth-say-section">${esc(s.section)}</p>` : ''}${s.title ? `<p class="auth-say-title">${esc(s.title)}</p>` : ''}${s.text ? `<p class="auth-say-text">${esc(s.text)}</p>` : ''}</div>`).join('');
+  const dots = $('[data-dots]');
+  if (slides.length < 2) return;
+  dots.innerHTML = slides.map((s, i) => `<button type="button" aria-label="Show line ${i + 1} of ${slides.length}${s.section ? `: ${esc(s.section)}` : ''}" ${i ? '' : 'aria-current="true"'} data-dot="${i}"></button>`).join('');
+  const says = [...box.children]; let at = 0; let t;
+  const show = (n) => {
+    says[at].classList.remove('is-on'); says[at].setAttribute('aria-hidden', 'true'); dots.children[at].removeAttribute('aria-current');
+    at = (n + says.length) % says.length;
+    says[at].classList.add('is-on'); says[at].removeAttribute('aria-hidden'); dots.children[at].setAttribute('aria-current', 'true');
+  };
+  const run = () => { clearInterval(t); if (!matchMedia('(prefers-reduced-motion: reduce)').matches) t = setInterval(() => { if (!document.hidden) show(at + 1); }, (cfg?.interval || 7) * 1000); };
+  dots.onclick = (e) => { const d = e.target.closest('[data-dot]'); if (d) { show(Number(d.dataset.dot)); run(); } };
+  run();
+}
 
 const pw = (name, label, ac) => `<div class="field"><label for="${name}">${label}</label>
   <div class="pw"><input id="${name}" name="${name}" type="password" required minlength="10" autocomplete="${ac}"><button type="button" class="link small" data-show>Show</button></div></div>`;
@@ -37,37 +271,61 @@ function wireShow() {
 }
 
 /* ---------------------------------------------------------------- login -- */
-async function login(mode) {
-  // mode: false (customers), 'admin' (staff) or 'collab' (collaborators: the same staff sign-in, its own page)
-  const admin = !!mode; const collab = mode === 'collab';
+const WINDOWS = { customer: 'customer/login.html', collab: 'collaborator/login.html', staff: 'admin/login.html', admin: 'admin/administrator.html' };
+/** Which sign-in window an account belongs to (the same accounts and checks everywhere; only the door differs). */
+const windowOf = (p) => (!p || p.role === 'customer' ? 'customer' : p.role === 'admin' ? 'admin' : p.staff_type === 'collaborator' ? 'collab' : 'staff');
+
+/** A wrong-window message carries a link to the right window. */
+const fail = (err, status) => (err?.html ? (status.innerHTML = `<div class="notice error" role="alert"><strong>Another sign-in page. </strong>${err.html}</div>`) : showError(err, status));
+
+/** Where an account goes after signing in: the page it came from, else its own dashboard or studio. */
+async function homeFor(p) {
+  const w = windowOf(p);
+  if (w !== 'customer') return nextUrl(url('admin/dashboard.html'));   // staff, administrator; artist collaborators: their studio dashboard
+  let studio = false;
+  try { studio = !!(await invoke('students', { action: 'access' })).studio; } catch { /* the dashboard then */ }
+  return nextUrl(url(studio ? 'customer/studio.html' : 'customer/dashboard.html'));   // approved student collaborators: MY STUDIO
+}
+
+async function login(kind) {
+  // kind: 'customer' (customers and student collaborators), 'collab' (artist collaborators), 'staff' (employees) or 'admin' (the administrator)
+  const admin = kind !== 'customer'; const collab = kind === 'collab';
   const invite = !admin && qs('invite') === '1';
-  view().innerHTML = card(collab ? 'Collaborator sign in' : admin ? 'Staff sign in' : invite ? 'Open your CRDC account' : 'Sign in',
-    collab ? 'For CRDC’s artist collaborators: your posts, artwork submissions and the sections you were given.' : admin ? 'Restricted to CRDC staff.'
-      : invite ? 'CRDC has prepared something for you. Enter your email address to receive a one-time code; once you enter it, your booking, quotation or payment appears in your account.' : 'Bookings, orders, quotations and invoices.', `
+  view().innerHTML = card(collab ? 'Artist collaboration sign in' : kind === 'staff' ? 'Staff sign in' : kind === 'admin' ? 'Administrator sign in' : invite ? 'Open your CRDC account' : 'Sign in — please visit our world.',
+    collab ? 'For CRDC’s artist collaborators: your studio, posts, artwork submissions and the sections you were given.' : kind === 'staff' ? 'For CRDC employees and assistants.' : kind === 'admin' ? 'Restricted to the CRDC administrator.'
+      : invite ? 'CRDC has prepared something for you. Enter your email address to receive a one-time code; once you enter it, your booking, quotation or payment appears in your account.' : '', `
     <form class="form" novalidate data-login>
-      <div class="field"><label for="email">Email</label><input id="email" name="email" type="email" required autocomplete="email"></div>
-      ${pw('password', 'Password', 'current-password').replace('minlength="10"', '')}
-      <div data-status aria-live="polite"></div>
-      <button class="btn ${admin ? 'gold' : ''} full-w" type="submit" ${isConfigured() ? '' : 'disabled'}>Sign in</button>
-      ${passkeysAvailable() ? `<button class="btn ghost full-w mt-1" type="button" data-passkey ${isConfigured() ? '' : 'disabled'}>Sign in with Face ID / fingerprint</button>` : ''}
+      <div class="field auth-ic auth-ic-mail"><label for="email">Email address</label><input id="email" name="email" type="email" required autocomplete="email" placeholder="Email address"></div>
+      ${pw('password', 'Password', 'current-password').replace('minlength="10"', 'placeholder="Password"').replace('class="field"', 'class="field auth-ic auth-ic-lock"')}
+      <div class="auth-row small"><label class="auth-remember"><input type="checkbox" name="remember" data-remember> Remember me</label><a href="${url('customer/reset.html')}">Forgot password?</a></div>
+      ${admin ? '' : `<p class="auth-create"><a href="${url('customer/register.html')}${location.search}">Create an account.</a></p>`}
       <div class="field" data-mfa-field hidden><label for="mfa_code">6-digit code from the email</label><input id="mfa_code" name="mfa_code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6"></div>
-      <p class="small"><a href="${url('customer/reset.html')}">Forgotten your password?</a>${admin ? '' : ' · <a href="#" data-use-code>Email me a sign-in code instead</a>'}</p>
-      ${collab ? `<p class="small muted">Collaborators sign in with their password and a code we email to them. New here? Ask CRDC for access, or send an <a href="${url('customer/collaborate.html')}">Artist Collaboration request</a> from your customer account.</p>`
-        : admin ? `<p class="small muted">Staff sign in with their password and a code we email to them. Collaborators can also use the <a href="${url('collaborator/login.html')}">collaborator sign-in page</a>.</p>` : ''}
-      ${admin ? '' : `<p class="small">New to CRDC? <a href="${url('customer/register.html')}${location.search}">Create an account</a></p>
-      <p class="small muted">CRDC staff? <a href="${url('admin/login.html')}">Staff sign in</a></p>`}
+      <div data-status aria-live="polite"></div>
+      <div class="auth-actions">
+        <button class="btn" type="submit" ${isConfigured() ? '' : 'disabled'}>Sign in</button>
+        ${admin ? '' : `<button class="btn ghost" type="button" data-use-code ${isConfigured() ? '' : 'disabled'}>Email me a code</button>`}
+      </div>
+      ${passkeysAvailable() ? `<button class="btn ghost full-w mt-1" type="button" data-passkey ${isConfigured() ? '' : 'disabled'}>Sign in with Face ID / fingerprint</button>` : ''}
+      ${collab ? `<p class="small muted">Collaborators sign in with their password and a code we email to them. New here? Send an <a href="${url('customer/collaborate.html')}">Artist Collaboration request</a> from your visitor &amp; student account. <a href="${url('customer/login.html')}">Back to the visitor &amp; student sign-in</a></p>`
+        : kind === 'staff' ? `<p class="small muted">Staff sign in with their password and a code we email to them. The administrator uses the <a href="${url(WINDOWS.admin)}">administrator sign-in</a>.</p>`
+        : kind === 'admin' ? `<p class="small muted">The administrator signs in with a password and a code we email. CRDC employees use the <a href="${url(WINDOWS.staff)}">staff sign-in</a>.</p>` : ''}
+
     </form>
     <form class="form" novalidate data-otp hidden>
-      <div class="field"><label for="otp_email">Email</label><input id="otp_email" name="email" type="email" required autocomplete="email"></div>
+      <div class="field auth-ic auth-ic-mail"><label for="otp_email">Email address</label><input id="otp_email" name="email" type="email" required autocomplete="email" placeholder="Email address"></div>
       <div class="field" data-code-field hidden><label for="otp_code">6-digit code from the email</label><input id="otp_code" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6"></div>
       <div data-status aria-live="polite"></div>
-      <button class="btn ${admin ? 'gold' : ''} full-w" type="submit" ${isConfigured() ? '' : 'disabled'}>Email me a code</button>
+      <button class="btn full-w" type="submit" ${isConfigured() ? '' : 'disabled'}>Email me a code</button>
       <p class="small"><a href="#" data-use-password>Sign in with a password instead</a></p>
-    </form>`, admin, collab ? 'collab' : '');
+    </form>`, kind);
   wireShow();
+  slideshow();
+  if (collab) alignSide();
   if (!isConfigured()) return;
   const already = await currentProfile();
-  if (already && !admin) { location.replace(nextUrl(url('customer/dashboard.html'))); return; }
+  if (qs('arrange') === '1' && already?.role === 'admin') { await applyLayout(kind); await arrange(kind); return; }   // the administrator arranges the page
+  applyLayout(kind);
+  if (already && !admin) { location.replace(await homeFor(already)); return; }
   const form = $('[data-login]');
   const otp = $('[data-otp]');
   const swap = (toCode) => { form.hidden = toCode; otp.hidden = !toCode; (toCode ? otp.email : form.email).value = (toCode ? form.email : otp.email).value; (toCode ? otp.email : form.email).focus(); };
@@ -78,13 +336,18 @@ async function login(mode) {
   }
   const afterSignIn = async (db) => {
     const profile = await currentProfile();
-    if (admin) {
-      if (!profile || profile.role === 'customer') { await db.auth.signOut(); throw new Error('This account does not have staff access.'); }
-      location.replace(nextUrl(url('admin/dashboard.html')));
-    } else {
-      await db.rpc('claim_requests'); // link earlier form submissions made with this email
-      location.replace(nextUrl(url('customer/dashboard.html')));
+    const belongs = windowOf(profile);
+    if (admin && belongs !== kind) {
+      // Each team window is for its own accounts; the customer window lets everyone in and sends them on.
+      await db.auth.signOut({ scope: 'local' });
+      const where = { customer: ['the visitor & student sign-in', WINDOWS.customer], collab: ['the artist collaborator sign-in', WINDOWS.collab], staff: ['the staff sign-in', WINDOWS.staff], admin: ['the administrator sign-in', WINDOWS.admin] }[belongs];
+      const e = new Error(belongs === 'customer' ? 'This account does not have CRDC team access.' : `This account signs in through ${where[0]}.`);
+      e.html = `${esc(e.message)} <a href="${url(where[1])}">Open ${esc(where[0])}</a>`;
+      throw e;
     }
+    markSignedIn(!!$('[data-remember]')?.checked);   // this browser session only, unless "Remember me" (js/idle.js)
+    if (belongs === 'customer') await db.rpc('claim_requests'); // link earlier form submissions made with this email
+    location.replace(await homeFor(profile));
   };
   $('[data-passkey]', form)?.addEventListener('click', async (e) => {
     const btn = e.currentTarget; const status = $('[data-status]', form);
@@ -93,7 +356,7 @@ async function login(mode) {
       const db = await supabase();
       await signInWithPasskey(db);
       await afterSignIn(db);
-    } catch (err) { showError(err, status); setBusy(btn, false); }
+    } catch (err) { fail(err, status); setBusy(btn, false); }
   });
   otp.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -117,7 +380,7 @@ async function login(mode) {
       const { error } = await db.auth.verifyOtp({ email, token: otp.code.value.trim(), type: 'email' });
       if (error) throw new Error(/expired|invalid/i.test(error.message) ? 'That code is wrong or has expired. Check the email, or ask for a new code.' : error.message);
       await afterSignIn(db);
-    } catch (err) { showError(err, status); setBusy(btn, false); if (!codeField.hidden) btn.textContent = 'Sign in'; }
+    } catch (err) { fail(err, status); setBusy(btn, false); if (!codeField.hidden) btn.textContent = 'Sign in'; }
   });
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -144,7 +407,7 @@ async function login(mode) {
       }
       if (error) throw new Error(/invalid/i.test(error.message) ? 'Email or password is incorrect.' : /confirm/i.test(error.message) ? 'Please confirm your email address first — check your inbox.' : error.message);
       await afterSignIn(db);
-    } catch (err) { showError(err, status); setBusy(btn, false); if (!mfa.hidden) btn.textContent = 'Confirm code'; }
+    } catch (err) { fail(err, status); setBusy(btn, false); if (!mfa.hidden) btn.textContent = 'Confirm code'; }
   });
 }
 
@@ -211,7 +474,7 @@ async function register() {
       } else {
         form.innerHTML = notice('success', 'Check your email. ', `We have sent a confirmation link to ${form.email.value.trim()}. Open it to activate your account, then sign in.`);
       }
-    } catch (err) { showError(err, status); setBusy(btn, false); }
+    } catch (err) { fail(err, status); setBusy(btn, false); }
   });
 }
 
@@ -264,5 +527,5 @@ async function reset() {
 export async function render(page) {
   if (page === 'customer-register') return register();
   if (page === 'customer-reset') return reset();
-  return login(page === 'admin-login' ? 'admin' : page === 'collaborator-login' ? 'collab' : false);
+  return login(page === 'admin-login' ? 'staff' : page === 'administrator-login' ? 'admin' : page === 'collaborator-login' ? 'collab' : 'customer');
 }

@@ -532,6 +532,8 @@ try {
         $pdo->exec("INSERT INTO counters (name, value) VALUES ('upgrade:addendum3-menu', 1)");
         $say('database upgraded: menu order of the third addendum, Material Innovation Studio, Chitrankan Studio heading (draft)');
     }
+    // Third addendum: sign-out after inactivity needs the time of each session's last genuine activity.
+    if ($addCols('auth_sessions', ['active_at' => 'DATETIME(6) NULL AFTER expires_at'])) $say('database upgraded: sign-out after inactivity (auth_sessions.active_at)');
     // Addendum phase E: client reviews and ratings (only from completed bookings, shown once approved).
     $hadReviews = (int) $pdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'reviews'")->fetchColumn();
     $pdo->exec((string) file_get_contents(dirname(__DIR__) . '/database/mysql/reviews.sql'));

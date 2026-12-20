@@ -2935,4 +2935,66 @@ await step('search: published content for everyone, private records only for tho
   for (const id of [res.id, hid.id]) ok(await boss.from('entries').delete().eq('id', id));
 });
 
+/* ------------------------------------------------ third addendum: sign-out after inactivity, sign-in slideshow -- */
+await step('sessions: signed out on the server after the inactivity time; only real activity keeps a session', async () => {
+  const sess = (c, action = 'status') => c.functions.invoke('session', { body: { action } });
+  assert.deepEqual(ok(await sess(anon, 'policy')), { idle_minutes: 30, warn_seconds: 120 }, 'default: 30 minutes, warning 2 minutes before');
+  assert.equal(st(await sess(anon)), 401, 'no session, no status');
+  const c = client();
+  const uid = ok(await c.auth.signUp({ email: 'idle@example.com', password: pw, options: reg('Ida') })).user.id;
+  ok(await c.auth.signInWithPassword({ email: 'idle@example.com', password: pw }));
+  const sid = JSON.parse(Buffer.from((await c.auth.getSession()).data.session.access_token.split('.')[1], 'base64url')).session_id;
+  const s0 = ok(await sess(c));
+  assert.ok(s0.remaining_seconds > 1790 && s0.remaining_seconds <= 1800);
+  const back = (min) => mysql(`UPDATE auth_sessions SET active_at = UTC_TIMESTAMP(6) - INTERVAL ${min} MINUTE WHERE id = '${sid}'`);
+  const ago = async () => Number(await mysql(`SELECT TIMESTAMPDIFF(SECOND, active_at, UTC_TIMESTAMP(6)) FROM auth_sessions WHERE id = '${sid}'`));
+  // reading and status checks are not activity; a change sent to the server is; so is the browser's ping
+  await back(10);
+  ok(await c.from('profiles').select('id').eq('id', uid)); ok(await sess(c));
+  assert.ok(await ago() >= 599, 'reading does not count');
+  ok(await c.rpc('claim_requests'));
+  assert.ok(await ago() < 5, 'a change counts');
+  await back(10); ok(await sess(c, 'ping')); assert.ok(await ago() < 5, '"Stay signed in" counts');
+  // after 30 minutes without activity the session is ended on the server: the access token and the refresh token stop working
+  await back(31);
+  assert.equal(st(await sess(c)), 401);
+  assert.equal(await mysql(`SELECT COUNT(*) FROM auth_sessions WHERE id = '${sid}'`), '0', 'the session row is gone');
+  assert.ok((await c.auth.refreshSession()).error, 'the refresh token no longer works');
+  assert.equal(((await c.from('profiles').select('id').eq('id', uid)).data || []).length, 0, 'no private data without signing in again');
+  // the administrator can change the time; values are kept within safe limits on the server
+  await denied(bob.from('site_settings').upsert({ key: 'session', value: { idle_minutes: 480 } }).select(), 'only the administrator');
+  const put = async (v) => ok(await boss.from('site_settings').upsert({ key: 'session', value: v }).select().single()).value;
+  assert.deepEqual(await put({ idle_minutes: 45, warn_seconds: 999 }), { idle_minutes: 45, warn_seconds: 300 });
+  assert.deepEqual(await put({ idle_minutes: 1 }), { idle_minutes: 30, warn_seconds: 120 }, 'too short: back to 30 minutes');
+  assert.deepEqual(await put({ idle_minutes: 10, warn_seconds: 60 }), { idle_minutes: 10, warn_seconds: 60 });
+  assert.deepEqual(ok(await sess(anon, 'policy')), { idle_minutes: 10, warn_seconds: 60 });
+  const c2 = client(); ok(await c2.auth.signInWithPassword({ email: 'idle@example.com', password: pw }));
+  const sid2 = JSON.parse(Buffer.from((await c2.auth.getSession()).data.session.access_token.split('.')[1], 'base64url')).session_id;
+  await mysql(`UPDATE auth_sessions SET active_at = UTC_TIMESTAMP(6) - INTERVAL 11 MINUTE WHERE id = '${sid2}'`);
+  assert.equal(st(await sess(c2)), 401, 'the new time applies');
+  ok(await boss.from('site_settings').delete().eq('key', 'session'));
+  // the sign-in slideshow: public, and only the site's own or media-library pictures
+  const slides = ok(await boss.from('site_settings').upsert({ key: 'login_slides', value: { interval: 99, slides: [
+    { image: 'assets/images/works/ruin.jpg', section: 'Art · Earlier works', title: 'Ruin', text: 'From the collection', alt: 'Painting' },
+    { image: 'javascript:alert(1)', title: 'x' }, { image: 'https://evil.example/x.jpg', title: 'y' }, { image: '../../crdc-config.php', title: 'z' },
+    { image: '/api/storage/v1/object/public/media/originals/2026-12/a.webp', title: 'Studio' }] } }).select().single()).value;
+  assert.equal(slides.interval, 7);
+  assert.deepEqual(slides.slides.map((x) => x.title), ['Ruin', 'Studio']);
+  assert.deepEqual(slides.slides.map((x) => x.section), ['Art · Earlier works', ''], 'the section line is kept');
+  assert.equal(ok(await anon.from('site_settings').select('value').eq('key', 'login_slides').single()).value.slides.length, 2, 'visitors can read it');
+  ok(await boss.from('site_settings').delete().eq('key', 'login_slides'));
+  // where the administrator dragged the links: only the four windows and their own links, kept inside the page
+  const lay = ok(await boss.from('site_settings').upsert({ key: 'login_layout', value: {
+    collab: { customer: { x: 78.333, y: 74.6 }, admin: { x: 120, y: -5 }, staff: { x: 1, y: 1 } }, evil: { a: { x: 1, y: 1 } }, customer: { admin: { x: 'x', y: 2 } } } }).select().single()).value;
+  assert.deepEqual(lay, { collab: { customer: { x: 78.33, y: 74.6 }, admin: { x: 100, y: 0 } } });
+  const lay2 = ok(await boss.from('site_settings').upsert({ key: 'login_layout', value: {
+    customer: { admin: { x: 5, y: 5 }, text: { title: '  Welcome <b>in</b>  ', hello: 'A\r\n\n\n\nB\u0007', link_admin: 'Team', link_staff: 'no', evil: 'x', foot: 42 },
+      bg: 'assets/images/ui/artist-login.jpg' },
+    staff: { bg: 'javascript:alert(1)', text: 'nope' }, admin: { bg: '/api/storage/v1/object/public/media/originals/2026-12/w.jpg' } } }).select().single()).value;
+  assert.deepEqual(lay2, { customer: { text: { hello: 'A\n\nB', title: 'Welcome <b>in</b>', link_admin: 'Team' }, bg: 'assets/images/ui/artist-login.jpg' },
+    admin: { bg: '/api/storage/v1/object/public/media/originals/2026-12/w.jpg' } }, 'writing is plain text, pictures only the site\'s own, a half-placed window keeps its usual places');
+  assert.ok((await anon.from('site_settings').upsert({ key: 'login_layout', value: {} })).error, 'only the administrator arranges them');
+  ok(await boss.from('site_settings').delete().eq('key', 'login_layout'));
+});
+
 console.log(`${passed} checks passed`);

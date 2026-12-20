@@ -154,6 +154,7 @@ Staff only: crdc.co.in/admin/… Each page's code is in js/admin/ (700s), style 
 | **332** | [`admin/reviews.html`](../admin/reviews.html) | Reviews & ratings admin page | Code: js/admin/reviews.js (#746) | 1 KB |
 | **333** | [`admin/fonts.html`](../admin/fonts.html) | Fonts & typography admin page | Code: js/admin/fonts.js (#747) | 1 KB |
 | **334** | [`admin/search.html`](../admin/search.html) | Search the administration: every record this person may see | Code: #749 | 1.2 KB |
+| **335** | [`admin/administrator.html`](../admin/administrator.html) | Administrator sign-in window (separate from staff) | #411 #544 | 1.3 KB |
 
 ## 4 · DESIGN / STYLE — CSS (400–499) — folder css/
 
@@ -171,6 +172,7 @@ Colours, fonts, spacing, layout.
 | **408** | [`css/design.css`](../css/design.css) | Homepage Design Studio: backgrounds, custom sections, preview marks | index.html, #733 | 2.9 KB |
 | **409** | [`css/studentcard.css`](../css/studentcard.css) | Student post homepage card, design editor, homepage slideshow | #611 | 4.9 KB |
 | **410** | [`css/uploads.css`](../css/uploads.css) | Uploads box (name, %, done, failed + Retry/Cancel) and the Media Library chooser | Loaded on demand by #536 | 6.3 KB |
+| **411** | [`css/login.css`](../css/login.css) | Sign-in pages: visitors & students (wine wall, founder's sketch), artist collaborators (rust wall, glass card), staff/admin (painting); Arrange bar | Linked by the sign-in pages | 20.8 KB |
 | **411** | [`css/billlayout.css`](../css/billlayout.css) | Bills drawn with a bill design: A4 page, positioned elements, stamp, print | Loaded on demand by #537 | 4.2 KB |
 
 ## 5 · JAVASCRIPT — SHARED / CORE (500–599) — folder js/
@@ -213,6 +215,7 @@ Logic used by many pages.
 | **541** | [`js/typography.js`](../js/typography.js) | Website typography: built-in and uploaded fonts, real weights only, roles, pages, devices, cached CSS, preview | #1057 #747 | 13 KB |
 | **542** | [`js/canvas.js`](../js/canvas.js) | Free-layout homepage sections: elements, per-device CSS (computer, tablet, phone column), slideshows | #535 #748 | 14 KB |
 | **543** | [`js/search.js`](../js/search.js) | Global search: header search with results as you type, the results pages, filters, loading/empty/error states | #1058 #147 #749 | 15 KB |
+| **544** | [`js/idle.js`](../js/idle.js) | Sign-out after inactivity: warning, Stay signed in, ends when the browser closes, Remember me cookie | #1059 | 7.8 KB |
 
 ## 6 · JAVASCRIPT — PUBLIC PAGE CODE (600–699) — folder js/pages/
 
@@ -522,6 +525,7 @@ Runs on Hostinger beside the pages and replaces Supabase. Secrets are never in t
 | **1056** | [`api/lib/Reviews.php`](../api/lib/Reviews.php) | API: client reviews, moderation, ratings from approved reviews, highlight rule (functions/v1/reviews) | #970 #540 #746 | 16 KB |
 | **1057** | [`api/lib/Fonts.php`](../api/lib/Fonts.php) | API: font uploads (checked from the file itself), usage checks, the public font list, the typography format (functions/v1/fonts) | #971 #541 #747 | 29 KB |
 | **1058** | [`api/lib/Search.php`](../api/lib/Search.php) | API: global search, each group gated by permission, Policy rules reused, safe fields only (functions/v1/search) | #543 | 26 KB |
+| **1059** | [`api/lib/Sessions.php`](../api/lib/Sessions.php) | API: inactivity sign-out on the server, sign-in slideshow and Arrange layout cleaning (login_slides, login_layout) | #544 #411 | 8.8 KB |
 
 ## Uploading changes to GitHub
 

@@ -174,6 +174,9 @@ final class Hooks
         if ($key === Design::KEY) $row['value'] = Design::clean($v);
         elseif ($key === Fonts::TYPO_KEY) $row['value'] = Fonts::cleanTypography($v);   // only real weights and styles
         elseif ($key === Fonts::KEY) $row['value'] = Fonts::manifest();                // the font list is always the server's own
+        elseif ($key === Sessions::KEY) $row['value'] = Sessions::clean($v);           // inactivity sign-out: 5 to 480 minutes
+        elseif ($key === Sessions::SLIDES) $row['value'] = Sessions::cleanSlides($v);  // sign-in slideshow: the site's own pictures only
+        elseif ($key === Sessions::LAYOUT) $row['value'] = Sessions::cleanLayout($v);  // sign-in pages: where the links were dragged
         return $row;
     }
 

@@ -747,3 +747,10 @@ body[data-hero="dark"] .site-header:not(.is-solid) .site-search .search-bar .btn
 .site-search .sr-item:hover, .site-search .sr-item:focus, .site-search .sr-all:hover, .site-search .sr-all:focus { background: color-mix(in srgb, currentColor 10%, transparent); }
 .site-search .sr-all { color: inherit; }
 .site-search .sr-thumb.is-blank { color: inherit; opacity: .8; }
+
+/* Inactivity warning (js/idle.js): shown on every page, so it carries its own look */
+.idle-warn { position: fixed; inset: 0; z-index: 10000; display: grid; place-items: center; padding: 1.2rem; background: rgba(13, 21, 48, .55); backdrop-filter: blur(3px); }
+.idle-card { width: min(440px, 100%); background: #faf6ee; color: #1b1b1b; padding: 1.8rem 1.8rem 1.5rem; border-radius: 4px; box-shadow: 0 20px 60px rgba(0, 0, 0, .3); }
+.idle-card h2 { margin: 0 0 .6rem; font-family: var(--f-serif, Georgia, serif); font-weight: 500; }
+.idle-card p { margin: 0 0 1.2rem; line-height: 1.55; }
+.idle-card .flex { display: flex; gap: .8rem; flex-wrap: wrap; }
