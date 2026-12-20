@@ -701,3 +701,13 @@ body.dce-open { overflow: hidden; }
 .showcase-picked img { width: 64px; height: 64px; object-fit: cover; border-radius: 4px; background: var(--line); }
 .showcase-row-btns { display: flex; gap: .6rem; }
 .showcase-preview { width: min(860px, 80vw); }
+
+/* Advance: timing form (js/admin/advance.js) */
+.advance-settings { padding: 1.1rem 1.3rem; }
+.advance-settings .grid-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: .8rem 1.4rem; }
+.advance-settings .full { grid-column: 1 / -1; }
+.inline-in { display: inline-flex; align-items: center; gap: .4rem; flex-wrap: wrap; }
+.inline-in input { width: 5.5rem; }
+.advance-settings label { display: flex; flex-direction: column; gap: .3rem; }
+.advance-settings label.check { flex-direction: row; }
+.advance-settings .hint { font-size: .8rem; color: var(--muted); }

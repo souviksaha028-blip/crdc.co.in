@@ -155,6 +155,7 @@ Staff only: crdc.co.in/admin/… Each page's code is in js/admin/ (700s), style 
 | **333** | [`admin/fonts.html`](../admin/fonts.html) | Fonts & typography admin page | Code: js/admin/fonts.js (#747) | 1 KB |
 | **334** | [`admin/search.html`](../admin/search.html) | Search the administration: every record this person may see | Code: #749 | 1.2 KB |
 | **335** | [`admin/administrator.html`](../admin/administrator.html) | Administrator sign-in window (separate from staff) | #411 #544 | 1.3 KB |
+| **336** | [`admin/advance.html`](../admin/advance.html) | Advance admin page (homepage pop-up posts and timing) | Code: js/admin/advance.js (#751) | 1.2 KB |
 
 ## 4 · DESIGN / STYLE — CSS (400–499) — folder css/
 
@@ -217,6 +218,7 @@ Logic used by many pages.
 | **543** | [`js/search.js`](../js/search.js) | Global search: header search with results as you type, the results pages, filters, loading/empty/error states | #1058 #147 #749 | 15 KB |
 | **544** | [`js/idle.js`](../js/idle.js) | Sign-out after inactivity: warning, Stay signed in, ends when the browser closes, Remember me cookie | #1059 | 7.8 KB |
 | **545** | [`js/showcase.js`](../js/showcase.js) | Homepage slideshow of hand-picked student and artist collaborators' work (fade or slide, timing, swipe) | #601 #750 #1043 | 4 KB |
+| **546** | [`js/advance.js`](../js/advance.js) | Advance pop-ups on the homepage: timing, per-visit limit, repeat rules, accessible card | #601 #751 #1060 | 6 KB |
 
 ## 6 · JAVASCRIPT — PUBLIC PAGE CODE (600–699) — folder js/pages/
 
@@ -292,6 +294,7 @@ One file per group of public pages.
 | **748** | [`js/admin/canvas.js`](../js/admin/canvas.js) | Free-layout editor: drag and resize (mouse, pen, finger), snap, align, layers, text, media, link tree, devices, undo | #733 #542 | 46 KB |
 | **749** | [`js/admin/search.js`](../js/admin/search.js) | Admin search results page (admin screens plus permitted records) | #334 #543 #1058 | 0.5 KB |
 | **750** | [`js/admin/showcase.js`](../js/admin/showcase.js) | Gallery → Homepage slideshows: pick, order, timing, transition, preview, publish | #326 #545 #1043 | 6 KB |
+| **751** | [`js/admin/advance.js`](../js/admin/advance.js) | Advance: pop-up posts (add, edit, order, dates, publish, preview) and their timing | #336 #546 #1060 | 6 KB |
 
 ## 8 · PICTURES, LOGOS, FONTS, VIDEO (800–899) — folder assets/
 
@@ -439,6 +442,7 @@ Runs on Supabase, not on the website host. Change only if you know SQL/Deno.
 | **969** | [`database/mysql/taxdocs.sql`](../database/mysql/taxdocs.sql) | GST treatments, document types, bill documents, bill designs, saved bill customers | #1053–#1055 | 6 KB |
 | **970** | [`database/mysql/reviews.sql`](../database/mysql/reviews.sql) | Client reviews (one per completed booking or ended course place) | #1056 | 2 KB |
 | **971** | [`database/mysql/fonts.sql`](../database/mysql/fonts.sql) | Uploaded fonts and their files (one real weight and style each) | #1057 | 3 KB |
+| **972** | [`database/mysql/advance.sql`](../database/mysql/advance.sql) | Advance homepage pop-up posts (title, text, picture, link, priority, dates) | #1060 | 1.5 KB |
 
 ## 10 · TOOLS, GUIDES, SITE FILES (930–999)
 
@@ -528,6 +532,7 @@ Runs on Hostinger beside the pages and replaces Supabase. Secrets are never in t
 | **1057** | [`api/lib/Fonts.php`](../api/lib/Fonts.php) | API: font uploads (checked from the file itself), usage checks, the public font list, the typography format (functions/v1/fonts) | #971 #541 #747 | 29 KB |
 | **1058** | [`api/lib/Search.php`](../api/lib/Search.php) | API: global search, each group gated by permission, Policy rules reused, safe fields only (functions/v1/search) | #543 | 26 KB |
 | **1059** | [`api/lib/Sessions.php`](../api/lib/Sessions.php) | API: inactivity sign-out on the server, sign-in slideshow and Arrange layout cleaning (login_slides, login_layout) | #544 #411 | 8.8 KB |
+| **1060** | [`api/lib/Advance.php`](../api/lib/Advance.php) | API: Advance pop-up posts cleaned (text, safe pictures and links) and timing settings (site_settings advance) | #546 #751 | 4.5 KB |
 
 ## Uploading changes to GitHub
 

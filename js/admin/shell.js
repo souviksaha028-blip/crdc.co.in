@@ -39,6 +39,7 @@ export const NAV = [
   ['admin-courses', 'courses.html', 'Courses', 'courses'],
   ['admin-media', 'media.html', 'Media Library', 'media'],
   ['admin-design', 'design.html', 'Homepage Design Studio', 'design'],
+  ['admin-advance', 'advance.html', 'Advance (homepage pop-ups)', 'admin'],
   ['admin-fonts', 'fonts.html', 'Fonts & typography', 'fonts'],
   ['admin-structure', 'structure.html', 'Site structure', 'structure'],
   ['admin-customers', 'customers.html', 'Customers', 'customers'],
@@ -58,7 +59,7 @@ const MODULE = {
   'admin-design': './design.js', 'admin-fonts': './fonts.js', 'admin-consultants': './consultants.js', 'admin-structure': './structure.js',
   'admin-gallery': './gallery.js', 'admin-classes': './classes.js', 'admin-paylinks': './paylinks.js', 'admin-emails': './emails.js',
   'admin-collab-requests': './collabrequests.js', 'admin-people': './people.js', 'admin-reviews': './reviews.js',
-  'admin-search': './search.js',
+  'admin-search': './search.js', 'admin-advance': './advance.js',
 };
 
 /* The left menu: the four content folders (Research, Art, Institution, Learn) and any main heading the
@@ -67,7 +68,7 @@ const MODULE = {
 const FIXED = [
   ['', ['admin-dashboard', 'admin-approvals', 'admin-activity', 'admin-emails']],
   ['Bookings & clients', ['admin-classes', 'admin-bookings', 'admin-calendar', 'admin-consultants', 'admin-requests', 'admin-paylinks', 'admin-orders', 'admin-bills', 'admin-customers', 'admin-reviews', 'admin-students', 'admin-collab-requests']],
-  ['Website', ['admin-design', 'admin-fonts', 'admin-structure', 'admin-media', 'admin-people', 'admin-settings', 'admin-account']],
+  ['Website', ['admin-design', 'admin-advance', 'admin-fonts', 'admin-structure', 'admin-media', 'admin-people', 'admin-settings', 'admin-account']],
 ];
 /** Which permission category opens an admin address such as "content.html?c=faqs". */
 const catOf = (href) => {
@@ -176,7 +177,7 @@ const ALSO = {
   'bills.html': 'bills invoices gst hsn sac tax', 'paylinks.html': 'payment links pay', 'requests.html': 'commissions quotes quotations materials',
   'customers.html': 'clients newsletter', 'people.html': 'staff team employees roles', 'settings.html': 'roles permissions gst bank email',
   'calendar.html': 'availability holidays schedule hours', 'students.html': 'students student work studio', 'collaborators.html': 'artists professions',
-  'design.html': 'homepage home page layout', 'fonts.html': 'typography fonts', 'media.html': 'images videos library uploads', 'structure.html': 'menu navigation categories',
+  'design.html': 'homepage home page layout', 'advance.html': 'advance pop-ups popups promotions announcements', 'fonts.html': 'typography fonts', 'media.html': 'images videos library uploads', 'structure.html': 'menu navigation categories',
   'approvals.html': 'drafts review approve', 'activity.html': 'audit log history', 'emails.html': 'email log mail', 'pricing.html': 'services prices classes',
 };
 

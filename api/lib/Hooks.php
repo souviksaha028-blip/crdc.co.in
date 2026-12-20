@@ -61,6 +61,9 @@ final class Hooks
         $row = self::checkBooking($table, $row);
         $row = self::checkTax($table, [], $row);
         switch ($table) {
+            case 'advance_posts':
+                $row = Advance::beforeInsert($row);
+                break;
             case 'requests':        // requests_guard
                 $n = (int) Db::value('SELECT COUNT(*) FROM requests WHERE email = ? AND created_at > UTC_TIMESTAMP(6) - INTERVAL 1 HOUR', [(string) ($row['email'] ?? '')]);
                 if ($n >= 5) self::raise('Too many submissions. Please try again later.');
@@ -177,6 +180,7 @@ final class Hooks
         elseif ($key === Sessions::KEY) $row['value'] = Sessions::clean($v);           // inactivity sign-out: 5 to 480 minutes
         elseif ($key === Sessions::SLIDES) $row['value'] = Sessions::cleanSlides($v);  // sign-in slideshow: the site's own pictures only
         elseif ($key === Sessions::LAYOUT) $row['value'] = Sessions::cleanLayout($v);  // sign-in pages: where the links were dragged
+        elseif ($key === Advance::KEY) $row['value'] = Advance::cleanSettings($v);       // homepage pop-ups: timings and frequency
         elseif ($key === Gallery::SHOWCASE) $row['value'] = Gallery::cleanShowcase($v);  // homepage slideshows: ids and timings only
         return $row;
     }
@@ -202,6 +206,9 @@ final class Hooks
         $new = self::checkBooking($table, $new);
         $new = self::checkTax($table, $old, $new);
         switch ($table) {
+            case 'advance_posts':
+                $new = Advance::beforeUpdate($old, $new);
+                break;
             case 'artworks':
                 $new = Artworks::beforeWrite($old, $new);
                 break;

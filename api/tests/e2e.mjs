@@ -3048,4 +3048,33 @@ await step('founders\' artwork categories, gallery filters by whose work, hand-p
   ok(await boss.from('site_settings').delete().eq('key', 'home_showcase'));
 });
 
+await step('advance pop-ups: only the administrator writes them; visitors get published posts inside their dates; links and pictures are checked; timing is cleaned', async () => {
+  const live = ok(await boss.from('advance_posts').insert({ title: '  Open studio  ', body: 'Line one\r\n\n\n\nLine two\u0007', link_url: 'pages/booking/booking.html', link_label: 'Book', image: 'assets/images/works/ruin.jpg', status: 'published', priority: 5 }).select().single());
+  assert.equal(live.title, 'Open studio'); assert.equal(live.body, 'Line one\n\nLine two', 'plain text, tidied');
+  const draft = ok(await boss.from('advance_posts').insert({ title: 'Draft', status: 'draft' }).select().single());
+  const ended = ok(await boss.from('advance_posts').insert({ title: 'Ended', status: 'published', starts_at: '2025-01-01T00:00:00Z', ends_at: '2025-02-01T00:00:00Z' }).select().single());
+  const later = ok(await boss.from('advance_posts').insert({ title: 'Later', status: 'published', starts_at: new Date(Date.now() + 864e5).toISOString() }).select().single());
+  assert.match(await msgOf(await boss.from('advance_posts').insert({ title: 'Bad link', link_url: 'javascript:alert(1)' })), /link/i);
+  assert.match(await msgOf(await boss.from('advance_posts').insert({ title: 'Bad link 2', link_url: '//evil.example/x' })), /link/i);
+  assert.match(await msgOf(await boss.from('advance_posts').insert({ title: 'Bad picture', image: 'https://evil.example/x.jpg' })), /picture/i);
+  assert.match(await msgOf(await boss.from('advance_posts').update({ title: '   ' }).eq('id', live.id)), /title/i);
+  assert.ok((await boss.from('advance_posts').insert({ title: 'Backwards', starts_at: '2026-02-01T00:00:00Z', ends_at: '2026-01-01T00:00:00Z' })).error, 'the end comes after the start');
+  // who sees what
+  const seen = ok(await anon.from('advance_posts').select('id,title'));
+  assert.deepEqual(seen.map((p) => p.id), [live.id], 'visitors: published and inside the dates only');
+  assert.equal(ok(await alice.from('advance_posts').select('id')).length, 1, 'customers too');
+  assert.equal(ok(await boss.from('advance_posts').select('id')).length, 4, 'the administrator sees all');
+  // only the administrator writes
+  await denied(emma.from('advance_posts').insert({ title: 'Staff', status: 'published' }), 'staff cannot add pop-ups');
+  assert.equal(ok(await emma.from('advance_posts').update({ title: 'x' }).eq('id', live.id).select()).length, 0, 'or change them');
+  assert.ok((await anon.from('advance_posts').insert({ title: 'Anon' })).error, 'visitors cannot');
+  // timing
+  const t = ok(await boss.from('site_settings').upsert({ key: 'advance', value: { enabled: 'no', first_delay: -5, interval: 5, per_visit: 99, repeat: 'hourly', evil: 1 } }).select().single()).value;
+  assert.deepEqual(t, { enabled: false, first_delay: 0, interval: 20, per_visit: 10, repeat: 'day' });
+  assert.equal(ok(await anon.from('site_settings').select('value').eq('key', 'advance').single()).value.interval, 20, 'visitors read the timing');
+  assert.ok((await alice.from('site_settings').upsert({ key: 'advance', value: {} })).error, 'only the administrator sets it');
+  ok(await boss.from('site_settings').delete().eq('key', 'advance'));
+  for (const p of [live, draft, ended, later]) ok(await boss.from('advance_posts').delete().eq('id', p.id));
+});
+
 console.log(`${passed} checks passed`);

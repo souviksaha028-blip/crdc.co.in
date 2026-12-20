@@ -774,3 +774,25 @@ body[data-hero="dark"] .site-header:not(.is-solid) .site-search .search-bar .btn
 .showcase-dots button.is-on { background: currentColor; opacity: 1; }
 @media (max-width: 760px) { .showcase-slide { grid-template-columns: 1fr; } }
 @media (prefers-reduced-motion: reduce) { .showcase-slide, .showcase.is-slide .showcase-track { transition: none; } }
+
+/* Advance pop-ups: a card in the corner of the homepage, a sheet at the bottom on phones (js/advance.js) */
+.advance-holder { position: fixed; right: clamp(.8rem, 2.4vw, 2rem); bottom: clamp(.8rem, 2.4vw, 2rem); z-index: 900; width: min(380px, calc(100vw - 1.6rem)); }
+.advance-pop { position: relative; background: var(--ivory, #fbf8f2); color: var(--ink, #1b1b1b); border: 1px solid rgba(0,0,0,.08); border-radius: 10px; overflow: hidden;
+  box-shadow: 0 18px 50px rgba(10,14,30,.28), 0 2px 8px rgba(10,14,30,.12); opacity: 0; transform: translateY(16px); transition: opacity .25s ease, transform .25s ease; }
+.advance-pop.is-in { opacity: 1; transform: none; }
+.advance-img { aspect-ratio: 16 / 10; background: rgba(0,0,0,.06); }
+.advance-img img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.advance-body { padding: 1rem 1.2rem 1.2rem; }
+.advance-body p { margin: .4rem 0 0; font-size: .95rem; }
+.advance-title { font-size: 1.35rem; line-height: 1.2; margin: .2rem 0 0; padding-right: 1.6rem; }
+.advance-body .btn { margin-top: .9rem; }
+.advance-close { position: absolute; top: .5rem; right: .5rem; z-index: 1; width: 2.2rem; height: 2.2rem; border-radius: 50%; border: 0; display: grid; place-items: center;
+  background: rgba(251,248,242,.92); color: #1b1b1b; cursor: pointer; box-shadow: 0 1px 4px rgba(0,0,0,.15); }
+.advance-close svg { width: 1rem; height: 1rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.advance-close:focus-visible { outline: 2px solid var(--gold, #a8884a); outline-offset: 2px; }
+@media (max-width: 600px) {
+  .advance-holder { left: 0; right: 0; bottom: 0; width: auto; }
+  .advance-pop { border-radius: 14px 14px 0 0; max-height: 70vh; overflow-y: auto; }
+  .advance-img { aspect-ratio: 16 / 8; }
+}
+@media (prefers-reduced-motion: reduce) { .advance-pop { transition: none; transform: none; } }

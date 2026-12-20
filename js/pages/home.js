@@ -7,7 +7,8 @@ import { getSetting, listArtworks, listEntries, listServiceCategories, submitReq
 import { captchaToken } from '../captcha.js';
 import { diaryCard, entryDay } from '../journal-view.js';
 import { applyDesign } from '../design.js';
-import { invoke } from '../database.js';
+import { invoke, supabase } from '../database.js';
+import { isConfigured } from '../config.js';
 
 /** Folio numbers (01, 02…) follow the order the sections are shown in, after the design and hidden sections. */
 export function folios() {
@@ -177,6 +178,7 @@ export async function render() {
   students().catch((e) => console.warn('[crdc] students', e.message));
   collabWorks().catch((e) => console.warn('[crdc] collaborators artwork', e.message));
   stats().catch((e) => console.warn('[crdc] stats', e.message));
+  if (isConfigured() && !previewing()) import('../advance.js').then((m) => m.start({ getSetting, supabase })).catch((e) => console.warn('[crdc] advance', e.message));
 
   const [concepts, works, categories, journal, gallery, pubs, materials, research, papers] = await Promise.all([
     listEntries('concepts'), listArtworks({ featured: true, limit: 10 }), listServiceCategories(),

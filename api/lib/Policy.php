@@ -20,7 +20,7 @@ final class Policy
         'role_permissions', 'profiles', 'site_settings', 'entries', 'service_categories', 'services', 'booking_settings',
         'availability_rules', 'availability_exceptions', 'bookings', 'consultants', 'consultant_services', 'class_series', 'class_sessions', 'artworks', 'artwork_categories', 'artwork_series', 'collaborators', 'professions', 'orders', 'requests', 'quotes',
         'quote_payments', 'request_updates', 'courses', 'course_registrations', 'payments', 'invoices', 'notifications',
-        'newsletter_subscribers', 'page_views', 'audit_log', 'content_revisions', 'content_versions',
+        'newsletter_subscribers', 'page_views', 'audit_log', 'content_revisions', 'content_versions', 'advance_posts',
     ];
 
     public static function exposed(string $table): bool
@@ -91,6 +91,8 @@ final class Policy
         if (Ctx::$service) return self::ALL;
         return match ($table) {
             'role_permissions', 'audit_log' => self::when(Ctx::isAdmin()),
+            // Homepage pop-ups: visitors see published posts inside their dates; drafts and expired posts stay with the administrator.
+            'advance_posts' => Ctx::isAdmin() ? self::ALL : ["`status` = 'published' AND (`starts_at` IS NULL OR `starts_at` <= UTC_TIMESTAMP(6)) AND (`ends_at` IS NULL OR `ends_at` > UTC_TIMESTAMP(6))", []],
             'profiles' => self::or(self::own('id'), self::when(Ctx::isAdmin() || self::any('customers.view', 'bookings.view'))),
             'site_settings' => self::settingsRead(),
             'entries' => self::or([self::PUBLIC_ENTRY, []], self::entries('content', 'view', 'edit_own', 'create', 'delete'), self::entries('research', 'view', 'edit_own', 'create', 'delete'), self::entries('journal', 'view', 'edit_own', 'create', 'delete_own')),
@@ -138,7 +140,7 @@ final class Policy
         // Visitors who are not signed in may only send forms and newsletter sign-ups.
         if ($uid === null && !in_array($table, ['requests', 'newsletter_subscribers'], true)) return false;
         return match ($table) {
-            'role_permissions' => Ctx::isAdmin(),
+            'role_permissions', 'advance_posts' => Ctx::isAdmin(),
             'site_settings' => self::settingsWrite((string) ($row['key'] ?? '')),
             // Public website content: employees and collaborators save drafts for approval instead (Review.php).
             'entries', 'service_categories', 'services', 'artworks', 'artwork_categories', 'artwork_series', 'collaborators', 'courses' => Ctx::isAdmin(),
@@ -162,7 +164,7 @@ final class Policy
         if (Ctx::$service) return self::ALL;
         if (Ctx::uid() === null) return null;
         return match ($table) {
-            'role_permissions' => self::when(Ctx::isAdmin()),
+            'role_permissions', 'advance_posts' => self::when(Ctx::isAdmin()),
             'profiles' => self::or(self::own('id'), self::when(Ctx::isAdmin())),
             'site_settings' => self::settingsRows(),
             'entries', 'service_categories', 'services', 'artworks', 'artwork_categories', 'artwork_series', 'collaborators', 'courses' => self::when(Ctx::isAdmin()),
@@ -200,7 +202,7 @@ final class Policy
         if (Ctx::$service) return self::ALL;
         if (Ctx::uid() === null) return null;
         return match ($table) {
-            'role_permissions' => self::when(Ctx::isAdmin()),
+            'role_permissions', 'advance_posts' => self::when(Ctx::isAdmin()),
             'site_settings' => self::settingsRows(),
             'entries', 'service_categories', 'services', 'artworks', 'artwork_categories', 'artwork_series', 'collaborators', 'courses' => self::when(Ctx::isAdmin()),
             'availability_rules' => self::when(self::p('calendar.settings')),
