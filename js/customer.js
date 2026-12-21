@@ -375,7 +375,7 @@ async function quotation() {
   });
   view().innerHTML = `<section class="invoice-page"><div class="invoice">${q.title ? `<p class="eyebrow no-print">${esc(q.title)}</p>` : ''}${doc}
     <p class="small muted mt-1 no-print">Commissions and artworks are paid directly to the studio, not through the website.</p>
-    <div class="flex mt-2 no-print"><button class="btn" onclick="print()">Download PDF</button><a class="btn ghost" href="${url('customer/requests.html')}">Back to account</a></div>
+    <div class="flex mt-2 no-print"><button class="btn" data-print>Download PDF</button><a class="btn ghost" href="${url('customer/requests.html')}">Back to account</a></div>
     <p class="small muted no-print">On a phone, choose “Save as PDF” as the printer.</p>
   </div></section>`;
   paintBillQR(view());
@@ -540,7 +540,7 @@ async function billPage() {
   const { getSetting } = await import('./database.js');
   const [site, sup] = await Promise.all([getSetting('site'), support()]);
   view().innerHTML = `<section class="invoice-page"><div class="invoice">${billHTML(b, { site, sup })}
-    <div class="flex mt-2 no-print"><button class="btn" onclick="print()">Print / save as PDF</button><a class="btn ghost" href="${url(profile && profile.role !== 'customer' ? 'admin/bills.html' : 'customer/dashboard.html')}">Back</a></div>
+    <div class="flex mt-2 no-print"><button class="btn" data-print>Print / save as PDF</button><a class="btn ghost" href="${url(profile && profile.role !== 'customer' ? 'admin/bills.html' : 'customer/dashboard.html')}">Back</a></div>
     <p class="small muted no-print">On a phone, choose “Save as PDF” as the printer.</p>
   </div></section>`;
   const { fitBillLayout } = await import('./billlayout.js');
@@ -569,7 +569,7 @@ async function invoice() {
     notes: [tax.declaration, ...new Set(items.filter((i) => i.tax_ref?.note && i.treatment !== 'unregistered').map((i) => i.tax_ref.note))].filter(Boolean).join('\n'),
   });
   view().innerHTML = `<section class="invoice-page"><div class="invoice">${doc}
-    <div class="flex mt-2 no-print"><button class="btn" data-pdf>Download PDF</button><button class="btn ghost" onclick="print()">Print</button><a class="btn ghost" href="${url('customer/dashboard.html')}">Back to account</a></div>
+    <div class="flex mt-2 no-print"><button class="btn" data-pdf>Download PDF</button><button class="btn ghost" data-print>Print</button><a class="btn ghost" href="${url('customer/dashboard.html')}">Back to account</a></div>
   </div></section>`;
   $('[data-pdf]').onclick = async (e) => {
     setBusy(e.target, true, 'Preparing…');
@@ -662,6 +662,9 @@ async function collaboratePage() {
 }
 
 const PAGES = { 'customer-collaborate': collaboratePage, 'customer-studio': studioPage, 'customer-dashboard': dashboard, 'customer-bookings': bookings, 'customer-orders': orders, 'customer-requests': requests, 'customer-profile': profilePage, 'customer-invoice': invoice, 'customer-quotation': quotation };
+// Print buttons (no inline handlers: the site's Content-Security-Policy forbids them)
+document.addEventListener('click', (e) => { if (e.target.closest?.('[data-print]')) print(); });
+
 export async function render(page) {
   if (!isConfigured()) {
     view().innerHTML = `<section class="portal-wrap is-ivory"><div class="wrap wrap-narrow"><h1>My CRDC</h1>${configNotice('Customer accounts — bookings, orders, quotations, invoices and documents —')}

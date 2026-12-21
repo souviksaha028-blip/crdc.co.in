@@ -3221,4 +3221,27 @@ await step('accounts & GST: finance permissions on the server, input tax credit 
   ok(await manage(boss, { action: 'update', user_id: emmaId, permissions: String(keep || '').split(',').filter(Boolean) }));
 });
 
+await step('security: failed sign-ins and lock-outs logged without full addresses, blocked-content reports accepted, only the administrator reads the log, API answers carry their own CSP', async () => {
+  const before = (await boss.from('audit_log').select('id').eq('section', 'security')).data?.length ?? 0;
+  const who = `e2e-sec-${Date.now()}@example.org`;
+  const r = await anon.auth.signInWithPassword({ email: who, password: 'not-the-password' });
+  assert.ok(r.error, 'wrong sign-in refused');
+  const rows = ok(await boss.from('audit_log').select('action, detail, outcome').eq('section', 'security').eq('action', 'login_failed').order('id', { ascending: false }).limit(1));
+  assert.equal(rows[0].detail.account, 'no account');
+  assert.match(rows[0].detail.email, /^e2\*\*\*@example\.org$/, 'email kept masked');
+  assert.ok(!JSON.stringify(rows[0]).includes(who), 'full address never stored');
+  // the browser's report about blocked page content
+  const rep = await fetch(`${BASE}/functions/v1/csp-report`, { method: 'POST', headers: { 'content-type': 'application/csp-report' },
+    body: JSON.stringify({ 'csp-report': { 'document-uri': 'https://x/pages/about/about.html?t=SECRET', 'effective-directive': 'script-src-elem', 'blocked-uri': `https://e2e-${Date.now()}.example/x.js?k=SECRET` } }) });
+  assert.equal(rep.status, 204);
+  const csp = ok(await boss.from('audit_log').select('detail').eq('section', 'security').eq('action', 'csp').order('id', { ascending: false }).limit(1));
+  assert.equal(csp[0].detail.page, '/pages/about/about.html');
+  assert.ok(!JSON.stringify(csp[0]).includes('SECRET'), 'query strings are not kept');
+  const after = ok(await boss.from('audit_log').select('id').eq('section', 'security')).length;
+  assert.ok(after >= before + 2);
+  assert.deepEqual(ok(await alice.from('audit_log').select('id').eq('section', 'security')), [], 'a visitor cannot read the security log');
+  const res = await fetch(`${BASE}/rest/v1/services?select=id&limit=1`, { headers: { apikey: 'x' } });
+  assert.equal(res.headers.get('content-security-policy'), "default-src 'none'; frame-ancestors 'none'");
+});
+
 console.log(`${passed} checks passed`);

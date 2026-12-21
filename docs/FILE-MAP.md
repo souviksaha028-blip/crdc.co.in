@@ -223,6 +223,7 @@ Logic used by many pages.
 | **547** | [`js/pageedit.js`](../js/pageedit.js) | Edit directly on the page (Design Studio preview): choose, drag, resize, double-click to rewrite; tells the studio | #535 #733 | 12 KB |
 | **548** | [`js/address.js`](../js/address.js) | Address forms: Indian PIN code look-up, choose on a map, current location (with permission), consent for saving the map location | #549 #1202 #1061 | 14 KB |
 | **549** | [`js/vendor/leaflet/`](../js/vendor/leaflet/) | Leaflet 1.9.4 map library, self-hosted (BSD-2; 3rd-party, do not edit); OpenStreetMap tiles | Used by #548 | 170 KB |
+| **550** | [`js/pages/artwork-redirect.js`](../js/pages/artwork-redirect.js) | Old artwork-details address → artwork.html (external file so no inline script is needed) | #126 | 1 KB |
 
 ## 6 · JAVASCRIPT — PUBLIC PAGE CODE (600–699) — folder js/pages/
 
@@ -543,6 +544,8 @@ Runs on Hostinger beside the pages and replaces Supabase. Secrets are never in t
 | **1060** | [`api/lib/Advance.php`](../api/lib/Advance.php) | API: Advance pop-up posts cleaned (text, safe pictures and links) and timing settings (site_settings advance) | #546 #751 | 4.5 KB |
 | **1061** | [`api/lib/Address.php`](../api/lib/Address.php) | API: postal addresses cleaned (known fields, Indian PIN code check, map location only with consent) | #548 | 2.8 KB |
 | **1062** | [`api/lib/Finance.php`](../api/lib/Finance.php) | API: Accounts & GST returns (functions/v1/finance): expenses, ITC review, GSTR-2B matching, sales register from issued documents, GST summary (estimate), GSTR-1 file, accountant exports, log | #973 #752 #1054 | 76 KB |
+| **1063** | [`api/lib/Security.php`](../api/lib/Security.php) | API: security event log (failed sign-ins masked, lock-outs with admin alert, password/passkey changes, blocked page content reports via functions/v1/csp-report) | #1029 #1005 | 7 KB |
+| **1064** | [`api/restore-check.php`](../api/restore-check.php) | Backup restore test (command line only): loads the newest backup into a scratch database, compares every table with live (rows + checksum), then empties the scratch database | #1034 | 6 KB |
 
 ## Uploading changes to GitHub
 

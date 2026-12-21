@@ -15,7 +15,7 @@ declare(strict_types=1);
 
 namespace Crdc;
 
-foreach (['Http', 'Db', 'Jwt', 'Mail', 'Auth', 'Access', 'Policy', 'Quotes', 'Hooks', 'Booking', 'Rest', 'Rpc', 'Razorpay', 'Payments', 'Functions', 'Storage', 'Passkey', 'Staff', 'Activity', 'Review', 'CustomBooking', 'Media', 'Artworks', 'Collaborators', 'Students', 'Bills', 'Ai', 'Design', 'Consult', 'Structure', 'Stats', 'Gallery', 'Commission', 'Cities', 'Completion', 'Pdf', 'Invoice', 'PayLinks', 'Notify', 'Accounts', 'Bookings', 'Tax', 'BillDocs', 'BillTemplates', 'Reviews', 'Fonts', 'Search', 'Sessions', 'Advance', 'Address', 'Finance'] as $f) {
+foreach (['Http', 'Db', 'Jwt', 'Mail', 'Auth', 'Access', 'Policy', 'Quotes', 'Hooks', 'Booking', 'Rest', 'Rpc', 'Razorpay', 'Payments', 'Functions', 'Storage', 'Passkey', 'Staff', 'Activity', 'Review', 'CustomBooking', 'Media', 'Artworks', 'Collaborators', 'Students', 'Bills', 'Ai', 'Design', 'Consult', 'Structure', 'Stats', 'Gallery', 'Commission', 'Cities', 'Completion', 'Pdf', 'Invoice', 'PayLinks', 'Notify', 'Accounts', 'Bookings', 'Tax', 'BillDocs', 'BillTemplates', 'Reviews', 'Fonts', 'Search', 'Sessions', 'Advance', 'Address', 'Finance', 'Security'] as $f) {
     require_once __DIR__ . '/lib/' . $f . '.php';
 }
 
@@ -91,8 +91,11 @@ function handle(?array $cfg = null): Response
         Activity::failed($area, $path, $e);
         if ($e->status >= 500) error_log('[crdc-api] ' . $e->status . ' ' . $e->getMessage());
         // Internal details never reach visitors.
-        if ($e->status >= 500 && $e->status !== 502) $e = new HttpError($e->status, 'Something went wrong on our side. Please try again.', $e->errCode);
-        return new Response($e->status, errorBody($area, $e));
+        $retry = (int) ($e->extra['retry_after'] ?? 0);
+        if ($e->status >= 500 && $e->status !== 502 && !$retry) $e = new HttpError($e->status, 'Something went wrong on our side. Please try again.', $e->errCode);
+        $res = new Response($e->status, errorBody($area, $e));
+        if ($retry) $res->headers['Retry-After'] = (string) $retry;   // the browser waits and tries again (js/database.js)
+        return $res;
     } catch (\Throwable $t) {
         error_log('[crdc-api] ' . get_class($t) . ': ' . $t->getMessage() . ' @ ' . $t->getFile() . ':' . $t->getLine());
         return new Response(500, errorBody($area, new HttpError(500, 'Something went wrong on our side. Please try again.')));
@@ -107,6 +110,8 @@ function serve(?array $cfg = null): void
     header('X-Content-Type-Options: nosniff');
     header('Referrer-Policy: strict-origin-when-cross-origin');
     $res = handle($cfg);
+    // Answers are data, never pages: nothing in them may run or load (file downloads set their own, stricter rules).
+    if (!$res instanceof FileResponse && !isset($res->headers['Content-Security-Policy'])) $res->headers['Content-Security-Policy'] = "default-src 'none'; frame-ancestors 'none'";
     // Data answers are never cached; files set their own caching.
     if (!$res instanceof FileResponse && !isset($res->headers['Cache-Control'])) $res->headers['Cache-Control'] = 'no-store';
     $res->emit();

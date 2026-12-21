@@ -277,6 +277,7 @@ final class Staff
         Db::run('UPDATE profiles SET password_change_required = 0 WHERE id = ?', [$u['id']]);
         Db::run('DELETE FROM auth_sessions WHERE user_id = ? AND id <> ?', [$u['id'], Ctx::$sessionId]);   // other browsers are signed out
         Payments::audit($u['id'], 'password.change', 'user', $u['id']);
+        Security::event('password.changed', 'ok', ['note' => 'other browsers signed out'], $u['id']);
         Http::send(['ok' => true]);
     }
 }

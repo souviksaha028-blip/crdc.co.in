@@ -141,6 +141,7 @@ final class Passkey
         $id = Db::uuid();
         Db::run('INSERT INTO passkeys (id, user_id, credential_id, public_key, alg, sign_count, name) VALUES (?, ?, ?, ?, ?, ?, ?)',
             [$id, $u['id'], $idB64, $pem, $alg, $ad['count'], $name]);
+        Security::event('passkey.added', 'ok', ['name' => $name], $u['id']);
         Http::send(['id' => $id, 'name' => $name]);
     }
 
@@ -198,8 +199,8 @@ final class Passkey
         self::checkClientData($cfg, $clientData, 'webauthn.get', 'login', null);
         $ad = self::parseAuthData($authData, $rpId);
         $ok = openssl_verify($authData . hash('sha256', $clientData, true), $sig, $key['public_key'], OPENSSL_ALGO_SHA256) === 1;
-        if (!$ok) { Auth::attemptPublic($ip, false); self::fail(400, 'passkey_invalid', 'Passkey check failed.'); }
-        if ($ad['count'] > 0 && $ad['count'] <= (int) $key['sign_count']) { Auth::attemptPublic($ip, false); self::fail(400, 'passkey_cloned', 'This passkey looks copied and was refused.'); }
+        if (!$ok) { Auth::attemptPublic($ip, false); Security::event('passkey.failed', 'failed', ['reason' => 'signature did not match'], $key['user_id']); self::fail(400, 'passkey_invalid', 'Passkey check failed.'); }
+        if ($ad['count'] > 0 && $ad['count'] <= (int) $key['sign_count']) { Auth::attemptPublic($ip, false); Security::event('passkey.failed', 'denied', ['reason' => 'looks copied (counter went back)', 'name' => $key['name']], $key['user_id']); self::fail(400, 'passkey_cloned', 'This passkey looks copied and was refused.'); }
         Auth::attemptPublic($ip, true);
         if (Db::value('SELECT role FROM profiles WHERE id = ?', [$key['user_id']]) !== 'admin') {
             self::fail(400, 'not_admin', 'Face ID / fingerprint sign-in is available to the administrator only. Sign in with your password.');
@@ -219,7 +220,8 @@ final class Passkey
     {
         $u = Ctx::requireUser();
         $b = Http::json();
-        Db::run('DELETE FROM passkeys WHERE id = ? AND user_id = ?', [(string) ($b['id'] ?? ''), $u['id']]);
+        $n = Db::run('DELETE FROM passkeys WHERE id = ? AND user_id = ?', [(string) ($b['id'] ?? ''), $u['id']])->rowCount();
+        if ($n) Security::event('passkey.removed', 'ok', [], $u['id']);
         Http::send(['ok' => true]);
     }
 }

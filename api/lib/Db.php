@@ -17,15 +17,42 @@ final class Db
     {
         $db = $cfg['db'];
         $dsn = sprintf('mysql:host=%s;port=%d;dbname=%s;charset=utf8mb4', $db['host'] ?? '127.0.0.1', (int) ($db['port'] ?? 3306), $db['name']);
-        self::$pdo = new PDO($dsn, $db['user'], $db['pass'], [
+        $opts = [
             PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
             PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
             PDO::ATTR_EMULATE_PREPARES => false,
             PDO::ATTR_STRINGIFY_FETCHES => false,
-        ]);
+            PDO::ATTR_TIMEOUT => 5,
+        ];
+        // The hosting plan allows only a few new database connections per second. When a page opens many
+        // requests at once, the extra ones wait a moment (randomly spread) and try again instead of failing.
+        for ($try = 0; ; $try++) {
+            try {
+                self::$pdo = new PDO($dsn, $db['user'], $db['pass'], $opts);
+                break;
+            } catch (\PDOException $e) {
+                if (!self::isBusy($e) || $try >= 4) {
+                    if (self::isBusy($e)) {
+                        error_log('[crdc-api] database connection limit reached; asked the browser to retry');
+                        throw new HttpError(503, 'The site is busy for a moment. Please try again.', 'db_busy', ['retry_after' => 2]);
+                    }
+                    throw $e;
+                }
+                usleep(random_int(150_000, 400_000) * ($try + 1));
+            }
+        }
         self::$pdo->exec("SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci, time_zone = '+00:00', "
             . "sql_mode = 'STRICT_ALL_TABLES,NO_ZERO_DATE,NO_ZERO_IN_DATE,ERROR_FOR_DIVISION_BY_ZERO'");
         self::$types = null;
+    }
+
+    /** Too many connections (1040), per-user connection limit (1203) or hosting resource limit (1226). */
+    private static function isBusy(\PDOException $e): bool
+    {
+        $code = (int) ($e->errorInfo[1] ?? 0);
+        if (!$code && preg_match('/\b(1040|1203|1226)\b/', $e->getMessage(), $m)) $code = (int) $m[1];
+        return in_array($code, [1040, 1203, 1226], true) || stripos($e->getMessage(), 'max_user_connections') !== false
+            || stripos($e->getMessage(), 'too many connections') !== false;
     }
 
     public static function pdo(): PDO

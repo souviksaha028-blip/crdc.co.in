@@ -35,12 +35,15 @@ const LABEL = {
   upload: 'Uploaded a file', 'file.remove': 'Removed a file', denied: 'Refused (no permission)', failed: 'Failed', function: 'Action',
   'staff.create': 'Added a person', 'staff.update': 'Changed permissions or details', 'staff.deactivate': 'Deactivated an account', 'staff.reactivate': 'Reactivated an account',
   'staff.remove': 'Removed access', 'password.change': 'Changed own password', 'payment.refund': 'Refunded a payment',
+  rate_limited: 'Too many attempts (locked for a while)', 'password.changed': 'Password changed', 'password.reset_requested': 'Asked for a password reset link',
+  'sessions.ended': 'Signed out of other browsers', 'passkey.added': 'Added Face ID / fingerprint', 'passkey.removed': 'Removed Face ID / fingerprint',
+  'passkey.failed': 'Face ID / fingerprint sign-in refused', csp: 'Page content outside the allowed list', 'form.captcha_failed': 'Security check failed on a form',
 };
-const EXTRA_SECTIONS = [['account', 'Account & sign-in'], ['staff', 'Roles & permissions'], ['approvals', 'Approvals'], ['files', 'Files'], ['dashboard', 'Dashboard'], ['settings', 'Settings']];
+const EXTRA_SECTIONS = [['security', 'Security events'], ['account', 'Account & sign-in'], ['staff', 'Roles & permissions'], ['approvals', 'Approvals'], ['files', 'Files'], ['dashboard', 'Dashboard'], ['settings', 'Settings']];
 const PAGE = 100;
 let people = []; let rows = []; let offset = 0; let more = false;
 const sectionLabel = (k) => (k ? ctx.access?.catalog?.find((c) => c.key === k)?.label || EXTRA_SECTIONS.find(([v]) => v === k)?.[1] || k : '—');
-const typeLabel = (t) => ({ administrator: 'Administrator', employee: 'Employee', collaborator: 'Collaborator', customer: 'Customer', system: 'System' }[t] || t || '');
+const typeLabel = (t) => ({ administrator: 'Administrator', employee: 'Employee', collaborator: 'Collaborator', customer: 'Visitor & student', system: 'No account' }[t] || t || '');
 
 const short = (v) => {
   if (v === null || v === undefined) return '';
@@ -56,7 +59,8 @@ function changes(r) {
 }
 function item(r) {
   const d = r.detail || {};
-  const what = d.title || d.path || d.message || '';
+  const what = d.title || d.path || d.message || [d.reason, d.email, d.account && `account: ${d.account}`, d.what && `${d.what}: limit ${d.limit}`,
+    d.directive && `${d.directive}: ${d.blocked || '?'} on ${d.page || '?'} (${d.mode})`, d.scope, d.name, d.note].filter(Boolean).join(' · ');
   return `${esc(r.entity || '')}${r.entity_id ? ` <code class="small">${esc(String(r.entity_id).slice(0, 36))}</code>` : ''}${what ? `<div class="small muted">${esc(short(what))}</div>` : ''}${d.feedback ? `<div class="small">“${esc(short(d.feedback))}”</div>` : ''}`;
 }
 
@@ -79,6 +83,7 @@ export async function render() {
     </form>
     <div data-log class="mt-1"></div><p class="mt-1"><button class="btn small ghost" data-more hidden>Show older activity</button></p>`;
   const f = $('[data-filters]');
+  if (qs('section') && f.section) f.section.value = qs('section');   // e.g. from a security alert
   f.addEventListener('change', () => { offset = 0; rows = []; load().catch(showError); });
   $('[data-more]').onclick = () => load().catch(showError);
   $('[data-csv]').onclick = csv;
@@ -95,7 +100,9 @@ function query() {
   if (qs('entity')) q = q.eq('entity_id', qs('entity'));   // one item's history (e.g. a custom booking)
   if (v.from) q = q.gte('created_at', new Date(v.from + 'T00:00:00').toISOString());
   if (v.to) { const d = new Date(v.to + 'T00:00:00'); d.setDate(d.getDate() + 1); q = q.lt('created_at', d.toISOString()); }
-  if (v.section) q = q.eq('section', v.section);
+  // Security events: the security log plus staff sign-in failures and refused form checks
+  if (v.section === 'security') q = q.or('section.eq.security,action.in.(login_failed,login_blocked,form.captcha_failed)');
+  else if (v.section) q = q.eq('section', v.section);
   if (v.type === 'refused') q = q.neq('outcome', 'ok');
   else if (v.type) q = q.in('action', TYPES[v.type][1]);
   if (v.status) q = q.eq('status', v.status);

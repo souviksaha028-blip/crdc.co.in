@@ -19,6 +19,20 @@ export class NotConfiguredError extends Error {
   }
 }
 
+/**
+ * When the server says it is busy for a moment (503 with Retry-After: too many database connections at once),
+ * wait a little — a random share, so a page's many requests do not all come back together — and try again.
+ * Safe for every request: the server answers this before it has done anything.
+ */
+async function busyRetryFetch(input, init) {
+  for (let attempt = 0; ; attempt++) {
+    const res = await fetch(input, init);
+    const wait = res.status === 503 ? Number(res.headers.get('Retry-After')) : 0;
+    if (!wait || attempt >= 2 || (init?.body && typeof init.body.getReader === 'function')) return res;
+    await new Promise((r) => setTimeout(r, wait * 1000 * (0.5 + Math.random()) * (attempt + 1)));
+  }
+}
+
 let clientPromise = null;
 /** Lazily load the vendored Supabase client (UMD build sets window.supabase). */
 export function supabase() {
@@ -33,6 +47,7 @@ export function supabase() {
       document.head.appendChild(s);
     }).then((lib) => lib.createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_ANON_KEY, {
       auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
+      global: { fetch: busyRetryFetch },
     }));
   }
   return clientPromise;

@@ -17,6 +17,7 @@ final class Functions
     public static function route(string $name, array $cfg): never
     {
         if ($name === 'razorpay-webhook') self::webhook();
+        if ($name === 'csp-report') Security::cspReport();
         if (Http::method() !== 'POST') throw new HttpError(405, 'Method not allowed');
         match ($name) {
             'payments-create' => self::paymentsCreate($cfg),

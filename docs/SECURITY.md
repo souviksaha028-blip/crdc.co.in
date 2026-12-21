@@ -1,0 +1,33 @@
+# CRDC website security notes (third addendum, Phase 8)
+
+## What protects the site
+- **Sign-in:** staff and administrators sign in in two steps (password, then a 6-digit code by email); the administrator can add Face ID / fingerprint (passkeys). Limits: 10 wrong passwords per address and 30 per internet address in 15 minutes, code checks 5 per address, reset links 10 per hour, sign-ups 10 per hour. Turnstile bot check on sign-in and forms.
+- **Sessions:** ended on the server after the inactivity time; a password change signs out every other browser.
+- **Permissions:** checked on the server for every request (Policy.php, Access.php), not only by hiding buttons.
+- **Files:** tax and finance documents are encrypted on disk (BillDocs); every download is served with a sandboxed Content-Security-Policy.
+- **Database:** remote MySQL access is off (no remote connections listed in hPanel); only the website on the same server connects. When the plan's connection limit is reached, the API waits briefly and retries, then asks the browser to retry (503 + Retry-After), and js/database.js does so.
+
+## Security headers (.htaccess)
+| Header | Value / purpose |
+|---|---|
+| Content-Security-Policy (enforced) | no plugins, no `<base>` tricks, no framing by other sites, forms post only here and to Razorpay |
+| Content-Security-Policy-Report-Only | the full list of allowed sources (scripts only from this site, Razorpay and Cloudflare Turnstile; no inline scripts). Anything outside it is reported to the security log, not blocked |
+| Permissions-Policy | location for this site only; camera, microphone, USB and others off |
+| X-Frame-Options, X-Content-Type-Options, Referrer-Policy, Cross-Origin-Opener-Policy | framing, type sniffing, referrer leaks, pop-up isolation |
+| API answers | `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'`, `Cache-Control: no-store` |
+
+**Moving the full policy to enforced:** once Admin > Activity log > Security events shows no "Page content outside the allowed list" entries in normal use (including a real Razorpay payment and a Turnstile check), copy the Report-Only value into the enforced header (keep `report-uri`).
+
+**HSTS (Strict-Transport-Security):** add only after HTTPS works on the address that visitors use and Force HTTPS is on, starting with a short max-age (e.g. 300) and raising it later. Not added yet.
+
+## Security event log
+Admin > Activity log > Section "Security events": failed sign-ins (visitors and addresses without an account, email masked as `ab***@domain`), lock-outs (administrators also get a panel notification when a staff account is locked), password changes and reset requests, sign-out everywhere, passkey added / removed / refused, refused form checks, blocked-content reports. Never stored: passwords, codes, tokens, full addresses of people without an account, query strings.
+
+## Backups
+- `php api/backup.php` writes `backups/crdc-<date>.sql` next to the settings file (outside public_html).
+- `php api/restore-check.php` loads the newest backup into a **scratch** database (settings file: `'restore_test' => ['name' => …, 'user' => …, 'pass' => …]`), compares every table (rows + checksum) with live, then drops the scratch tables again. It refuses to run against the live database.
+
+## Needs the owner's approval (never done automatically)
+- SSL for a subdomain at GoDaddy DNS (a DNS record), Force HTTPS, HSTS, CDN or firewall changes.
+- Creating the scratch database on Hostinger for the restore test.
+- Connecting any third-party security service.

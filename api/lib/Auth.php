@@ -181,6 +181,7 @@ final class Auth
         self::attempt('login:ip:' . (Http::clientIp() ?? '-'), $ok);
         if (!$ok) {
             if ($u) Activity::logFor($u['id'], 'login_failed', 'failed', ['reason' => 'wrong password']);
+            Security::loginFailed($u, $email, 'wrong password');
             self::fail(400, 'invalid_credentials', 'Invalid login credentials');
         }
         if (!$u['email_confirmed_at'] && empty($cfg['auth']['autoconfirm'])) self::fail(400, 'email_not_confirmed', 'Email not confirmed');
@@ -475,6 +476,7 @@ final class Auth
         self::attempt('otp-verify:ip:' . (Http::clientIp() ?? '-'), $ok);
         if (!$ok) {
             if ($u) Activity::logFor($u['id'], 'login_failed', 'failed', ['reason' => 'wrong or expired code']);
+            Security::loginFailed($u, $email, 'wrong or expired code');
             self::fail(403, 'otp_expired', 'Token has expired or is invalid');
         }
 
@@ -493,6 +495,7 @@ final class Auth
         self::attempt('recover:ip:' . (Http::clientIp() ?? '-'), false);
         $u = $email !== '' ? Db::one('SELECT id, email FROM users WHERE email = ?', [$email]) : null;
         if ($u) self::sendLink($cfg, $u['id'], $u['email'], 'reset_password', self::safeRedirect($cfg, $_GET['redirect_to'] ?? null));
+        if ($email !== '') Security::event('password.reset_requested', 'ok', ['email' => Security::maskEmail($email), 'account' => $u ? 'yes' : 'no account'], $u['id'] ?? null);
         Http::send(new \stdClass());   // same answer whether or not the address exists
     }
 
@@ -517,6 +520,7 @@ final class Auth
             Db::run('UPDATE profiles SET password_change_required = 0 WHERE id = ?', [$u['id']]);
             // Sign out every other browser after a password change.
             Db::run('DELETE FROM auth_sessions WHERE user_id = ? AND id <> ?', [$u['id'], Ctx::$sessionId]);
+            Security::event('password.changed', 'ok', ['note' => 'other browsers signed out'], $u['id']);
         }
         Http::send(self::userJson(Db::find('users', 'id', $u['id'])));
     }
@@ -538,6 +542,7 @@ final class Auth
             if ($scope === 'local') Db::run('DELETE FROM auth_sessions WHERE id = ?', [Ctx::$sessionId]);
             elseif ($scope === 'others') Db::run('DELETE FROM auth_sessions WHERE user_id = ? AND id <> ?', [$u['id'], Ctx::$sessionId]);
             else Db::run('DELETE FROM auth_sessions WHERE user_id = ?', [$u['id']]);
+            if ($scope !== 'local') Security::event('sessions.ended', 'ok', ['scope' => $scope === 'others' ? 'other browsers' : 'every browser'], $u['id']);
         }
         Http::send(null, 204);
     }
@@ -564,7 +569,10 @@ final class Auth
     private static function throttle(string $bucket, int $max, int $seconds): void
     {
         $n = (int) Db::value('SELECT COUNT(*) FROM login_attempts WHERE bucket = ? AND succeeded = 0 AND created_at > UTC_TIMESTAMP(6) - INTERVAL ? SECOND', [$bucket, $seconds]);
-        if ($n >= $max) self::fail(429, 'over_request_rate_limit', 'Too many attempts. Please wait a few minutes and try again.');
+        if ($n >= $max) {
+            Security::limited($bucket, $max, $seconds);
+            self::fail(429, 'over_request_rate_limit', 'Too many attempts. Please wait a few minutes and try again.');
+        }
     }
 
     public static function throttlePublic(string $bucket, int $max, int $seconds): void { self::throttle($bucket, $max, $seconds); }
