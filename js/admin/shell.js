@@ -38,7 +38,7 @@ export const NAV = [
   ['admin-pricing', 'pricing.html', 'Consultancy & Teaching', 'pricing'],
   ['admin-courses', 'courses.html', 'Courses', 'courses'],
   ['admin-media', 'media.html', 'Media Library', 'media'],
-  ['admin-design', 'design.html', 'Homepage Design Studio', 'design'],
+  ['admin-design', 'design.html', 'Design Studio (homepage, artwork, gallery)', 'design'],
   ['admin-advance', 'advance.html', 'Advance (homepage pop-ups)', 'admin'],
   ['admin-fonts', 'fonts.html', 'Fonts & typography', 'fonts'],
   ['admin-structure', 'structure.html', 'Site structure', 'structure'],
@@ -177,7 +177,7 @@ const ALSO = {
   'bills.html': 'bills invoices gst hsn sac tax', 'paylinks.html': 'payment links pay', 'requests.html': 'commissions quotes quotations materials',
   'customers.html': 'clients newsletter', 'people.html': 'staff team employees roles', 'settings.html': 'roles permissions gst bank email',
   'calendar.html': 'availability holidays schedule hours', 'students.html': 'students student work studio', 'collaborators.html': 'artists professions',
-  'design.html': 'homepage home page layout', 'advance.html': 'advance pop-ups popups promotions announcements', 'fonts.html': 'typography fonts', 'media.html': 'images videos library uploads', 'structure.html': 'menu navigation categories',
+  'design.html': 'homepage home page layout edit page design artwork gallery', 'advance.html': 'advance pop-ups popups promotions announcements', 'fonts.html': 'typography fonts', 'media.html': 'images videos library uploads', 'structure.html': 'menu navigation categories',
   'approvals.html': 'drafts review approve', 'activity.html': 'audit log history', 'emails.html': 'email log mail', 'pricing.html': 'services prices classes',
 };
 

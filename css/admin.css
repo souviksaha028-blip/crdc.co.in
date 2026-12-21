@@ -711,3 +711,13 @@ body.dce-open { overflow: hidden; }
 .advance-settings label { display: flex; flex-direction: column; gap: .3rem; }
 .advance-settings label.check { flex-direction: row; }
 .advance-settings .hint { font-size: .8rem; color: var(--muted); }
+/* Edit Page Design: page picker in the studio bar, link from Artwork Management and Gallery */
+.studio-page { display: inline-flex; align-items: center; gap: .4rem; }
+.studio-page select { padding: .3rem .5rem; }
+.admin-tabs a.admin-tab-design { margin-left: auto; color: var(--midnight); }
+.admin-tabs a.admin-tab-design::after { content: " →"; }
+/* Edit directly on the page: full screen studio */
+.studio.is-full { position: fixed; inset: 0; z-index: 900; background: var(--paper, #f6f2ea); padding: .8rem 1rem; overflow: auto; }
+.studio.is-full .studio-body { grid-template-columns: 340px minmax(0, 1fr); height: calc(100svh - 150px); }
+body.studio-full { overflow: hidden; }
+@media (max-width: 900px) { .studio.is-full .studio-body { grid-template-columns: 1fr; height: auto; } }

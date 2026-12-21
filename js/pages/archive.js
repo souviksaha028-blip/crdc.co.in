@@ -10,6 +10,7 @@ import { isConfigured } from '../config.js';
 import { leafCard, discs } from './home.js';
 import { diaryCard, entryBody, entryDay, entryMedia, entryText, dayLabel } from '../journal-view.js';
 import { enhanceVideos } from '../editor/videoplay.js';
+import { liveDesign } from '../design.js';
 
 const view = () => $('[data-view]');
 const notFound = (what, back, label) => {
@@ -299,6 +300,7 @@ async function interviews() {
 
 const PAGES = { interviews, concepts, concept, research, 'research-project': researchProject, journal, post, gallery, encyclopedia, library };
 export async function render(page) {
+  if (page === 'gallery') liveDesign('gallery');   // Edit Page Design: the Gallery page's own design
   await PAGES[page]();
   reveal();
 }

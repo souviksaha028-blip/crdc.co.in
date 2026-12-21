@@ -13,6 +13,7 @@ import { currentProfile, loginUrl, profileComplete, completeNotice } from '../se
 import { pay } from '../payment.js';
 import { workCard } from './home.js';
 import { formHTML, bindRequestForm, contactFields } from '../formkit.js';
+import { liveDesign } from '../design.js';
 
 const view = () => $('[data-view]');
 const CART = 'crdc.cart';
@@ -349,6 +350,8 @@ async function checkout() {
 
 const PAGES = { artworks, artwork, cart: cartPage, checkout };
 export async function render(page) {
+  // Edit Page Design: the Artwork page's own design (its front page only; category and series pages stay as they are).
+  if (page === 'artworks' && !['series', 'category', 'by'].some((k) => qs(k))) liveDesign('artworks');
   await PAGES[page]();
   reveal();
 }

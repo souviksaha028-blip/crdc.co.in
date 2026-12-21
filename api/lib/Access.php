@@ -180,8 +180,8 @@ final class Access
             'view' => 'View', 'edit' => 'Edit text (as a draft for approval)', 'media' => 'Change images and files'], 'Website management'],
         'web_fellowship' => ['Fellowship Page', 'The Fellowship page.', [
             'view' => 'View', 'edit' => 'Edit text (as a draft for approval)', 'media' => 'Change images'], 'Website management'],
-        'design' => ['Homepage Design Studio', 'The homepage layout and look: section order, visibility, spacing, backgrounds, colours, fonts and new text, picture, video and content sections. Sections the administrator locks stay as they are.', [
-            'view' => 'Open the Design Studio and preview the homepage',
+        'design' => ['Design Studio (homepage, Artwork and Gallery pages)', 'The layout and look of the homepage, the Artwork page and the Gallery page (Edit Page Design): section order, visibility, spacing, backgrounds, colours, fonts and new text, picture, video and content sections. Sections the administrator locks stay as they are; artwork and gallery records are never changed here.', [
+            'view' => 'Open the Design Studio and preview the pages',
             'edit' => 'Rearrange and restyle sections, add and remove their own sections (as a draft for approval)',
             'media' => 'Change background pictures, pictures and videos',
             'ai' => 'Use the AI design assistant (counts towards the monthly AI limit)',
@@ -328,7 +328,7 @@ final class Access
     }
 
     /** Settings keys outside Website management that a category edits, with the action needed. */
-    public const EXTRA_KEYS = ['journal' => ['journal', 'categories'], 'design:home' => ['design', 'edit'], 'typography' => ['fonts', 'typography'], 'stats' => ['web_home', 'edit']];
+    public const EXTRA_KEYS = ['journal' => ['journal', 'categories'], 'design:home' => ['design', 'edit'], 'design:artworks' => ['design', 'edit'], 'design:gallery' => ['design', 'edit'], 'typography' => ['fonts', 'typography'], 'stats' => ['web_home', 'edit']];
 
     /** [category, action] that guards a settings key, or null (administrator only). */
     public static function settingGuard(string $key): ?array

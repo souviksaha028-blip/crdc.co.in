@@ -477,7 +477,7 @@ final class Review
                 if (isset(Access::CATALOG[$cat][2]['media']) && !Ctx::can("$cat.media") && self::files($live) !== self::files($data)) {
                     self::deny('You do not have permission to change images in ' . Access::CATALOG[$cat][0]);
                 }
-                if ($target === Design::KEY) Design::staffCheck($live, is_array($data) ? $data : []);   // locked sections, locked theme
+                if (Design::isKey((string) $target)) Design::staffCheck($live, is_array($data) ? $data : [], Design::pageOf((string) $target));   // locked sections, locked theme
                 return;
         }
         self::deny('Unknown content');
@@ -519,7 +519,7 @@ final class Review
         if ($kind === 'site_settings') {
             if (!is_array($data)) throw new HttpError(400, 'The section content is missing');
             if ($target === 'tax') foreach (Access::BANK_KEYS as $k) unset($data[$k]);   // bank account, UPI and signature stay administrator-only
-            if ($target === Design::KEY) return Design::clean($data);   // only known section types, colours and safe addresses
+            if (Design::isKey((string) $target)) return Design::clean($data, Design::pageOf((string) $target));   // only known section types, colours and safe addresses
             if ($target === Fonts::TYPO_KEY) return Fonts::cleanTypography($data);   // only real weights and styles
             return $data;
         }

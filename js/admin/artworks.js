@@ -173,7 +173,7 @@ export async function render() {
   const params = new URLSearchParams(location.search);
   const want = params.get('tab') || location.hash.slice(1) || 'artworks';
   const tab = TABS.some(([k]) => k === want) ? want : 'artworks';
-  root.innerHTML = `<nav class="admin-tabs" aria-label="Artwork Management">${TABS.map(([k, l]) => `<a href="?tab=${k}" data-tab="${k}" class="${k === tab ? 'is-active' : ''}">${esc(l)}</a>`).join('')}</nav>
+  root.innerHTML = `<nav class="admin-tabs" aria-label="Artwork Management">${TABS.map(([k, l]) => `<a href="?tab=${k}" data-tab="${k}" class="${k === tab ? 'is-active' : ''}">${esc(l)}</a>`).join('')}${ctx.isAdmin() || ctx.can('design.view') ? `<a class="admin-tab-design" href="${url('admin/design.html?page=artworks')}">Edit Page Design</a>` : ''}</nav>
     <p class="small muted">Visitors browse <strong>Founders’ Artwork → Category → Series → Artwork</strong>. The artist statement of each series appears before its artworks.</p><div data-tab-body></div>`;
   $$('[data-tab]', root).forEach((a) => { a.onclick = (e) => { e.preventDefault(); history.replaceState(null, '', `?tab=${a.dataset.tab}`); render().catch(showError); }; });
   await loadLookups();

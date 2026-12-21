@@ -28,6 +28,15 @@ namespace Crdc;
 final class Design
 {
     public const KEY = 'design:home';
+    /**
+     * Pages with their own design (Edit Page Design): settings key => page. The Artwork and Gallery pages keep their
+     * records exactly as they are: 'hero' (the page's heading) can be restyled and reworded, 'listing' (the artworks or
+     * pictures, drawn from the database) can be restyled and moved but never hidden or rewritten.
+     */
+    public const PAGES = ['design:home' => 'home', 'design:artworks' => 'artworks', 'design:gallery' => 'gallery'];
+    public const PAGE_BUILTIN = ['artworks' => ['hero', 'listing'], 'gallery' => ['hero', 'listing']];
+    /** Builtin sections that always stay visible (the page's records). */
+    private const NEVER_HIDDEN = ['listing'];
     /** The homepage sections that exist in index.html, in their order there (the master plan's order since Phase 2). */
     public const BUILTIN = ['opening', 'publications', 'journal', 'collabworks', 'students', 'working', 'papers', 'stats', 'intro', 'vision', 'about', 'works', 'lab', 'consultancy', 'gallery', 'collab', 'commission', 'contact'];
     public const TYPES = ['builtin', 'text', 'image', 'video', 'feed', 'spacer', 'canvas'];
@@ -50,15 +59,16 @@ final class Design
 
     // ============================================================ clean ==
     /** A safe design: only known keys and values. Anything unknown is dropped. */
-    public static function clean(mixed $d): array
+    public static function clean(mixed $d, string $page = 'home'): array
     {
         $d = is_array($d) ? $d : [];
+        $builtin = self::builtinOf($page);
         $out = ['v' => 1, 'theme' => self::theme($d['theme'] ?? []), 'lock_theme' => self::bool($d['lock_theme'] ?? false), 'sections' => [], 'palettes' => []];
         $seen = [];
         $builtinSeen = [];
         foreach (is_array($d['sections'] ?? null) ? array_values($d['sections']) : [] as $s) {
             if (count($out['sections']) >= self::MAX_SECTIONS) break;
-            $s = self::section($s);
+            $s = self::section($s, $builtin);
             if ($s === null || isset($seen[$s['id']])) continue;
             if ($s['type'] === 'builtin') {
                 if (isset($builtinSeen[$s['key']])) continue;
@@ -72,30 +82,130 @@ final class Design
             $cols = array_values(array_filter(array_map([self::class, 'color'], array_slice(is_array($p['colors'] ?? null) ? array_values($p['colors']) : [], 0, 16))));
             if ($cols) $out['palettes'][] = ['name' => self::str($p['name'] ?? '', 60) ?? 'Palette', 'colors' => $cols];
         }
+        $out['edits'] = self::edits($d['edits'] ?? [], $out['sections'], $page);
         return $out;
     }
 
-    private static function section(mixed $s): ?array
+    /** A design settings key ('design:home', 'design:artworks'…), or false. */
+    public static function isKey(string $key): bool
+    {
+        return isset(self::PAGES[$key]);
+    }
+
+    /** The page a design key belongs to. */
+    public static function pageOf(string $key): string
+    {
+        return self::PAGES[$key] ?? 'home';
+    }
+
+    /** The page's own sections. */
+    public static function builtinOf(string $page): array
+    {
+        return self::PAGE_BUILTIN[$page] ?? self::BUILTIN;
+    }
+
+    private static function section(mixed $s, array $builtin = self::BUILTIN): ?array
     {
         if (!is_array($s)) return null;
         $type = (string) ($s['type'] ?? '');
         if (!in_array($type, self::TYPES, true)) return null;
         if ($type === 'builtin') {
             $key = (string) ($s['key'] ?? $s['id'] ?? '');
-            if (!in_array($key, self::BUILTIN, true)) return null;
+            if (!in_array($key, $builtin, true)) return null;
             $id = $key;
         } else {
             $id = (string) ($s['id'] ?? '');
-            if (!preg_match('/^[a-z][a-z0-9_-]{0,39}$/i', $id) || in_array($id, self::BUILTIN, true)) $id = 'c' . bin2hex(random_bytes(4));
+            if (!preg_match('/^[a-z][a-z0-9_-]{0,39}$/i', $id) || in_array($id, $builtin, true)) $id = 'c' . bin2hex(random_bytes(4));
         }
         $out = ['id' => $id, 'type' => $type];
         if ($type === 'builtin') $out['key'] = $key;
         if (($l = self::str($s['label'] ?? null, 80)) !== null) $out['label'] = $l;
-        $out['hidden'] = self::bool($s['hidden'] ?? false);
+        $out['hidden'] = self::bool($s['hidden'] ?? false) && !($type === 'builtin' && in_array($key, self::NEVER_HIDDEN, true) && $builtin !== self::BUILTIN);
         $out['locked'] = self::bool($s['locked'] ?? false);
-        $out['content'] = self::content($type, is_array($s['content'] ?? null) ? $s['content'] : []);
+        $content = is_array($s['content'] ?? null) ? $s['content'] : [];
+        // A page heading's own wording may be replaced (plain text); every other builtin section keeps its wording.
+        $out['content'] = $type === 'builtin' && $key === 'hero' && $builtin !== self::BUILTIN ? self::heroText($content) : self::content($type, $content);
         $out['style'] = self::style(is_array($s['style'] ?? null) ? $s['style'] : []);
         return $out;
+    }
+
+    // ------------------------------------------------- edits on the page --
+    private const MAX_EDITS = 400;
+    /** Style values an element edit may hold: [kind, min, max]. 'm' (phones) holds only the place, size and visibility. */
+    private const EDIT_STYLE = [
+        'color' => ['color'], 'bg' => ['color'], 'border' => ['color'], 'font' => ['font'],
+        'size' => ['num', 6, 240], 'weight' => ['weight'], 'italic' => ['bool'], 'upper' => ['bool'], 'underline' => ['bool'],
+        'align' => ['pick', ['left', 'center', 'right', 'justify']], 'ls' => ['num', -0.1, 1], 'lh' => ['num', 0.7, 3],
+        'dx' => ['num', -3000, 3000], 'dy' => ['num', -3000, 3000], 'w' => ['num', 10, 4000], 'h' => ['num', 10, 4000],
+        'pad' => ['num', 0, 200], 'radius' => ['num', 0, 500], 'opacity' => ['num', 0, 100], 'hide' => ['bool'],
+    ];
+    private const EDIT_PHONE = ['dx', 'dy', 'w', 'h', 'size', 'hide', 'align'];
+
+    /**
+     * Changes made by clicking an element on the page (Edit Page Design): which element (a CSS selector inside one section,
+     * made only of tag names, classes, '>' and :nth-of-type(n), so it can never break out of the style sheet), its look,
+     * and for a single element outside the records its own wording or picture.
+     */
+    private static function edits(mixed $list, array $sections, string $page): array
+    {
+        if (!is_array($list)) return [];
+        $ids = [];
+        foreach ($sections as $sec) $ids[$sec['id']] = $sec['type'] === 'builtin' && $sec['key'] === 'listing' && $page !== 'home';
+        $out = [];
+        foreach (array_slice(array_values($list), 0, self::MAX_EDITS) as $e) {
+            if (!is_array($e)) continue;
+            $sec = (string) ($e['sec'] ?? '');
+            $sel = is_string($e['sel'] ?? null) ? trim(preg_replace('/\s+/', ' ', $e['sel'])) : '';
+            if (!array_key_exists($sec, $ids) || !self::selector($sel)) continue;
+            $x = ['sec' => $sec, 'sel' => $sel];
+            if (($l = self::str($e['label'] ?? null, 80)) !== null) $x['label'] = $l;
+            $st = self::editStyle(is_array($e['s'] ?? null) ? $e['s'] : [], array_keys(self::EDIT_STYLE));
+            $m = self::editStyle(is_array($e['m'] ?? null) ? $e['m'] : [], self::EDIT_PHONE);
+            if ($st) $x['s'] = $st;
+            if ($m) $x['m'] = $m;
+            if (!$ids[$sec] && self::bool($e['one'] ?? false)) {   // the records' own wording and pictures are never replaced
+                $x['one'] = true;
+                if (($t = self::str($e['text'] ?? null, 2000, true)) !== null) $x['text'] = $t;
+                if ($v = self::url($e['src'] ?? null)) $x['src'] = $v;
+                if (($a = self::str($e['alt'] ?? null, 300)) !== null) $x['alt'] = $a;
+            }
+            if (count($x) <= 2 + (isset($x['label']) ? 1 : 0)) continue;   // nothing changed
+            $out["$sec $sel"] = $x;   // one entry per element: the last one wins
+        }
+        return array_values($out);
+    }
+
+    /** tag, .class, '>', spaces and :nth-of-type(n) only. */
+    public static function selector(string $s): bool
+    {
+        if ($s === '' || strlen($s) > 300 || !preg_match('/^[a-z0-9 .>_:()-]+$/i', $s)) return false;
+        $rest = preg_replace('/:nth-of-type\(\d{1,3}\)/', '', $s);
+        return !preg_match('/[:()]/', $rest) && !preg_match('/(^|[ >])-?\d/', $rest);
+    }
+
+    private static function editStyle(array $s, array $keys): array
+    {
+        $o = [];
+        foreach ($keys as $k) {
+            if (!array_key_exists($k, $s)) continue;
+            $v = $s[$k]; $rule = self::EDIT_STYLE[$k];
+            switch ($rule[0]) {
+                case 'color': if ($c = self::color($v)) $o[$k] = $c; break;
+                case 'font': if (self::font($v)) $o[$k] = $v; break;
+                case 'bool': if (self::bool($v)) $o[$k] = true; elseif ($v === false && in_array($k, ['italic', 'upper', 'underline', 'hide'], true)) $o[$k] = false; break;
+                case 'pick': if (in_array($v, $rule[1], true)) $o[$k] = $v; break;
+                case 'weight': if (is_numeric($v) && (int) $v >= 100 && (int) $v <= 900) $o[$k] = (int) (round($v / 100) * 100); break;
+                case 'num': if (is_numeric($v) && is_finite((float) $v)) $o[$k] = round(max($rule[1], min($rule[2], (float) $v)), 2); break;
+            }
+        }
+        return $o;
+    }
+
+    private static function heroText(array $c): array
+    {
+        $o = [];
+        foreach (['eyebrow' => 120, 'title' => 300, 'text' => 1000] as $k => $max) if (($v = self::str($c[$k] ?? null, $max, $k === 'text')) !== null) $o[$k] = $v;
+        return $o;
     }
 
     private static function content(string $type, array $c): array
@@ -404,6 +514,7 @@ final class Design
                 foreach ($e['slides'] ?? [] as $sl) if (!empty($sl['src'])) $out[] = $sl['src'];
             }
         }
+        foreach ($d['edits'] ?? [] as $e) if (!empty($e['src'])) $out[] = $e['src'];
         $out = array_values(array_unique($out));
         sort($out);
         return $out;
@@ -425,10 +536,10 @@ final class Design
      * A draft by an employee or collaborator: locked sections (and a locked theme) stay exactly as published;
      * pictures and videos only change with "design.media".
      */
-    public static function staffCheck(mixed $live, array $data): void
+    public static function staffCheck(mixed $live, array $data, string $page = 'home'): void
     {
-        $live = self::clean($live);
-        $data = self::clean($data);   // the same shape and key order on both sides (MySQL reorders JSON keys)
+        $live = self::clean($live, $page);
+        $data = self::clean($data, $page);   // the same shape and key order on both sides (MySQL reorders JSON keys)
         $byId = [];
         foreach ($data['sections'] as $s) $byId[$s['id']] = $s;
         $liveIds = [];
@@ -440,6 +551,13 @@ final class Design
             if ($mine === null) throw new HttpError(403, "“{$name}” is locked by the administrator and cannot be removed", '42501');
             if (self::canon($mine) !== self::canon($s)) throw new HttpError(403, "“{$name}” is locked by the administrator and cannot be changed", '42501');
         }
+        $editsOf = function (array $d, string $id) { return array_values(array_filter($d['edits'], fn($e) => $e['sec'] === $id)); };
+        foreach ($live['sections'] as $s) {
+            if ($s['locked'] && self::canon($editsOf($data, $s['id'])) !== self::canon($editsOf($live, $s['id']))) {
+                $name = $s['label'] ?? ($s['type'] === 'builtin' ? $s['key'] : 'a section');
+                throw new HttpError(403, "“{$name}” is locked by the administrator and cannot be changed", '42501');
+            }
+        }
         foreach ($data['sections'] as $s) {
             if ($s['locked'] && !($liveIds[$s['id']]['locked'] ?? false)) throw new HttpError(403, 'Only the administrator can lock sections', '42501');
         }
@@ -448,7 +566,7 @@ final class Design
             throw new HttpError(403, 'The colours and fonts are locked by the administrator', '42501');
         }
         if (!Ctx::can('design.media') && self::mediaOf($data) !== self::mediaOf($live)) {
-            throw new HttpError(403, 'You do not have permission to change pictures and videos in the Homepage Design Studio', '42501');
+            throw new HttpError(403, 'You do not have permission to change pictures and videos in this page design', '42501');
         }
     }
 
@@ -568,6 +686,7 @@ final class Design
             throw $e;
         }
         $design = self::keepWhatAiMayNotChange($current, self::clean($proposal));
+        $design = self::clean([...$design, "edits" => $current["edits"] ?? []]);   // edits made on the page stay as they are
         Db::run('UPDATE ai_jobs SET seconds = ? WHERE id = ?', [round(microtime(true) - $t0, 1), $jobId]);
         Activity::log(['action' => 'design.ai', 'section' => 'design', 'entity' => 'ai_jobs', 'entity_id' => $jobId, 'detail' => ['prompt' => mb_substr($prompt, 0, 300), 'model' => $model, 'provider' => $provider]]);
         return ['job_id' => $jobId, 'summary' => $summary, 'design' => $design, 'model' => $model, 'used' => self::used(), 'limit' => self::limit()];

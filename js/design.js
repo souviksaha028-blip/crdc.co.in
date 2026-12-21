@@ -27,6 +27,17 @@ export const BUILTIN = [
   ['works', 'Featured artworks'], ['lab', 'Research laboratory'], ['consultancy', 'Consultancy'],
   ['gallery', 'Gallery'], ['collab', 'Collaborations'], ['commission', 'Commissions'], ['contact', 'Contact'],
 ];
+/** Other pages with their own design (Edit Page Design): their own sections. Records are never rewritten. */
+export const PAGES = {
+  home: { key: 'design:home', file: 'index.html', name: 'Homepage', builtin: BUILTIN },
+  artworks: { key: 'design:artworks', file: 'artworks.html', name: 'Artwork page',
+    builtin: [['hero', 'Page heading'], ['listing', 'Artworks (from the records)']] },
+  gallery: { key: 'design:gallery', file: 'gallery.html', name: 'Gallery page',
+    builtin: [['hero', 'Page heading'], ['listing', 'Gallery pictures (from the records)']] },
+};
+/** Builtin sections that can be moved and restyled but never hidden (the page's records). */
+export const NEVER_HIDDEN = ['listing'];
+export const builtinsOf = (page = 'home') => PAGES[page]?.builtin || BUILTIN;
 export const FEEDS = [
   ['artworks', 'Featured artworks'], ['artwork_category', 'One artwork category', 'category'], ['artwork_series', 'One artwork series', 'series'],
   ['artwork_categories', 'All artwork categories'], ['collaborators', 'Collaborator stories'], ['students', 'Student Collaboration'],
@@ -40,13 +51,13 @@ const FONT = { serif: 'var(--f-serif)', sans: 'var(--f-sans)', matra: 'var(--f-m
 const fontCss = (k, manifest) => FONT[k] || (k ? fontStack(k, manifest) : null);
 let fontManifest = null;   // the published font list, once a design needs an uploaded font
 
-export const builtinLabel = (k) => BUILTIN.find(([x]) => x === k)?.[1] || k;
-export const sectionLabel = (s) => s.label || (s.type === 'builtin' ? builtinLabel(s.key) : s.content?.title || TYPES[s.type] || s.type);
+export const builtinLabel = (k, page = 'home') => builtinsOf(page).find(([x]) => x === k)?.[1] || k;
+export const sectionLabel = (s, page = 'home') => s.label || (s.type === 'builtin' ? builtinLabel(s.key, page) : s.content?.title || TYPES[s.type] || s.type);
 
 /** The homepage as it is today: every section in its original order, no changes. */
-export function defaultDesign() {
+export function defaultDesign(page = 'home') {
   return { v: 1, theme: { colors: {} }, lock_theme: false, palettes: [],
-    sections: BUILTIN.map(([k]) => ({ id: k, type: 'builtin', key: k, hidden: false, locked: false, content: {}, style: {} })) };
+    sections: builtinsOf(page).map(([k]) => ({ id: k, type: 'builtin', key: k, hidden: false, locked: false, content: {}, style: {} })) };
 }
 
 /** A design worth applying (a published one with sections). */
@@ -105,14 +116,14 @@ export function designCss(d, manifest = fontManifest) {
   const t = d.theme || {};
   const c = t.colors || {};
   r.push(...colorRules('#main', { ...c, bg: null }));
-  if (col(c.bg)) r.push(`body[data-page="home"] { background-color: ${col(c.bg)}; } #main > .section:not(.is-ivory):not(.is-parchment):not(.is-dark):not(.is-lapis) { background-color: ${col(c.bg)}; }`);
+  if (col(c.bg)) r.push(`body { background-color: ${col(c.bg)}; } #main > .section:not(.is-ivory):not(.is-parchment):not(.is-dark):not(.is-lapis) { background-color: ${col(c.bg)}; }`);
   if (col(c.nav_bg)) r.push(`.site-header.is-solid, .site-header.is-solid.on-dark { background: ${col(c.nav_bg)}; }`);
   if (col(c.nav_text)) r.push(`.site-header.is-solid, .site-header.is-solid.on-dark { color: ${col(c.nav_text)}; }`);
   if (col(c.footer_bg)) r.push(`.site-footer { background: ${col(c.footer_bg)}; }`);
   if (col(c.footer_text)) r.push(`.site-footer, .site-footer a, .site-footer p, .site-footer h2, .site-footer h3 { color: ${col(c.footer_text)}; }`);
   if (fontCss(t.heading_font, manifest)) r.push(`#main h1, #main h2, #main h3, #main h4, #main blockquote { font-family: ${fontCss(t.heading_font, manifest)}; }`);
   if (fontCss(t.body_font, manifest)) r.push(`#main { font-family: ${fontCss(t.body_font, manifest)}; }`);
-  if (num(t.scale, 0.8, 1.3) && t.scale !== 1) r.push(`body[data-page="home"] #main { font-size: ${t.scale * 100}%; }`);
+  if (num(t.scale, 0.8, 1.3) && t.scale !== 1) r.push(`#main { font-size: ${t.scale * 100}%; }`);
   for (const s of d.sections || []) {
     const st = s.style || {};
     const sel = `#main [data-ds="${s.id}"]`;
@@ -138,7 +149,96 @@ export function designCss(d, manifest = fontManifest) {
     if (m.length) r.push(`@media (max-width: 700px) { ${sel} { ${m.join('; ')}; } }`);
     if (st.hide_desktop) r.push(`@media (min-width: 701px) { ${sel} { display: none !important; } }`);
   }
+  r.push(...editsCss(d, manifest));
   return r.join('\n');
+}
+
+// ------------------------------------------------- edits on the page --
+/** Same rule as the server (Design::selector): tag names, classes, '>', spaces and :nth-of-type(n) only. */
+export const safeSelector = (s) => typeof s === 'string' && s.length <= 300 && /^[a-z0-9 .>_:()-]+$/i.test(s)
+  && !/[:()]/.test(s.replace(/:nth-of-type\(\d{1,3}\)/g, '')) && !/(^|[ >])-?\d/.test(s.replace(/:nth-of-type\(\d{1,3}\)/g, ''));
+const SAFE_ID = /^[a-z][a-z0-9_-]{0,39}$/i;
+function editDecl(s = {}, manifest) {
+  const o = [];
+  const n = (k, lo, hi) => num(s[k], lo, hi);
+  if (col(s.color)) o.push(`color: ${col(s.color)}`);
+  if (col(s.bg)) o.push(`background-color: ${col(s.bg)}`);
+  if (col(s.border)) o.push(`border: 1px solid ${col(s.border)}`);
+  if (fontCss(s.font, manifest)) o.push(`font-family: ${fontCss(s.font, manifest)}`);
+  if (n('size', 6, 240) !== null) o.push(`font-size: ${s.size}px`);
+  if (n('weight', 100, 900) !== null) o.push(`font-weight: ${Math.round(s.weight / 100) * 100}`);
+  if (typeof s.italic === 'boolean') o.push(`font-style: ${s.italic ? 'italic' : 'normal'}`);
+  if (typeof s.upper === 'boolean') o.push(`text-transform: ${s.upper ? 'uppercase' : 'none'}`);
+  if (typeof s.underline === 'boolean') o.push(`text-decoration: ${s.underline ? 'underline' : 'none'}`);
+  if (['left', 'center', 'right', 'justify'].includes(s.align)) o.push(`text-align: ${s.align}`);
+  if (n('ls', -0.1, 1) !== null) o.push(`letter-spacing: ${s.ls}em`);
+  if (n('lh', 0.7, 3) !== null) o.push(`line-height: ${s.lh}`);
+  if (n('dx', -3000, 3000) !== null || n('dy', -3000, 3000) !== null) o.push(`translate: ${n('dx', -3000, 3000) ?? 0}px ${n('dy', -3000, 3000) ?? 0}px`, 'position: relative', 'z-index: 2');
+  if (n('w', 10, 4000) !== null) o.push(`width: ${s.w}px`, 'max-width: none');
+  if (n('h', 10, 4000) !== null) o.push(`height: ${s.h}px`, 'object-fit: cover');
+  if (n('pad', 0, 200) !== null) o.push(`padding: ${s.pad}px`);
+  if (n('radius', 0, 500) !== null) o.push(`border-radius: ${s.radius}px`, 'overflow: hidden');
+  if (n('opacity', 0, 100) !== null) o.push(`opacity: ${s.opacity / 100}`);
+  return o;
+}
+function editsCss(d, manifest) {
+  const r = [];
+  for (const e of Array.isArray(d.edits) ? d.edits : []) {
+    if (!SAFE_ID.test(e.sec || '') || !safeSelector(e.sel)) continue;
+    const sel = `#main [data-ds="${e.sec}"] > ${e.sel}`;
+    // Moves and box sizes made on a computer stay on computers and tablets; phones have their own (e.m).
+    const { dx, dy, w, h, ...rest } = e.s || {};
+    const dd = editDecl(rest, manifest);
+    if (dd.length) r.push(`${sel} { ${dd.join('; ')}; }`);
+    const place = editDecl({ dx, dy, w, h }, manifest);
+    if (place.length) r.push(`@media (min-width: 701px) { ${sel} { ${place.join('; ')}; } }`);
+    if (e.s?.hide) {
+      const rule = `html:not(.ds-preview) ${sel} { display: none !important; } html.ds-preview ${sel} { opacity: .3; outline: 1px dashed #9a3e2d; }`;
+      r.push(e.m?.hide === false ? `@media (min-width: 701px) { ${rule} }` : rule);   // shown on phones only
+    }
+    if (typeof e.text === 'string' && e.text.includes('\n')) r.push(`${sel} { white-space: pre-line; }`);
+    const m = editDecl(e.m, manifest);
+    if (e.m?.hide) r.push(`@media (max-width: 700px) { html:not(.ds-preview) ${sel} { display: none !important; } html.ds-preview ${sel} { opacity: .3; } }`);
+    if (m.length) r.push(`@media (max-width: 700px) { ${sel} { ${m.join('; ')}; } }`);
+  }
+  return r;
+}
+
+/** Wording and pictures replaced on the page (single elements outside the records). Kept up when the page redraws itself. */
+let edited = new Map();   // element -> { text, src, alt, mine }
+let watcher = null;
+function applyWords(d, main) {
+  const list = (Array.isArray(d?.edits) ? d.edits : []).filter((e) => e.one && (typeof e.text === 'string' || e.src) && SAFE_ID.test(e.sec || '') && safeSelector(e.sel));
+  watcher?.disconnect();
+  if (!list.length) return;
+  const run = () => {
+    watcher?.disconnect();
+    for (const e of list) {
+      let el; try { el = main.querySelector(`[data-ds="${e.sec}"] > ${e.sel}`); } catch { continue; }
+      if (!el || el.closest('[data-sec="listing"], [data-ds-feed]')) continue;
+      let o = edited.get(el);
+      if (!o) { o = { text: el.textContent, src: el.getAttribute('src'), srcset: el.getAttribute('srcset'), alt: el.getAttribute('alt') }; edited.set(el, o); }
+      if (typeof e.text === 'string' && [...el.children].every((c) => c.tagName === 'BR')) {
+        if (el.textContent !== e.text) { if (el.textContent !== o.mine) o.text = el.textContent; el.textContent = e.text; }
+        o.mine = e.text;
+      }
+      if (e.src && el.tagName === 'IMG' && safeUrl(e.src)) {
+        el.removeAttribute('srcset'); el.setAttribute('src', url(e.src)); if (typeof e.alt === 'string') el.setAttribute('alt', e.alt);
+      }
+    }
+    watcher?.observe(main, { childList: true, subtree: true, characterData: true });
+  };
+  watcher = new MutationObserver(() => requestAnimationFrame(run));
+  run();
+}
+function resetWords() {
+  watcher?.disconnect();
+  for (const [el, o] of edited) {
+    if (o.mine !== undefined && el.textContent === o.mine) el.textContent = o.text;
+    if (o.src !== null && el.getAttribute('src') !== o.src) { el.setAttribute('src', o.src); if (o.srcset) el.setAttribute('srcset', o.srcset); }
+    if (o.alt !== null) el.setAttribute('alt', o.alt);
+  }
+  edited = new Map();
 }
 
 // ------------------------------------------------------ custom sections --
@@ -268,19 +368,22 @@ let saved = null;   // the page as it was before the first applyDesign(): order,
 
 function snapshot(main) {
   if (saved) return;
-  saved = { order: [...main.children], classes: new Map([...main.children].map((el) => [el, el.className])), hero: document.body.dataset.hero };
+  saved = { order: [...main.children], classes: new Map([...main.children].map((el) => [el, el.className])), hero: document.body.dataset.hero,
+    words: new Map($$('[data-hero-eyebrow], [data-hero-title], [data-hero-lede]', main).map((el) => [el, el.textContent])) };
 }
 
 /** Uploaded fonts a design uses (theme, sections, free-layout elements). */
 export function usedFontKeys(d) {
   const k = [d.theme?.heading_font, d.theme?.body_font];
   for (const s of d.sections || []) { k.push(s.style?.heading_font, s.style?.body_font); if (s.type === 'canvas') k.push(...canvasFonts(s.content || {})); }
+  for (const e of Array.isArray(d.edits) ? d.edits : []) k.push(e.s?.font);
   return [...new Set(k.filter((x) => /^cf-[0-9a-f]{8}$/.test(x || '')))];
 }
 
 /** Undo everything applyDesign() did. */
 export function resetDesign(main = $('#main')) {
   if (!saved) return;
+  resetWords();
   stopSlides();
   $$('[data-ds-custom]', main).forEach((el) => el.remove());
   $$('.ds-bg', main).forEach((el) => el.remove());
@@ -291,7 +394,16 @@ export function resetDesign(main = $('#main')) {
     main.appendChild(el);
   }
   document.body.dataset.hero = saved.hero ?? '';
+  for (const [el, t] of saved.words) { el.textContent = t; el.hidden = false; }
   $('#ds-style')?.remove();
+}
+
+/** A page heading's own wording, when the design replaces it (plain text). */
+function heroWords(el, c) {
+  for (const [k, sel] of [['eyebrow', '[data-hero-eyebrow]'], ['title', '[data-hero-title]'], ['text', '[data-hero-lede]']]) {
+    const box = $(sel, el);
+    if (box && typeof c[k] === 'string') box.textContent = c[k];
+  }
 }
 
 /**
@@ -313,6 +425,7 @@ export function applyDesign(d, { main = $('#main'), preview = false, selected = 
       if (!el || placed.has(el)) continue;
       const sf = s.style?.surface;
       if (sf !== undefined && sf in SURFACE_CLASS) { el.classList.remove('is-ivory', 'is-parchment', 'is-dark', 'is-lapis'); if (SURFACE_CLASS[sf]) el.classList.add(SURFACE_CLASS[sf]); }
+      if (s.key === 'hero') heroWords(el, s.content || {});
     } else {
       el = document.createElement('section');
       el.className = `section ds-custom ds-${s.type} ${SURFACE_CLASS[s.style?.surface] || ''}`.trim();
@@ -321,7 +434,7 @@ export function applyDesign(d, { main = $('#main'), preview = false, selected = 
       if (s.type === 'feed') feeds.push([el, s.content || {}]);
     }
     el.dataset.ds = s.id;
-    if (s.hidden) { el.dataset.dsHidden = ''; if (!preview) el.hidden = true; }
+    if (s.hidden && !(s.type === 'builtin' && NEVER_HIDDEN.includes(s.key) && el.dataset.sec === 'listing')) { el.dataset.dsHidden = ''; if (!preview) el.hidden = true; }
     if (hasBg(s.style?.bg)) { el.classList.add('ds-has-bg'); el.insertAdjacentHTML('afterbegin', '<div class="ds-bg" aria-hidden="true"><div class="ds-bg-img"></div><div class="ds-bg-ov"></div></div>'); }
     if (selected && s.id === selected) el.dataset.dsSelected = '';
     placed.add(el);
@@ -336,6 +449,7 @@ export function applyDesign(d, { main = $('#main'), preview = false, selected = 
   const style = document.createElement('style'); style.id = 'ds-style'; style.textContent = designCss(d);
   document.head.appendChild(style);
   startSlides(main, { auto: !preview });
+  applyWords(d, main);
   // Uploaded fonts in the design: load their faces, then write the CSS again with them.
   const keys = usedFontKeys(d);
   if (keys.length && keys.some((k) => !fontManifest?.fonts?.some((f) => f.id === k))) {
@@ -352,4 +466,47 @@ export function applyDesign(d, { main = $('#main'), preview = false, selected = 
     }).catch((e) => { const box = $('[data-ds-feed]', el); if (box) box.innerHTML = preview ? `<p class="small muted">Could not load: ${esc(e.message)}</p>` : ''; });
   }
   reveal(main);
+}
+
+/**
+ * Draw a page's published design (homepage, Artwork page, Gallery page). Inside the design editor's preview
+ * (the page opened with ?design-preview in the editor's frame) the editor sends the design being edited instead.
+ * `after` runs after every change (the homepage renumbers its folios).
+ */
+export function liveDesign(page = 'home', { after = () => {} } = {}) {
+  const main = $('#main');
+  if (!main || !PAGES[page]) return;
+  if (page !== 'home') {
+    // The page's own parts: its heading and the records drawn from the database.
+    const hero = $(':scope > .page-hero', main); if (hero) hero.dataset.sec = 'hero';
+    const list = $(':scope > [data-view]', main); if (list) list.dataset.sec = 'listing';
+    const err = $(':scope > [data-page-error]', main); if (err && list) list.before(err);
+  }
+  const preview = new URLSearchParams(location.search).has('design-preview') && window.parent !== window;
+  if (!preview) {
+    import('./database.js').then(({ getSetting }) => getSetting(PAGES[page].key))
+      .then((d) => { applyDesign(d); after(); }).catch((e) => console.warn('[crdc] design', e.message));
+    return;
+  }
+  document.documentElement.classList.add('ds-preview');
+  let current = null;
+  const post = (m) => window.parent.postMessage(m, location.origin);
+  // Editing directly on the page: choose, drag, resize and rewrite elements (js/pageedit.js).
+  const editing = import('./pageedit.js').then((m) => { m.start({ post }); return m; });
+  window.addEventListener('message', (e) => {
+    if (e.origin !== location.origin || e.source !== window.parent || e.data?.type !== 'crdc-design') return;
+    current = e.data.design;
+    applyDesign(current, { preview: true, selected: e.data.selected || null });
+    after();
+    editing.then((m) => requestAnimationFrame(() => m.reselect(e.data.item || null)));
+    if (e.data.scroll) document.querySelector(`[data-ds="${CSS.escape(e.data.selected || '')}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+  // Choosing a section (outside any element) selects it in the editor; links do not leave the preview.
+  document.addEventListener('click', (e) => {
+    const sec = e.target.closest('[data-ds]');
+    if (e.target.closest('a, button, form')) e.preventDefault();
+    editing.then((m) => { if (sec && current && !m.picks(e.target)) post({ type: 'crdc-design-select', id: sec.dataset.ds }); });
+  }, true);
+  document.addEventListener('submit', (e) => e.preventDefault(), true);
+  post({ type: 'crdc-design-ready' });
 }

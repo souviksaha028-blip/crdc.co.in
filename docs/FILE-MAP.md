@@ -142,7 +142,7 @@ Staff only: crdc.co.in/admin/… Each page's code is in js/admin/ (700s), style 
 | **320** | [`admin/collaborators.html`](../admin/collaborators.html) | Collaboration Management: collaborators and profession categories | Code: js/admin/collaborators.js (#730) | 1.2 KB |
 | **321** | [`admin/students.html`](../admin/students.html) | Student Community admin page | Code: js/admin/students.js (#731) | 1.2 KB |
 | **322** | [`admin/bills.html`](../admin/bills.html) | GST & Invoice admin page | Code: js/admin/bills.js (#732) | 1.2 KB |
-| **323** | [`admin/design.html`](../admin/design.html) | Homepage Design Studio admin page | Code: js/admin/design.js (#733) | 1.2 KB |
+| **323** | [`admin/design.html`](../admin/design.html) | Design Studio admin page (homepage; ?page=artworks or gallery = Edit Page Design) | Code: js/admin/design.js (#733) | 1.2 KB |
 | **324** | [`admin/consultants.html`](../admin/consultants.html) | Consultants admin page | Code: js/admin/consultants.js (#735) | 1.2 KB |
 | **325** | [`admin/structure.html`](../admin/structure.html) | Site structure admin page | Code: js/admin/structure.js (#736) | 1.2 KB |
 | **326** | [`admin/gallery.html`](../admin/gallery.html) | Gallery admin page | Code: js/admin/gallery.js (#737) | 1.2 KB |
@@ -207,7 +207,7 @@ Logic used by many pages.
 | **532** | [`js/pages/clientbooking.js`](../js/pages/clientbooking.js) | Client booking page: confirm & pay, request changes, contact, add to calendar | #136; preview in #728 | 16.0 KB |
 | **533** | [`js/studio.js`](../js/studio.js) | MY STUDIO: enrolment, work editor, preview, history, public profile | #211 | 23.6 KB |
 | **534** | [`js/bills.js`](../js/bills.js) | Draws a manual bill (GST tax invoice or non-GST bill) for screen and print | #732, customer/invoice.html?bill= | 2.0 KB |
-| **535** | [`js/design.js`](../js/design.js) | Draws the saved homepage design (order, hide, colours, backgrounds, custom sections, feeds) | #601, #733 | 22.2 KB |
+| **535** | [`js/design.js`](../js/design.js) | Draws the saved homepage, Artwork page and Gallery page designs (order, hide, colours, backgrounds, heading wording, custom sections, feeds) | #601, #605, #733 | 22.2 KB |
 | **536** | [`js/uploads.js`](../js/uploads.js) | One upload engine for the whole site: real progress %, Uploads box, error shown, Retry/Cancel on failure | #504, #727 | 6.8 KB |
 | **537** | [`js/billlayout.js`](../js/billlayout.js) | A bill drawn with a bill design: positioned elements on A4, payment QR, pushes elements down when lines overflow | #534, #743, #744 | 15 KB |
 | **538** | [`js/ocr.js`](../js/ocr.js) | Reads text from an uploaded document in the browser (Tesseract) and proposes fields for a person to check | #521, #744 | 6 KB |
@@ -219,6 +219,7 @@ Logic used by many pages.
 | **544** | [`js/idle.js`](../js/idle.js) | Sign-out after inactivity: warning, Stay signed in, ends when the browser closes, Remember me cookie | #1059 | 7.8 KB |
 | **545** | [`js/showcase.js`](../js/showcase.js) | Homepage slideshow of hand-picked student and artist collaborators' work (fade or slide, timing, swipe) | #601 #750 #1043 | 4 KB |
 | **546** | [`js/advance.js`](../js/advance.js) | Advance pop-ups on the homepage: timing, per-visit limit, repeat rules, accessible card | #601 #751 #1060 | 6 KB |
+| **547** | [`js/pageedit.js`](../js/pageedit.js) | Edit directly on the page (Design Studio preview): choose, drag, resize, double-click to rewrite; tells the studio | #535 #733 | 12 KB |
 
 ## 6 · JAVASCRIPT — PUBLIC PAGE CODE (600–699) — folder js/pages/
 
@@ -291,7 +292,7 @@ One file per group of public pages.
 | **745** | [`js/admin/partyfill.js`](../js/admin/partyfill.js) | Fill business or customer details from a GST certificate / PAN photo (read in the browser, checked by a person) | #538; used by #322 settings and bills | 6 KB |
 | **746** | [`js/admin/reviews.js`](../js/admin/reviews.js) | Reviews & ratings: approve, hide, remove, reply; review settings and the Highly rated rule | #332 #1056 | 8 KB |
 | **747** | [`js/admin/fonts.js`](../js/admin/fonts.js) | Fonts & typography: font library, checked uploads, usage checks, typography with live preview, presets, publish | #333 #1057 #541 | 37 KB |
-| **748** | [`js/admin/canvas.js`](../js/admin/canvas.js) | Free-layout editor: drag and resize (mouse, pen, finger), snap, align, layers, text, media, link tree, devices, undo | #733 #542 | 46 KB |
+| **748** | [`js/admin/canvas.js`](../js/admin/canvas.js) | Free-layout editor: drag and resize (mouse, pen, finger, two-finger pinch), snap, align, layers, text, media, link tree, devices, undo | #733 #542 | 46 KB |
 | **749** | [`js/admin/search.js`](../js/admin/search.js) | Admin search results page (admin screens plus permitted records) | #334 #543 #1058 | 0.5 KB |
 | **750** | [`js/admin/showcase.js`](../js/admin/showcase.js) | Gallery → Homepage slideshows: pick, order, timing, transition, preview, publish | #326 #545 #1043 | 6 KB |
 | **751** | [`js/admin/advance.js`](../js/admin/advance.js) | Advance: pop-up posts (add, edit, order, dates, publish, preview) and their timing | #336 #546 #1060 | 6 KB |

@@ -550,10 +550,20 @@ function wire(root) {
   });
   root.addEventListener('change', (ev) => { if (ev.target.tagName === 'SELECT' || ev.target.type === 'checkbox') drawPanel(); });
 
-  // Moving and resizing (mouse, pen or one finger)
+  // Moving and resizing (mouse, pen or one finger); two fingers on a chosen element make it larger or smaller.
   const stage = $('[data-stage]', root);
   let drag = null;
+  const pts = new Map();
+  const gap = () => { const [a, b] = [...pts.values()]; return Math.hypot(a.x - b.x, a.y - b.y) || 1; };
   stage.addEventListener('pointerdown', (ev) => {
+    if (ev.pointerType === 'touch') pts.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+    if (pts.size === 2 && E.sel.length === 1 && !ro() && free() && $('[data-dc]', root)) {
+      ev.preventDefault();
+      const rect = $('[data-dc]', root).getBoundingClientRect();
+      drag = { pinch: true, d0: gap(), rect, start: selected().map((e) => [e, { ...box(e) }]), moved: false };
+      try { stage.setPointerCapture(ev.pointerId); } catch { /* the finger already lifted */ }
+      return;
+    }
     if (ev.button > 0) return;
     if (!$('[data-dc]', root)) return;
     const h = ev.target.closest('[data-handle]');
@@ -572,6 +582,17 @@ function wire(root) {
     stage.setPointerCapture(ev.pointerId);
   });
   stage.addEventListener('pointermove', (ev) => {
+    if (pts.has(ev.pointerId)) pts.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+    if (drag?.pinch) {
+      if (pts.size < 2) return;
+      const k = Math.min(5, Math.max(0.2, gap() / drag.d0));
+      for (const [e, b0] of drag.start) {
+        const w = Math.max(1, b0.w * k); const h = Math.max(0.5, b0.h * k);
+        Object.assign(box(e), { x: r1(b0.x + (b0.w - w) / 2), y: r1(b0.y + (b0.h - h) / 2), w: r1(w), h: r1(h) });
+      }
+      drag.moved = true; css(); moveSelBoxes();
+      return;
+    }
     if (!drag) return;
     const dx = ((ev.clientX - drag.x) / drag.rect.width) * 100; const dy = ((ev.clientY - drag.y) / drag.rect.height) * 100;
     if (!drag.moved && Math.abs(ev.clientX - drag.x) + Math.abs(ev.clientY - drag.y) < 3) return;
@@ -579,7 +600,10 @@ function wire(root) {
     if (drag.handle) resize(drag, dx, dy, ev.shiftKey); else move(drag, dx, dy);
     css(); moveSelBoxes();
   });
-  const end = () => { if (!drag) return; const moved = drag.moved; drag = null; E.guides = []; moveSelBoxes(); if (moved) commit({ now: true }); };
+  const end = (ev) => {
+    pts.delete(ev.pointerId);
+    if (drag?.pinch && pts.size >= 2) return;
+    if (!drag) return; const moved = drag.moved; drag = null; E.guides = []; moveSelBoxes(); if (moved) commit({ now: true }); };
   stage.addEventListener('pointerup', end); stage.addEventListener('pointercancel', end);
   stage.addEventListener('dblclick', (ev) => { const n = ev.target.closest('[data-el]'); if (!n) return; E.sel = [n.dataset.el]; render(); $('[data-f="text"], [data-f="label"]', root)?.focus(); });
 

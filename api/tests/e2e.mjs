@@ -578,7 +578,7 @@ await step('collaborator: own posts only; changes and revocations apply at once;
 await step('website sections: each has its own permission; Full access never reaches administrator-only settings', async () => {
   const cat = ok(await manage(boss, { action: 'catalog' }));
   const web = cat.filter((c) => c.group === 'Website management').map((c) => c.label);
-  assert.deepEqual(web, ['Site & Contact', 'Colours & Logo', 'Navigation', 'Footer', 'Homepage', 'About', 'Founding Story', 'Founder', 'Fellowship Page', 'Homepage Design Studio',
+  assert.deepEqual(web, ['Site & Contact', 'Colours & Logo', 'Navigation', 'Footer', 'Homepage', 'About', 'Founding Story', 'Founder', 'Fellowship Page', 'Design Studio (homepage, Artwork and Gallery pages)',
     'Fonts & Typography', 'Privacy & Terms', 'Support Contacts (on Bills)', 'Bills: Letterhead, GST, PAN & Bank Account', 'Import Starter Content']);
   assert.equal(JSON.stringify(cat).includes('publish'), false, 'publishing is never a staff permission');
   ok(await boss.from('site_settings').upsert([{ key: 'page:home', value: { title: 'Welcome', hero_images: ['media/a.jpg'] } }, { key: 'nav', value: [{ label: 'Home', href: 'index.html' }] }]));
@@ -3075,6 +3075,66 @@ await step('advance pop-ups: only the administrator writes them; visitors get pu
   assert.ok((await alice.from('site_settings').upsert({ key: 'advance', value: {} })).error, 'only the administrator sets it');
   ok(await boss.from('site_settings').delete().eq('key', 'advance'));
   for (const p of [live, draft, ended, later]) ok(await boss.from('advance_posts').delete().eq('id', p.id));
+});
+
+await step('Edit Page Design: the Artwork and Gallery pages keep their records; only safe values; staff draft, the administrator publishes', async () => {
+  const pageDesign = async (k) => ok(await anon.from('site_settings').select('value').eq('key', k).single()).value;
+  const dirty = { sections: [
+    { id: 'hero', type: 'builtin', key: 'hero', content: { eyebrow: 'Founders’ Artwork', title: '<b>Three</b> ways', text: 'Plain', html: '<i>x</i>' }, style: { surface: 'dark' } },
+    { id: 'opening', type: 'builtin', key: 'opening' },
+    { id: 'listing', type: 'builtin', key: 'listing', hidden: true, content: { title: 'Rewritten records' }, style: { surface: 'parchment', pad_top: 99 } },
+    { id: 'listing2', type: 'builtin', key: 'listing' },
+    { id: 'pic', type: 'image', content: { src: 'assets/images/works/ruin.jpg', alt: 'Ruin', title: 'From the studio' } },
+    { id: 'free', type: 'canvas', content: { elements: [{ id: 'e1', type: 'text', text: 'Hello', box: { d: { x: 10, y: 10, w: 40, h: 20 } } }] } },
+  ],
+  // edits made by clicking elements on the page
+  edits: [
+    { sec: 'hero', sel: 'div.wrap > h1', one: true, text: '  Rewritten  ', s: { color: '#7a1f2b', font: 'sans', size: 999, weight: 650, dx: 40, dy: -12, evil: 'x', bg: 'red;}' }, m: { dy: 8, color: '#000' } },
+    { sec: 'listing', sel: 'section.section > div.wrap > div.grid > a.work-card > h3', one: true, text: 'A different artwork title', src: 'assets/images/works/ruin.jpg', s: { upper: true } },
+    { sec: 'hero', sel: 'h1 { } body', s: { color: '#000' } },
+    { sec: 'hero', sel: 'div.wrap > p:hover', s: { color: '#000' } },
+    { sec: 'nowhere', sel: 'h1', s: { color: '#000' } },
+    { sec: 'pic', sel: 'img', one: true, src: 'javascript:alert(1)', s: { radius: 12 } },
+  ] };
+  for (const key of ['design:artworks', 'design:gallery']) {
+    ok(await boss.from('site_settings').upsert({ key, value: dirty }));
+    const d = await pageDesign(key);
+    assert.deepEqual(d.sections.map((x) => x.id), ['hero', 'listing', 'pic', 'free'], `${key}: homepage sections and duplicates are dropped`);
+    const [hero, list] = d.sections;
+    assert.deepEqual(hero.content, { eyebrow: 'Founders’ Artwork', title: '<b>Three</b> ways', text: 'Plain' }, 'the heading keeps plain wording only (the page writes it as text)');
+    assert.equal(list.hidden, false, 'the records part of the page can never be hidden');
+    assert.deepEqual(list.content, [], 'nor rewritten');
+    assert.equal(list.style.surface, 'parchment'); assert.equal(list.style.pad_top, 20, 'but it can be restyled');
+    assert.deepEqual(d.edits, [
+      { sec: 'hero', sel: 'div.wrap > h1', s: { color: '#7a1f2b', font: 'sans', size: 240, weight: 700, dx: 40, dy: -12 }, m: { dy: 8 }, one: true, text: 'Rewritten' },
+      { sec: 'listing', sel: 'section.section > div.wrap > div.grid > a.work-card > h3', s: { upper: true } },
+      { sec: 'pic', sel: 'img', s: { radius: 12 }, one: true },
+    ], 'element edits: only known looks; never CSS text or odd selectors; the records keep their own wording and pictures');
+    const v = ok(await review(boss, { action: 'versions', kind: 'site_settings', target_id: key }));
+    assert.ok(v.length >= 1, 'every published version is kept');
+  }
+  // the homepage design does not accept the pages' own sections
+  const home = await homeDesign();
+  ok(await boss.from('site_settings').upsert({ key: 'design:home', value: { ...home, sections: [...home.sections, { id: 'listing', type: 'builtin', key: 'listing' }] } }));
+  assert.ok(!(await homeDesign()).sections.some((x) => x.id === 'listing'));
+  ok(await boss.from('site_settings').upsert({ key: 'design:home', value: home }));
+  // staff: need the permission, draft only; pictures need design.media; the administrator approves
+  const pub = await pageDesign('design:gallery');
+  const save = (c, data) => drafts(c, { action: 'save', kind: 'site_settings', op: 'update', target_id: 'design:gallery', data });
+  ok(await manage(boss, { action: 'update', user_id: ninaId, category: 'design', actions: [] }));
+  await denied(save(nina, pub), 'needs the Design Studio permission');
+  ok(await manage(boss, { action: 'update', user_id: ninaId, category: 'design', actions: ['design.view', 'design.edit'] }));
+  await denied(nina.from('site_settings').upsert({ key: 'design:gallery', value: pub }), 'staff never write the live page design');
+  const pic = copy(pub); pic.sections[2].content.src = 'assets/images/works/strata-of-becoming.jpg';
+  await denied(save(nina, pic), 'changing pictures needs design.media');
+  const mine = copy(pub); mine.sections[0].content.title = 'Surfaces, seen closely.';
+  const rev = ok(await save(nina, mine)).revision;
+  assert.equal((await pageDesign('design:gallery')).sections[0].content.title, '<b>Three</b> ways', 'a draft changes nothing live');
+  ok(await drafts(nina, { action: 'submit', id: rev.id }));
+  ok(await review(boss, { action: 'approve', id: rev.id }));
+  assert.equal((await pageDesign('design:gallery')).sections[0].content.title, 'Surfaces, seen closely.', 'approved and published');
+  ok(await manage(boss, { action: 'update', user_id: ninaId, category: 'design', actions: [] }));
+  ok(await boss.from('site_settings').delete().in('key', ['design:artworks', 'design:gallery']));
 });
 
 console.log(`${passed} checks passed`);

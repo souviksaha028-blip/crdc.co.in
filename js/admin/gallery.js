@@ -10,13 +10,13 @@
    ========================================================================== */
 import { $, $$, esc, url, thumb, toast, showError } from '../components.js';
 import { invoke } from '../database.js';
-import { area, setActions } from './shell.js';
+import { ctx, area, setActions } from './shell.js';
 
 let data = { items: [], facets: { groups: [], categories: [], artists: [], projects: [] } };
 let canEdit = false;
 const filter = { group: '', category: '', artist: '', project: '', hidden: 'all' };
 const TABS = [['pictures', 'Pictures'], ['showcase', 'Homepage slideshows']];
-const tabs = (cur) => `<nav class="admin-tabs" aria-label="Gallery">${TABS.map(([k, l]) => `<a href="?tab=${k}" class="${k === cur ? 'is-active' : ''}" ${k === cur ? 'aria-current="page"' : ''}>${esc(l)}</a>`).join('')}</nav>`;
+const tabs = (cur) => `<nav class="admin-tabs" aria-label="Gallery">${TABS.map(([k, l]) => `<a href="?tab=${k}" class="${k === cur ? 'is-active' : ''}" ${k === cur ? 'aria-current="page"' : ''}>${esc(l)}</a>`).join('')}${ctx.isAdmin() || ctx.can('design.view') ? `<a class="admin-tab-design" href="${url('admin/design.html?page=gallery')}">Edit Page Design</a>` : ''}</nav>`;
 
 async function load() {
   const r = await invoke('gallery', { action: 'admin_list', group: filter.group, category: filter.category, artist: filter.artist, project: filter.project, limit: 2000 });

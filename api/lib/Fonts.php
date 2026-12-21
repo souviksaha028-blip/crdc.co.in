@@ -156,6 +156,8 @@ final class Fonts
         return match ($key) {
             self::TYPO_KEY => 'Website typography (or one of its saved presets)',
             Design::KEY => 'Homepage design',
+            'design:artworks' => 'Artwork page design',
+            'design:gallery' => 'Gallery page design',
             default => 'Website setting “' . $key . '”',
         };
     }

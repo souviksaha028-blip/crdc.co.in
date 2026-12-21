@@ -174,7 +174,7 @@ final class Hooks
         $key = $row['key'] ?? null;
         $v = $row['value'] ?? [];
         $v = is_string($v) ? json_decode($v, true) : $v;
-        if ($key === Design::KEY) $row['value'] = Design::clean($v);
+        if (is_string($key) && Design::isKey($key)) $row['value'] = Design::clean($v, Design::pageOf($key));   // homepage, Artwork and Gallery designs
         elseif ($key === Fonts::TYPO_KEY) $row['value'] = Fonts::cleanTypography($v);   // only real weights and styles
         elseif ($key === Fonts::KEY) $row['value'] = Fonts::manifest();                // the font list is always the server's own
         elseif ($key === Sessions::KEY) $row['value'] = Sessions::clean($v);           // inactivity sign-out: 5 to 480 minutes

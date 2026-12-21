@@ -16,12 +16,21 @@ import { $, $$, esc, url, toast, showError, confirmDialog, dialog } from '../com
 import { getSetting, saveSetting, invoke, listArtworkCategories, listArtworkSeries } from '../database.js';
 import { ctx, area, setActions } from './shell.js';
 import { drafts, review, usesDrafts, openDraft, draftBar, draftButtons, wireDraft, historyPanel, statusPill, logVisit } from './review.js';
-import { BUILTIN, FEEDS, TYPES, SURFACES, defaultDesign, sectionLabel, isColor, safeUrl } from '../design.js';
+import { PAGES, NEVER_HIDDEN, builtinsOf, FEEDS, TYPES, SURFACES, defaultDesign, sectionLabel as label0, isColor, safeUrl } from '../design.js';
 import { openColorPicker, contrast } from './colorpicker.js';
 import { fontChoices } from '../typography.js';
 
-const KEY = 'design:home';
-const LOCAL = 'crdc-design-work';
+/** Which page is being designed: the homepage, or (Edit Page Design) the Artwork or Gallery page. */
+const PAGE = PAGES[new URLSearchParams(location.search).get('page')] ? new URLSearchParams(location.search).get('page') : 'home';
+const P = PAGES[PAGE];
+const HOME = PAGE === 'home';
+const KEY = P.key;
+const LOCAL = HOME ? 'crdc-design-work' : `crdc-design-work:${PAGE}`;
+const sectionLabel = (s) => label0(s, PAGE);
+/** "Homepage section" / "Artwork page section" */
+const OWN = `${P.name} section`;
+const pageName = P.name.toLowerCase();
+const neverHidden = (s) => !HOME && s.type === 'builtin' && NEVER_HIDDEN.includes(s.key);
 const DEVICES = { desktop: [1366, 'Desktop'], tablet: [834, 'Tablet'], mobile: [390, 'Mobile'] };
 const THEME_COLORS = [['bg', 'Page background'], ['heading', 'Headings'], ['text', 'Body text'], ['muted', 'Quiet text'], ['accent', 'Accent (numbers, small marks)'],
   ['button_bg', 'Button'], ['button_text', 'Button text'], ['button_hover_bg', 'Button on hover'], ['button_hover_text', 'Button text on hover'],
@@ -34,6 +43,11 @@ const POSITIONS = [['center', 'Centre'], ['top', 'Top'], ['bottom', 'Bottom'], [
 const EXAMPLES = ['Create an elegant art museum homepage', 'Use dark navy, antique gold and warm ivory', 'Make the homepage feel calm and minimal, with more space between sections',
   'Put the Daily Journal and student work near the top', 'Give the opening a darker, more dramatic look'];
 
+/** The page headings as written in the pages (shown as placeholders). */
+const HERO_DEFAULT = {
+  artworks: { eyebrow: 'Artworks', title: 'Works that keep the record of their making.', text: 'Original works with certificates of authenticity. Prices on request unless shown.' },
+  gallery: { eyebrow: 'Gallery', title: 'Surfaces, close enough to touch.', text: 'Select any image to view it full screen.' },
+};
 const clone = (v) => JSON.parse(JSON.stringify(v));
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const get = (o, path) => path.split('.').reduce((x, k) => (x == null ? undefined : x[k]), o);
@@ -61,10 +75,11 @@ const sec = () => S.work.sections.find((s) => s.id === S.selected) || null;
 
 // ================================================================= render --
 export async function render() {
-  logVisit('admin/design.html', 'design');
+  logVisit(HOME ? 'admin/design.html' : `admin/design.html?page=${PAGE}`, 'design');
+  if (!HOME) { document.title = `Edit Page Design: ${P.name} — CRDC`; const h = $('[data-admin-title]'); if (h) h.textContent = `Edit Page Design: ${P.name}`; }
   const [live, fonts] = await Promise.all([getSetting(KEY).catch(() => ({})), getSetting('fonts').catch(() => ({}))]);
   fontManifest = fonts;
-  S.live = normal(live?.sections?.length ? live : defaultDesign());
+  S.live = normal(live?.sections?.length ? live : defaultDesign(PAGE));
   S.work = clone(S.live);
 
   const revId = new URLSearchParams(location.search).get('revision');
@@ -95,24 +110,27 @@ export async function render() {
       <div class="seg" role="group" aria-label="Undo"><button type="button" data-undo title="Undo (Ctrl+Z)">Undo</button><button type="button" data-redo title="Redo (Ctrl+Shift+Z)">Redo</button></div>
       <span class="small muted" data-state></span>
       <span class="studio-grow"></span>
+      <button type="button" class="btn small ghost" data-full aria-pressed="false" title="Use the whole screen for the page">Full screen</button>
+      <label class="studio-page small">Page <select data-page-switch aria-label="Page to design">${Object.entries(PAGES).map(([k, x]) => `<option value="${k}" ${k === PAGE ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>
       ${ctx.isAdmin() ? '<button type="button" class="btn small ghost" data-history>Version history</button>' : ''}
-      <a class="btn small ghost" href="${url('index.html')}" target="_blank" rel="noopener">Open live homepage ↗</a>
+      <a class="btn small ghost" href="${url(P.file)}" target="_blank" rel="noopener">Open live ${esc(pageName)} ↗</a>
       <span data-main-actions class="flex"></span>
     </div>
     <div data-banner></div>
     <div class="studio-body">
       <aside class="studio-panel">
-        <div class="studio-tabs" role="tablist">${[['sections', 'Sections'], ['edit', 'Edit section'], ['theme', 'Colours & fonts'], ['ai', 'AI assistant']].map(([k, l]) => `<button type="button" role="tab" data-tab="${k}">${l}</button>`).join('')}</div>
+        <div class="studio-tabs" role="tablist">${[['sections', 'Sections'], ['item', 'Selected item'], ['edit', 'Edit section'], ['theme', 'Colours & fonts'], ...(HOME ? [['ai', 'AI assistant']] : [])].map(([k, l]) => `<button type="button" role="tab" data-tab="${k}">${l}</button>`).join('')}</div>
         <div class="studio-pane" data-pane></div>
       </aside>
-      <div class="studio-stage" data-stage><div class="studio-device" data-devicebox><iframe title="Homepage preview" data-frame src="${url('index.html')}?design-preview=1"></iframe></div></div>
+      <div class="studio-stage" data-stage><div class="studio-device" data-devicebox><iframe title="${esc(P.name)} preview" data-frame src="${url(P.file)}?design-preview=1"></iframe></div></div>
     </div></div>`;
 
   const frame = $('[data-frame]');
   window.addEventListener('message', (e) => {
     if (e.origin !== location.origin || e.source !== frame.contentWindow) return;
     if (e.data?.type === 'crdc-design-ready') { S.frameReady = true; push(); }
-    if (e.data?.type === 'crdc-design-select') { S.selected = e.data.id; S.tab = 'edit'; draw(); push(); }
+    if (e.data?.type === 'crdc-design-select') { S.selected = e.data.id; S.item = null; S.tab = 'edit'; draw(); push(); }
+    if (e.data?.type?.startsWith('crdc-design-') && e.data.type !== 'crdc-design-ready' && e.data.type !== 'crdc-design-select') onPage(e.data);
   });
   new ResizeObserver(fit).observe($('[data-stage]'));
   wire();
@@ -126,14 +144,16 @@ function normal(d) {
   const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
   const o = clone(d || {});
   o.theme = obj(o.theme); o.theme.colors = obj(o.theme.colors); o.palettes = Array.isArray(o.palettes) ? o.palettes : []; o.lock_theme = !!o.lock_theme;
+  o.edits = (Array.isArray(o.edits) ? o.edits : []).filter((e) => e && typeof e === 'object').map((e) => ({ ...e, s: obj(e.s), m: obj(e.m) }));
   o.sections = (o.sections || []).map((s) => {
     const x = { hidden: false, locked: false, ...s, content: obj(s.content), style: obj(s.style) };
+    if (neverHidden(x)) x.hidden = false;
     if ('bg' in x.style) x.style.bg = obj(x.style.bg);
     if ('colors' in x.style) x.style.colors = obj(x.style.colors);
     return x;
   });
-  // Homepage sections that are not in the design yet (new ones) are offered at the end.
-  for (const [k] of BUILTIN) if (!o.sections.some((s) => s.type === 'builtin' && s.key === k)) o.sections.push({ id: k, type: 'builtin', key: k, hidden: false, locked: false, content: {}, style: {} });
+  // The page's own sections that are not in the design yet (new ones) are offered at the end.
+  for (const [k] of builtinsOf(PAGE)) if (!o.sections.some((s) => s.type === 'builtin' && s.key === k)) o.sections.push({ id: k, type: 'builtin', key: k, hidden: false, locked: false, content: {}, style: {} });
   return o;
 }
 
@@ -142,7 +162,7 @@ function push(scroll = false) {
   const f = $('[data-frame]');
   if (!S.frameReady || !f?.contentWindow) return;
   const d = S.showing === 'proposal' && S.proposal ? S.proposal.design : S.work;
-  f.contentWindow.postMessage({ type: 'crdc-design', design: d, selected: S.showing === 'proposal' ? null : S.selected, scroll }, location.origin);
+  f.contentWindow.postMessage({ type: 'crdc-design', design: d, selected: S.showing === 'proposal' ? null : S.selected, item: S.item && S.showing !== 'proposal' ? tgt() : null, scroll }, location.origin);
 }
 function fit() {
   const stage = $('[data-stage]'); const box = $('[data-devicebox]'); if (!stage || !box) return;
@@ -157,6 +177,7 @@ function fit() {
 let timer = null;
 /** Record a change: preview at once, undo step after a pause, kept in this browser. */
 function changed({ redraw = false, scroll = false } = {}) {
+  prune();
   clearTimeout(timer);
   timer = setTimeout(() => {
     const snap = JSON.stringify(S.work);
@@ -179,7 +200,7 @@ const dirty = () => !same(S.work, S.rev?.data ? normal(S.rev.data) : S.live);
 
 function state() {
   const el = $('[data-state]'); if (!el) return;
-  el.textContent = S.reviewing ? 'Reviewing a submitted design' : dirty() ? (ctx.isAdmin() ? 'Unpublished changes (kept in this browser)' : 'Unsaved changes (kept in this browser)') : ctx.isAdmin() ? 'Same as the live homepage' : S.rev ? 'Same as your saved draft' : 'Same as the live homepage';
+  el.textContent = S.reviewing ? 'Reviewing a submitted design' : dirty() ? (ctx.isAdmin() ? 'Unpublished changes (kept in this browser)' : 'Unsaved changes (kept in this browser)') : ctx.isAdmin() ? `Same as the live ${pageName}` : S.rev ? 'Same as your saved draft' : `Same as the live ${pageName}`;
   $('[data-undo]').disabled = S.undo.length < 2; $('[data-redo]').disabled = !S.redo.length;
 }
 
@@ -188,7 +209,7 @@ function draw() {
   $$('[data-tab]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === S.tab)));
   $$('[data-device]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.device === S.device)));
   const pane = $('[data-pane]');
-  pane.innerHTML = S.tab === 'sections' ? sectionsPane() : S.tab === 'edit' ? editPane() : S.tab === 'theme' ? themePane() : aiPane();
+  pane.innerHTML = S.tab === 'sections' ? sectionsPane() : S.tab === 'item' ? itemPane() : S.tab === 'edit' ? editPane() : S.tab === 'theme' ? themePane() : aiPane();
   banner(); actions(); state();
   if (!S.undo.length) S.undo.push(JSON.stringify(S.work));
 }
@@ -201,7 +222,7 @@ function banner() {
       ${S.reviewing.author_comment ? `<p class="draft-feedback"><strong>Note:</strong> ${esc(S.reviewing.author_comment)}</p>` : ''}</div>`);
   } else if (usesDrafts()) parts.push(draftBar(S.rev));
   if (S.restoredLocal) parts.push('<p class="notice info small">Your unsaved changes from earlier were kept in this browser and are shown. <button type="button" class="link" data-drop-local>Discard them</button></p>');
-  if (!canEdit()) parts.push('<p class="notice info small">You can look at the homepage design. Changing it needs “Homepage Design Studio: edit” from the administrator.</p>');
+  if (!canEdit()) parts.push(`<p class="notice info small">You can look at the ${esc(pageName)} design. Changing it needs “Design Studio: edit” from the administrator.</p>`);
   b.innerHTML = parts.join('');
 }
 
@@ -230,10 +251,10 @@ function sectionsPane() {
     const lockedForMe = s.locked && !ctx.isAdmin();
     return `<li class="ds-row ${s.id === S.selected ? 'is-on' : ''} ${s.hidden ? 'is-hidden' : ''}" data-row="${esc(s.id)}" draggable="${canEdit() && !S.reviewing ? 'true' : 'false'}">
       <span class="ds-grip" aria-hidden="true">⋮⋮</span>
-      <button type="button" class="ds-name" data-select="${esc(s.id)}"><strong>${esc(sectionLabel(s))}</strong><span class="small muted">${s.type === 'builtin' ? 'Homepage section' : esc(TYPES[s.type])}${s.hidden ? ' · hidden' : ''}${s.locked ? ' · locked' : ''}</span></button>
+      <button type="button" class="ds-name" data-select="${esc(s.id)}"><strong>${esc(sectionLabel(s))}</strong><span class="small muted">${s.type === 'builtin' ? esc(OWN) : esc(TYPES[s.type])}${s.hidden ? ' · hidden' : ''}${s.locked ? ' · locked' : ''}</span></button>
       <span class="ds-tools">
         ${canEdit() && !S.reviewing ? `<button type="button" class="icon-btn" data-move="-1" ${i === 0 ? 'disabled' : ''} aria-label="Move up" title="Move up">↑</button><button type="button" class="icon-btn" data-move="1" ${i === S.work.sections.length - 1 ? 'disabled' : ''} aria-label="Move down" title="Move down">↓</button>` : ''}
-        ${editable(s) ? `<button type="button" class="icon-btn" data-hide aria-label="${s.hidden ? 'Show' : 'Hide'}" title="${s.hidden ? 'Show on the homepage' : 'Hide from the homepage'}">${s.hidden ? '◌' : '●'}</button>` : ''}
+        ${editable(s) && !neverHidden(s) ? `<button type="button" class="icon-btn" data-hide aria-label="${s.hidden ? 'Show' : 'Hide'}" title="${s.hidden ? `Show on the ${esc(pageName)}` : `Hide from the ${esc(pageName)}`}">${s.hidden ? '◌' : '●'}</button>` : ''}
         ${editable(s) && s.type !== 'builtin' ? '<button type="button" class="icon-btn" data-dup aria-label="Duplicate" title="Duplicate">⧉</button><button type="button" class="icon-btn" data-del aria-label="Remove" title="Remove">×</button>' : ''}
         ${ctx.isAdmin() && !S.reviewing ? `<button type="button" class="icon-btn ${s.locked ? 'is-on' : ''}" data-lock aria-label="${s.locked ? 'Unlock' : 'Lock'}" title="${s.locked ? 'Locked: staff cannot change it' : 'Lock so staff cannot change it'}">${s.locked ? '🔒' : '🔓'}</button>` : lockedForMe ? '<span title="Locked by the administrator">🔒</span>' : ''}
       </span></li>`;
@@ -242,7 +263,8 @@ function sectionsPane() {
     <ol class="ds-list-rows" data-rows>${rows}</ol>
     ${canEdit() && !S.reviewing ? `<div class="mt-1"><p class="eyebrow mb-0">Add a section</p><div class="flex wrap-gap">${Object.entries(TYPES).map(([k, l]) => `<button type="button" class="btn small ghost" data-add="${k}">+ ${esc(l)}</button>`).join('')}</div></div>` : ''}
     ${S.removed.length ? `<div class="mt-1"><p class="eyebrow mb-0">Removed in this session</p><ul class="plain-list">${S.removed.map((s, i) => `<li class="flex between"><span>${esc(sectionLabel(s))}</span><button type="button" class="btn small ghost" data-restore="${i}">Restore</button></li>`).join('')}</ul></div>` : ''}
-    ${canEdit() && !S.reviewing ? '<p class="small muted mt-1">The homepage’s own sections cannot be removed or duplicated; hide them instead. Their wording and pictures are edited in Settings → Homepage.</p>' : ''}`;
+    ${canEdit() && !S.reviewing ? (HOME ? '<p class="small muted mt-1">The homepage’s own sections cannot be removed or duplicated; hide them instead. Their wording and pictures are edited in Settings → Homepage.</p>'
+    : `<p class="small muted mt-1">The page’s own sections cannot be removed or duplicated. The artworks and pictures always come from their records (Artwork Management, Gallery): prices, artists, series, availability and pictures are never changed here, and that part of the page cannot be hidden.</p>`) : ''}`;
 }
 
 // ---------------------------------------------------------------- edit --
@@ -266,7 +288,7 @@ function mediaPick(k, v, label, kind = 'image') {
     ${ok ? `<div class="flex"><button type="button" class="btn small ghost" data-upload="${k}" data-kind="${kind}">${v ? 'Replace' : 'Upload'}${kind === 'image' ? ' & edit' : ''}</button>
       ${v && kind === 'image' ? `<button type="button" class="btn small ghost" data-reedit="${k}">Edit in Creative Editor</button>` : ''}
       ${v ? `<button type="button" class="link small" data-clear="${k}">Remove</button>` : ''}</div>
-      <input data-k="${k}" data-url value="${esc(v || '')}" placeholder="${kind === 'video' ? 'or paste a YouTube / Vimeo link or a file address' : 'or paste an image address'}">` : '<small class="muted">Changing pictures needs “Homepage Design Studio: pictures and videos”.</small>'}</div>`;
+      <input data-k="${k}" data-url value="${esc(v || '')}" placeholder="${kind === 'video' ? 'or paste a YouTube / Vimeo link or a file address' : 'or paste an image address'}">` : '<small class="muted">Changing pictures needs “Design Studio: pictures and videos”.</small>'}</div>`;
 }
 
 function editPane() {
@@ -275,7 +297,7 @@ function editPane() {
   const ro = !editable(s);
   const subs = [['content', 'Content'], ['layout', 'Layout & spacing'], ['background', 'Background'], ['colours', 'Colours']];
   return `<div class="ds-edit ${ro ? 'is-readonly' : ''}"><h2 class="h5 mb-0">${esc(sectionLabel(s))}</h2>
-    <p class="small muted">${s.type === 'builtin' ? 'Homepage section' : esc(TYPES[s.type])}${s.locked ? ' · locked by the administrator' : ''}</p>
+    <p class="small muted">${s.type === 'builtin' ? esc(OWN) : esc(TYPES[s.type])}${s.locked ? ' · locked by the administrator' : ''}</p>
     ${ro && canEdit() && !S.reviewing ? '<p class="notice info small">The administrator locked this section. You can look, but not change it.</p>' : ''}
     <div class="studio-subtabs">${subs.map(([k, l]) => `<button type="button" data-sub="${k}" aria-selected="${S.sub === k}">${l}</button>`).join('')}</div>
     <fieldset ${ro ? 'disabled' : ''} class="ds-fields">${S.sub === 'content' ? contentFields(s) : S.sub === 'layout' ? layoutFields(s) : S.sub === 'background' ? bgFields(s) : colourFields(s.style?.colors || {}, SECTION_COLORS, 'style.colors')}</fieldset></div>`;
@@ -295,6 +317,14 @@ function contentFields(s) {
   const words = field('Small heading', input('content.eyebrow', c.eyebrow)) + field('Heading', input('content.title', c.title)) + field('Text', area_('content.text', c.text, 5), 'Plain text. A blank line starts a new paragraph.');
   switch (s.type) {
     case 'builtin':
+      if (!HOME && s.key === 'hero') {
+        const d = HERO_DEFAULT[PAGE] || {};
+        return `${label}<p class="small">The heading at the top of the page. Leave a box empty to keep the wording shown in grey.</p>`
+          + field('Small heading', input('content.eyebrow', c.eyebrow, `placeholder="${esc(d.eyebrow || '')}" maxlength="120"`))
+          + field('Heading', input('content.title', c.title, `placeholder="${esc(d.title || '')}" maxlength="300"`))
+          + field('Text', area_('content.text', c.text, 3).replace('<textarea', `<textarea placeholder="${esc(d.text || '')}" maxlength="1000"`), 'Plain text.');
+      }
+      if (!HOME) return `${label}<p class="small">The ${PAGE === 'artworks' ? 'Founders’ Artwork categories, series and works' : 'gallery pictures and their filters'}, drawn from the records. Here you set its place, spacing, background, colours and fonts. What it shows is edited in ${PAGE === 'artworks' ? `<a href="${url('admin/artworks.html')}">Artwork Management</a>` : `<a href="${url('admin/gallery.html')}">Gallery</a>`}.</p>`;
       return `${label}<p class="small">This is one of the homepage’s own sections. Its wording and pictures are edited in ${ctx.isAdmin() || ctx.can('web_home.edit') ? `<a href="${url('admin/settings.html')}">Settings → Homepage</a>` : 'Settings → Homepage'}; here you set its place, spacing, background and colours.</p>`;
     case 'text':
       return label + words + field('Text size', select('content.size', c.size || 'normal', [['normal', 'Normal'], ['large', 'Large'], ['display', 'Display (very large heading)']])) + buttonsFields(c);
@@ -358,7 +388,7 @@ function bgFields(s) {
 }
 
 function colourFields(c, list, base) {
-  return `<p class="small muted">Empty colours keep the homepage’s own design.</p><div class="cp-fields">${list.map(([k, l]) => colourBtn(`${base}.${k}`, c[k], l)).join('')}</div>${contrastNotes(c)}`;
+  return `<p class="small muted">Empty colours keep the page’s own design.</p><div class="cp-fields">${list.map(([k, l]) => colourBtn(`${base}.${k}`, c[k], l)).join('')}</div>${contrastNotes(c)}`;
 }
 function contrastNotes(c) {
   const notes = [];
@@ -373,7 +403,7 @@ function themePane() {
   const t = S.work.theme; const ro = !themeEditable();
   return `<div class="${ro ? 'is-readonly' : ''}">${ro && canEdit() && !S.reviewing ? '<p class="notice info small">The administrator locked the colours and fonts.</p>' : ''}
     <fieldset ${ro ? 'disabled' : ''} class="ds-fields">
-    <p class="small muted">These apply to the whole homepage. A section’s own colours (Edit section → Colours) win over these.</p>
+    <p class="small muted">These apply to the whole ${esc(pageName)}. A section’s own colours (Edit section → Colours) win over these.</p>
     <div class="cp-fields">${THEME_COLORS.map(([k, l]) => colourBtn(`theme.colors.${k}`, t.colors?.[k], l)).join('')}</div>${contrastNotes(t.colors || {})}
     ${field('Heading font', `<select data-tk="heading_font">${FONTS().map(([o, l]) => `<option value="${o}" ${(t.heading_font || '') === o ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`)}
     ${field('Body font', `<select data-tk="body_font">${FONTS().map(([o, l]) => `<option value="${o}" ${(t.body_font || '') === o ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`)}
@@ -390,7 +420,7 @@ function aiPane() {
   const a = S.ai;
   if (!a) { loadAi(); return '<p class="muted">Loading…</p>'; }
   if (!a.configured) return `<p class="notice info">The AI design assistant is not set up yet.${ctx.isAdmin() ? ' Add a Claude or OpenAI API key to the server settings file (crdc-config.php, outside public_html): <code>\'anthropic\' => [\'api_key\' => \'sk-ant-…\']</code> or <code>\'ai\' => [\'api_key\' => \'sk-…\']</code>. The key stays on the server; it is never sent to browsers.' : ' The administrator needs to add a Claude or OpenAI API key to the server settings.'}</p>`;
-  if (!canAi()) return '<p class="notice info">Using the AI design assistant needs “AI design assistant” in Homepage Design Studio, from the administrator.</p>';
+  if (!canAi()) return '<p class="notice info">Using the AI design assistant needs “AI design assistant” in Design Studio, from the administrator.</p>';
   const p = S.proposal;
   return `<p class="small muted">Describe the homepage you want. The assistant (${esc(a.model)}) proposes layout, colours, fonts, backgrounds and spacing. You see it in the preview first; nothing changes until you apply it${ctx.isAdmin() ? ' and publish' : ', save it and the administrator approves it'}.</p>
     ${p ? `<div class="ds-proposal"><p class="eyebrow mb-0">Proposal</p><p>${esc(p.summary)}</p>
@@ -417,16 +447,21 @@ function wire() {
       const dev = t.closest('[data-device]'); if (dev) { S.device = dev.dataset.device; draw(); fit(); return; }
       if (t.closest('[data-undo]')) return undo('undo');
       if (t.closest('[data-redo]')) return undo('redo');
-      if (t.closest('[data-history]')) return historyPanel('site_settings', KEY, { title: 'Homepage design: version history', onRestored: () => location.reload() });
+      if (t.closest('[data-history]')) return historyPanel('site_settings', KEY, { title: `${P.name} design: version history`, onRestored: () => location.reload() });
       if (t.closest('[data-drop-local]')) { localStorage.removeItem(LOCAL); location.reload(); return; }
       const sub = t.closest('[data-sub]'); if (sub) { S.sub = sub.dataset.sub; return draw(); }
+      const full = t.closest('[data-full]');
+      if (full) { const on = !$('.studio').classList.contains('is-full'); $('.studio').classList.toggle('is-full', on); document.body.classList.toggle('studio-full', on); full.setAttribute('aria-pressed', String(on)); full.textContent = on ? 'Exit full screen' : 'Full screen'; return setTimeout(fit, 50); }
+      const scope = t.closest('[data-scope]'); if (scope) { S.allLike = scope.dataset.scope === 'all'; draw(); return push(); }
+      if (t.closest('[data-item-home]')) { const e = curEdit(); if (e) { delete e[devKey()].dx; delete e[devKey()].dy; } return changed({ redraw: true }); }
+      if (t.closest('[data-item-reset]')) { const e = curEdit(); if (e) S.work.edits.splice(S.work.edits.indexOf(e), 1); return changed({ redraw: true }); }
       const selb = t.closest('[data-select]'); if (selb) { S.selected = selb.dataset.select; S.tab = 'edit'; draw(); return push(true); }
       const row = t.closest('[data-row]');
       if (row) {
         const i = S.work.sections.findIndex((s) => s.id === row.dataset.row); const s = S.work.sections[i];
         const mv = t.closest('[data-move]');
         if (mv) { const j = i + +mv.dataset.move; if (j < 0 || j >= S.work.sections.length) return; S.work.sections.splice(j, 0, S.work.sections.splice(i, 1)[0]); S.selected = s.id; return changed({ redraw: true, scroll: true }); }
-        if (t.closest('[data-hide]')) { s.hidden = !s.hidden; return changed({ redraw: true }); }
+        if (t.closest('[data-hide]')) { if (neverHidden(s)) return; s.hidden = !s.hidden; return changed({ redraw: true }); }
         if (t.closest('[data-lock]')) { s.locked = !s.locked; return changed({ redraw: true }); }
         if (t.closest('[data-dup]')) { const c = clone(s); c.id = newId(s.type); c.locked = false; c.label = `${sectionLabel(s)} (copy)`; S.work.sections.splice(i + 1, 0, c); S.selected = c.id; return changed({ redraw: true, scroll: true }); }
         if (t.closest('[data-del]')) {
@@ -479,11 +514,11 @@ function wire() {
       if (t.closest('[data-publish]')) return publish();
       if (t.closest('[data-reset]')) {
         if (!dirty()) return toast('Nothing to undo: this is the live design.');
-        if (!(await confirmDialog('Go back to the live homepage design?', 'Your unpublished changes are thrown away.', 'Go back'))) return;
+        if (!(await confirmDialog(`Go back to the live ${pageName} design?`, 'Your unpublished changes are thrown away.', 'Go back'))) return;
         S.work = clone(S.live); localStorage.removeItem(LOCAL); S.restoredLocal = false; return changed({ redraw: true });
       }
       if (t.closest('[data-rv-approve]')) {
-        if (!(await confirmDialog('Approve and publish this design?', 'The homepage changes for every visitor. The current design stays in the version history.', 'Approve & publish'))) return;
+        if (!(await confirmDialog('Approve and publish this design?', `The ${pageName} changes for every visitor. The current design stays in the version history.`, 'Approve & publish'))) return;
         await review('approve', { id: S.reviewing.id, data: S.work });
         toast('Approved and published.', 'success'); location.href = url('admin/approvals.html'); return;
       }
@@ -500,6 +535,7 @@ function wire() {
   root.addEventListener('input', (e) => {
     const el = e.target;
     if (el.matches('[data-ai-prompt]')) { S.aiPrompt = el.value; return; }
+    if (el.matches('[data-page-switch]')) return;
     const xy = el.closest('[data-xy]');
     if (xy) { set(sec(), path(xy.dataset.xy), `${$('[data-x]', xy).value}% ${$('[data-y]', xy).value}%`); return changed(); }
     if (el.dataset.tk) {
@@ -514,6 +550,7 @@ function wire() {
     else if (el.dataset.num !== undefined) { v = +el.value; const o = el.nextElementSibling; if (o) o.textContent = `${v}${el.dataset.unit || ''}`; }
     else if (el.dataset.url !== undefined) { v = el.value.trim() || undefined; if (v && !safeUrl(v)) { el.setCustomValidity('Use an https:// address or a path inside the website'); el.reportValidity(); return; } el.setCustomValidity(''); v = local(v); }
     else v = el.value === '' ? undefined : el.value;
+    if (k === 'edit.s.weight' && v !== undefined) v = +v;
     if (k.endsWith('.pos') || k.endsWith('.pos_mobile')) { if (v === 'custom') v = '50% 50%'; set(target(k), path(k), v); return changed({ redraw: true }); }
     set(target(k), path(k), v);
     if (k === 'content.source') { delete sec().content.ref; return changed({ redraw: true }); }
@@ -521,6 +558,7 @@ function wire() {
     changed();
   });
   root.addEventListener('change', (e) => {
+    if (e.target.matches('[data-page-switch]')) { location.href = url(`admin/design.html${e.target.value === 'home' ? '' : `?page=${e.target.value}`}`); return; }
     if (e.target.matches('[data-lock-theme]')) { S.work.lock_theme = e.target.checked; changed(); }
     if (e.target.dataset.num !== undefined) draw();   // show the "default" link and units
   });
@@ -551,7 +589,7 @@ function wire() {
 }
 
 /** The object a data-k path belongs to ("theme.…" on the design, everything else on the chosen section). */
-const target = (k) => (k.startsWith('theme.') || k.startsWith('palettes') ? S.work : sec());
+const target = (k) => (k.startsWith('edit.') ? { edit: curEdit(true) } : k.startsWith('theme.') || k.startsWith('palettes') ? S.work : sec());
 const path = (k) => k;
 
 async function fillRefs() {
@@ -562,6 +600,82 @@ async function fillRefs() {
     const cur = sec()?.content?.ref || '';
     sel.innerHTML = `<option value="">Choose…</option>${list.map((x) => `<option value="${esc(x.slug)}" ${x.slug === cur ? 'selected' : ''}>${esc(x.title || x.name || x.slug)}</option>`).join('')}`;
   } catch (err) { sel.innerHTML = `<option value="">${esc(err.message)}</option>`; }
+}
+
+// ------------------------------------------------- editing on the page --
+/** The chosen element as the design names it: this one only, or every element like it. */
+function tgt() {
+  const it = S.item; if (!it) return null;
+  const one = it.count === 1 || !S.allLike;
+  return { sec: it.sec, sel: it.count === 1 ? it.all : one ? it.one : it.all, one };
+}
+function curEdit(create = false) {
+  const t = tgt(); if (!t) return null;
+  let e = S.work.edits.find((x) => x.sec === t.sec && x.sel === t.sel);
+  if (!e && create) { e = { sec: t.sec, sel: t.sel, s: {}, m: {} }; if (t.one) e.one = true; S.work.edits.push(e); }
+  return e;
+}
+/** Phones get their own place, size and visibility. */
+const devKey = () => (S.device === 'mobile' ? 'm' : 's');
+const itemEditable = () => S.item && editable(S.work.sections.find((x) => x.id === S.item.sec));
+function prune() {
+  S.work.edits = (S.work.edits || []).filter((e) => Object.keys(e.s || {}).length || Object.keys(e.m || {}).length || typeof e.text === 'string' || e.src);
+}
+/** A message from the page in the preview: an element was chosen, dragged, resized or rewritten. */
+function onPage(m) {
+  if (m.type === 'crdc-design-pick') {
+    S.item = m.item; S.allLike = !!(m.item?.record && m.item.count > 1);
+    if (m.item) { S.selected = m.item.sec; S.tab = 'item'; }
+    draw(); $('[data-pane]').scrollTop = 0; return;
+  }
+  if (m.type === 'crdc-design-note') return toast(m.text);
+  if (!S.item) return;
+  if (!itemEditable()) { toast(canEdit() ? 'The administrator locked this section.' : 'You can look, but changing the design needs permission.'); return push(); }
+  const e = curEdit(true); const k = devKey();
+  if (m.type === 'crdc-design-move') { e[k].dx = m.dx; e[k].dy = m.dy; if (!m.dx) delete e[k].dx; if (!m.dy) delete e[k].dy; }
+  if (m.type === 'crdc-design-size') { e[k].w = m.w; if (m.h) e[k].h = m.h; }
+  if (m.type === 'crdc-design-text') { if (S.allLike && S.item.count > 1) return toast('Choose “Only this one” to rewrite a single text.'); e.text = m.text; e.one = true; }
+  if (m.type === 'crdc-design-hide') e[k].hide = true;
+  changed({ redraw: S.tab === 'item' });
+}
+
+function itemPane() {
+  const it = S.item;
+  if (!it) return '<p class="small muted">Click any heading, text, picture, button or card on the page to choose it. Then drag it to move it, drag its corner to resize it, or double-click a text to rewrite it.</p>';
+  const s = S.work.sections.find((x) => x.id === it.sec);
+  const e = curEdit(false) || { s: {}, m: {} };
+  const ro = !itemEditable();
+  const phone = S.device === 'mobile';
+  const k = (x) => `edit.${phone ? 'm' : 's'}.${x}`;
+  const v = (x) => (phone ? e.m : e.s)?.[x];
+  const single = it.count === 1 || !S.allLike;
+  const scope = it.count > 1 ? `<div class="seg mt-05" role="group" aria-label="Which items"><button type="button" data-scope="one" aria-pressed="${!S.allLike}">Only this one</button><button type="button" data-scope="all" aria-pressed="${S.allLike}">All ${it.count} like it</button></div>
+    ${it.record && !S.allLike ? '<p class="small muted">Records change over time: “only this one” follows its place in the list.</p>' : ''}` : '';
+  const words = single && it.canText ? field('Text', area_('edit.text', e.text ?? it.text, 3), 'Or double-click the text on the page. Plain text.') : it.record ? '<p class="small muted">The wording and pictures come from the records; their look can be changed here.</p>' : '';
+  const pic = single && it.canPic ? mediaPick('edit.src', e.src || '', 'Picture') + field('Description for screen readers', input('edit.alt', e.alt ?? it.alt)) : '';
+  const weights = [['', 'As designed'], ...[100, 200, 300, 400, 500, 600, 700, 800, 900].map((w) => [String(w), String(w)])];
+  const look = phone ? `<p class="notice info small">Phone layout: place, size and visibility here apply to phones only. Colours and fonts are shared with computers.</p>`
+    : `<div class="ds-group"><p class="eyebrow mb-0">Colours</p><div class="cp-fields">${colourBtn('edit.s.color', e.s.color, 'Text colour')}${colourBtn('edit.s.bg', e.s.bg, 'Background')}${colourBtn('edit.s.border', e.s.border, 'Border line')}</div></div>
+      <div class="ds-group"><p class="eyebrow mb-0">Font</p>${field('Font', select('edit.s.font', e.s.font || '', FONTS()))}
+        ${field('Weight', select('edit.s.weight', e.s.weight ? String(e.s.weight) : '', weights))}
+        ${check('edit.s.italic', e.s.italic, 'Italic')}${check('edit.s.upper', e.s.upper, 'Capitals')}${check('edit.s.underline', e.s.underline, 'Underline')}
+        ${range('edit.s.ls', e.s.ls, -0.1, 0.5, 0.01, 'em', 'Letter spacing', 0)}${range('edit.s.lh', e.s.lh, 0.8, 3, 0.05, '', 'Line height', 1.4)}</div>
+      <div class="ds-group"><p class="eyebrow mb-0">Box</p>${range('edit.s.pad', e.s.pad, 0, 120, 1, 'px', 'Inner space', 0)}${range('edit.s.radius', e.s.radius, 0, 200, 1, 'px', 'Rounded corners', 0)}${range('edit.s.opacity', e.s.opacity, 0, 100, 5, '%', 'Opacity', 100)}</div>`;
+  return `<div class="ds-edit ${ro ? 'is-readonly' : ''}"><h2 class="h5 mb-0">${esc(it.kind)}</h2>
+    <p class="small muted">In “${esc(sectionLabel(s || { type: 'text', id: it.sec }))}”${it.count > 1 ? ` · ${it.count} like it on the page` : ''}</p>${scope}
+    ${ro && canEdit() ? '<p class="notice info small">The administrator locked this section.</p>' : ''}
+    <fieldset ${ro ? 'disabled' : ''} class="ds-fields">
+    ${words}${pic}
+    <div class="ds-group"><p class="eyebrow mb-0">Size & place${phone ? ' on phones' : ''}</p>
+      ${range(k('size'), v('size'), 6, 120, 1, 'px', 'Text size', it.style.size)}
+      ${range(k('w'), v('w'), 10, 1600, 1, 'px', 'Width', it.style.w)}
+      ${it.kind === 'Picture' || it.kind === 'Video' ? range(k('h'), v('h'), 10, 1600, 1, 'px', 'Height', it.style.h) : ''}
+      ${field('Alignment', select(k('align'), v('align') || '', [['', 'As designed'], ['left', 'Left'], ['center', 'Centre'], ['right', 'Right'], ['justify', 'Justified']]))}
+      <p class="small">${v('dx') || v('dy') ? `Moved ${v('dx') || 0} px across, ${v('dy') || 0} px down. <button type="button" class="link small" data-item-home>Back to its place</button>` : 'Drag it on the page to move it; arrow keys nudge it.'}</p>
+      ${check(k('hide'), v('hide'), phone ? 'Hide on phones' : 'Hide it')}</div>
+    ${look}
+    </fieldset>
+    ${!ro && curEdit(false) ? '<button type="button" class="btn small ghost mt-1" data-item-reset>Undo all changes to this item</button>' : ''}</div>`;
 }
 
 // ------------------------------------------------------------- colours --
@@ -585,25 +699,25 @@ async function upload(k, kind) {
   const { pickAndUpload } = await import('../editor/media.js');
   const res = await pickAndUpload(kind === 'video' ? 'video/*' : 'image/*', { section: 'design' });
   const r = res[0]; if (!r) return;
-  set(sec(), k, local(r.url));
+  set(target(k), k, local(r.url));
   if (kind === 'image' && k === 'content.src' && r.alt && !sec().content.alt) sec().content.alt = r.alt;
   if (kind === 'video' && r.poster && !sec().content.poster) sec().content.poster = local(r.poster);
   changed({ redraw: true });
 }
 async function reedit(k) {
   const { editExisting } = await import('../editor/media.js');
-  const r = await editExisting(url(get(sec(), k)), { section: 'design' });
-  if (r?.url) { set(sec(), k, local(r.url)); changed({ redraw: true }); }
+  const r = await editExisting(url(get(target(k), k)), { section: 'design' });
+  if (r?.url) { set(target(k), k, local(r.url)); changed({ redraw: true }); }
 }
 
 // -------------------------------------------------------------- publish --
 async function publish() {
   if (!dirty()) return toast('Nothing to publish: this is already the live design.');
-  if (!(await confirmDialog('Publish this homepage design?', 'Every visitor sees it at once. The current design stays in the version history, so you can restore it.', 'Publish'))) return;
+  if (!(await confirmDialog(`Publish this ${pageName} design?`, 'Every visitor sees it at once. The current design stays in the version history, so you can restore it.', 'Publish'))) return;
   await saveSetting(KEY, S.work);
   S.live = clone(S.work);
   localStorage.removeItem(LOCAL); S.restoredLocal = false;
-  toast('Published. The homepage now shows this design.', 'success');
+  toast(`Published. The ${pageName} now shows this design.`, 'success');
   draw();
 }
 
