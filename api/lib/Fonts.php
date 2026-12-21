@@ -158,6 +158,7 @@ final class Fonts
             Design::KEY => 'Homepage design',
             'design:artworks' => 'Artwork page design',
             'design:gallery' => 'Gallery page design',
+            'design:studio' => 'Chitrankan Studio page design',
             default => 'Website setting “' . $key . '”',
         };
     }

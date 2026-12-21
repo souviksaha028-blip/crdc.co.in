@@ -63,6 +63,8 @@ PUBLIC = [
      dict(eyebrow="Daily Journal", title="A daily record, kept as history.", lede="Photographs, films and notes from the studio and the laboratory, day by day.")),
     ("post.html", "post", "Daily Journal", "An entry from the CRDC Daily Journal.", None),
     ("client-booking.html", "client-booking", "Your booking", "Your personal CRDC booking: review the details, confirm and pay securely.", None),
+    ("chitrankan-studio.html", "chitrankan-studio", "Chitrankan Studio", "Chitrankan Studio: the studio, the process, surfaces and works, and the people at work.",
+     dict(eyebrow="Chitrankan Studio", title="Inside the studio.", lede="The space, the process, the surfaces and the people at work.", image="assets/images/studio/studio-floor.webp")),
     ("gallery.html", "gallery", "Gallery", "Paintings, drawings, sculpture, marble work, experiments, sketchbooks and process photographs.",
      dict(eyebrow="Gallery", title="Surfaces, close enough to touch.", lede="Select any image to view it full screen.")),
     ("encyclopedia.html", "encyclopedia", "Material Encyclopedia", "An encyclopedia of pigments, dyes, stone and surfaces used and studied at CRDC.",
@@ -195,12 +197,13 @@ def main():
 </html>
 """
         private = file in ("client-booking.html", "guardian.html")   # personal pages opened from a private link: never indexed
-        write(ROOT / page_path(file), head(title, desc, "../../", ("pages.css",), "noindex, nofollow" if private else None) + body)
+        css = ("pages.css", "studio.css") if page == "chitrankan-studio" else ("pages.css",)
+        write(ROOT / page_path(file), head(title, desc, "../../", css, "noindex, nofollow" if private else None) + body)
 
     # Alias kept for the suggested file name in the brief
     write(ROOT / page_path("artwork-details.html"), head("Artwork", "An original artwork from CRDC.", "../../") .replace(
         '<script type="module" src="../../js/main.js"></script>',
-        '<script>location.replace("../artwork/artwork.html" + location.search);</script>') + "\n<body></body>\n</html>\n")
+        '<script src="../../js/pages/artwork-redirect.js"></script>\n  <noscript><meta http-equiv="refresh" content="0; url=../artwork/artwork.html"></noscript>') + "\n<body></body>\n</html>\n")
 
     for file, page, title, desc in CUSTOMER:
         body = f"""

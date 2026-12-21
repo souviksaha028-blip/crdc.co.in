@@ -1,0 +1,82 @@
+/* FILE #412 · Chitrankan Studio page: mosaic, process rail, masonry, staggered grid · see docs/FILE-MAP.md */
+
+/* Section headings: folio number, title, a short gold rule */
+.st-head { display: grid; gap: .4rem; margin-bottom: clamp(2rem, 5vh, 3.5rem); max-width: 62ch; }
+.st-head h2 { margin: 0; }
+.st-head p.muted { margin: .3rem 0 0; font-family: var(--f-serif); font-size: var(--step-1); line-height: 1.4; }
+.st-rule { display: block; width: 72px; height: 1px; background: var(--gold); margin-top: 1.1rem; }
+
+/* One picture: thin gold-toned frame, caption under it */
+.st-pic { margin: 0; position: relative; }
+.st-pic a { display: block; overflow: hidden; background: color-mix(in srgb, var(--fg) 6%, transparent); aspect-ratio: var(--ar); outline-offset: 3px; }
+.st-pic img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform 1.2s var(--ease), filter .6s var(--ease); }
+.st-pic a:hover img, .st-pic a:focus-visible img { transform: scale(1.035); }
+.st-pic figcaption { font: 400 .78rem/1.35 var(--f-sans); letter-spacing: .04em; color: var(--muted); padding-top: .6rem; }
+.st-pic::after { content: ""; position: absolute; inset: -6px -6px auto auto; width: 34px; height: 34px; border-top: 1px solid var(--gold); border-right: 1px solid var(--gold); opacity: .0; transition: opacity .5s; pointer-events: none; }
+.st-pic:hover::after { opacity: .9; }
+
+/* 01 The space: asymmetric mosaic */
+.st-mosaic { display: grid; grid-template-columns: 1.25fr 1fr 1fr; grid-template-rows: auto auto; gap: clamp(.8rem, 2vw, 1.6rem); align-items: start; }
+.st-mosaic .m-a { grid-row: span 2; }
+.st-mosaic .m-a a { aspect-ratio: 3 / 4; }
+.st-mosaic .m-b a, .st-mosaic .m-c a { aspect-ratio: 4 / 5; }
+.st-mosaic .m-d { grid-column: 2 / span 2; }
+.st-mosaic .m-d a { aspect-ratio: 16 / 8; }
+
+/* 02 Process: sideways rail on a dark band */
+.st-process { overflow: hidden; }
+.st-rail { display: grid; grid-auto-flow: column; grid-auto-columns: clamp(220px, 26vw, 360px); gap: clamp(1rem, 2.2vw, 1.8rem); overflow-x: auto; scroll-snap-type: x mandatory;
+  --st-pad: max(var(--gutter), calc((100vw - var(--max)) / 2));
+  padding: 0 var(--gutter) 1.2rem var(--st-pad); scroll-padding-inline-start: var(--st-pad); scrollbar-width: thin; scrollbar-color: var(--gold) transparent; }
+.st-rail:focus-visible { outline: 1px solid var(--gold); }
+.st-rail-item { scroll-snap-align: start; position: relative; padding-top: 2.4rem; }
+.st-rail-item .st-pic a { aspect-ratio: 3 / 4.4; }
+.st-num { position: absolute; top: 0; left: 0; font: 400 1.9rem/1 var(--f-matra); color: var(--gold-soft); letter-spacing: .02em; }
+.st-rail-item:nth-child(even) { margin-top: 2.6rem; }
+.st-rail-hint { margin-top: .6rem; letter-spacing: .14em; text-transform: uppercase; font-size: .7rem; }
+
+/* 03 Surfaces & works: masonry columns */
+.st-masonry { columns: 3 260px; column-gap: clamp(.9rem, 2vw, 1.6rem); }
+.st-masonry .st-pic { break-inside: avoid; margin-bottom: clamp(1rem, 2.4vw, 1.8rem); }
+
+/* 04 At work: four columns, every other one lowered */
+.st-stagger { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: clamp(.8rem, 1.8vw, 1.4rem); }
+.st-stagger .st-pic a { aspect-ratio: 3 / 4; }
+.st-stagger .st-pic:nth-child(4n + 2), .st-stagger .st-pic:nth-child(4n + 4) { transform: translateY(clamp(1.2rem, 4vw, 3rem)); }
+.st-people { padding-bottom: calc(clamp(4.5rem, 12vh, 9rem) + 2rem); }
+
+/* Write to the studio */
+.st-visit-in { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1.5rem 3rem; }
+.st-visit-in h2 { margin: 0; }
+.st-visit-in .eyebrow { margin-bottom: .6rem; }
+
+/* Phones */
+.st-credit { margin: -.4rem 0 1.6rem; font-size: .86rem; letter-spacing: .02em; color: var(--muted, #6b6459); max-width: 60ch; }
+/* In motion: one wide clip over a row of four tall ones */
+.st-films { display: grid; grid-template-columns: repeat(4, 1fr); gap: clamp(.8rem, 1.8vw, 1.4rem); }
+.st-film { margin: 0; }
+.st-film video { display: block; width: 100%; height: 100%; object-fit: cover; background: #111; border-radius: 2px; }
+.st-film.wide { grid-column: 1 / -1; aspect-ratio: 21 / 9; }
+.st-film.tall { aspect-ratio: 9 / 16; }
+.st-film.tall:nth-child(odd) { margin-top: 2.2rem; }
+.st-film figcaption { font-size: .78rem; letter-spacing: .04em; opacity: .82; margin-top: .55rem; }
+.st-film { display: flex; flex-direction: column; }
+.st-film video { flex: 1; min-height: 0; }
+@media (max-width: 700px) {
+  .st-films { grid-template-columns: 1fr 1fr; }
+  .st-film.wide { aspect-ratio: 16 / 10; }
+  .st-film.tall:nth-child(odd) { margin-top: 1.2rem; }
+  .st-mosaic { grid-template-columns: 1fr 1fr; }
+  .st-mosaic .m-a { grid-column: 1 / -1; grid-row: auto; }
+  .st-mosaic .m-a a { aspect-ratio: 4 / 5; }
+  .st-mosaic .m-d { grid-column: 1 / -1; }
+  .st-mosaic .m-d a { aspect-ratio: 4 / 3; }
+  .st-rail { grid-auto-columns: 74vw; --st-pad: var(--gutter); }
+  .st-rail-item:nth-child(even) { margin-top: 1.4rem; }
+  .st-masonry { columns: 2 140px; }
+  .st-stagger { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .st-stagger .st-pic:nth-child(4n + 2), .st-stagger .st-pic:nth-child(4n + 4) { transform: none; }
+  .st-stagger .st-pic:nth-child(even) { transform: translateY(1.4rem); }
+  .st-pic figcaption { font-size: .72rem; }
+}
+@media (prefers-reduced-motion: reduce) { .st-pic img { transition: none; } .st-pic a:hover img { transform: none; } }

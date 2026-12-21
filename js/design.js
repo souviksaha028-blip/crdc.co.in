@@ -34,6 +34,8 @@ export const PAGES = {
     builtin: [['hero', 'Page heading'], ['listing', 'Artworks (from the records)']] },
   gallery: { key: 'design:gallery', file: 'gallery.html', name: 'Gallery page',
     builtin: [['hero', 'Page heading'], ['listing', 'Gallery pictures (from the records)']] },
+  studio: { key: 'design:studio', file: 'chitrankan-studio.html', name: 'Chitrankan Studio page',
+    builtin: [['hero', 'Page heading'], ['space', '01 The studio (pictures)'], ['process', '02 Process (sideways pictures)'], ['motion', '03 In motion (videos)'], ['works', '04 Surfaces & works'], ['people', '05 At work'], ['visit', 'Write to the studio']] },
 };
 /** Builtin sections that can be moved and restyled but never hidden (the page's records). */
 export const NEVER_HIDDEN = ['listing'];
@@ -440,8 +442,13 @@ export function applyDesign(d, { main = $('#main'), preview = false, selected = 
     placed.add(el);
     main.appendChild(el);
   }
-  // Sections the design does not mention (added to the page later) stay, at the end.
-  for (const el of saved.order) if (!placed.has(el)) main.appendChild(el);
+  // Sections the design does not mention (added to the page later) go back next to the section they followed.
+  saved.order.forEach((el, i) => {
+    if (placed.has(el)) return;
+    const prev = saved.order.slice(0, i).reverse().find((x) => x.parentNode === main);
+    if (prev) prev.after(el); else main.prepend(el);
+    placed.add(el);
+  });
   // The see-through header belongs to the opening screen: when it is hidden or moved, use the solid header.
   const first = [...main.children].find((el) => !el.hidden && !el.hasAttribute('data-ds-hidden'));
   document.body.dataset.hero = first?.dataset.sec === 'opening' ? (saved.hero ?? '') : '';

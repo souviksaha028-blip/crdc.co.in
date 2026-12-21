@@ -47,6 +47,7 @@ const EXAMPLES = ['Create an elegant art museum homepage', 'Use dark navy, antiq
 const HERO_DEFAULT = {
   artworks: { eyebrow: 'Artworks', title: 'Works that keep the record of their making.', text: 'Original works with certificates of authenticity. Prices on request unless shown.' },
   gallery: { eyebrow: 'Gallery', title: 'Surfaces, close enough to touch.', text: 'Select any image to view it full screen.' },
+  studio: { eyebrow: 'Chitrankan Studio', title: 'Inside the studio.', text: 'The space, the process, the surfaces and the people at work.' },
 };
 const clone = (v) => JSON.parse(JSON.stringify(v));
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -153,7 +154,13 @@ function normal(d) {
     return x;
   });
   // The page's own sections that are not in the design yet (new ones) are offered at the end.
-  for (const [k] of builtinsOf(PAGE)) if (!o.sections.some((s) => s.type === 'builtin' && s.key === k)) o.sections.push({ id: k, type: 'builtin', key: k, hidden: false, locked: false, content: {}, style: {} });
+  // A built-in section added to the page later goes in after the built-in it follows on the page.
+  builtinsOf(PAGE).forEach(([k], i, all) => {
+    if (o.sections.some((s) => s.type === 'builtin' && s.key === k)) return;
+    const before = all.slice(0, i).map(([x]) => x);
+    let at = -1; o.sections.forEach((s, j) => { if (s.type === 'builtin' && before.includes(s.key)) at = j; });
+    o.sections.splice(at + 1, 0, { id: k, type: 'builtin', key: k, hidden: false, locked: false, content: {}, style: {} });
+  });
   return o;
 }
 

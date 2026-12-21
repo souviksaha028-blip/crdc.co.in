@@ -33,8 +33,8 @@ final class Design
      * records exactly as they are: 'hero' (the page's heading) can be restyled and reworded, 'listing' (the artworks or
      * pictures, drawn from the database) can be restyled and moved but never hidden or rewritten.
      */
-    public const PAGES = ['design:home' => 'home', 'design:artworks' => 'artworks', 'design:gallery' => 'gallery'];
-    public const PAGE_BUILTIN = ['artworks' => ['hero', 'listing'], 'gallery' => ['hero', 'listing']];
+    public const PAGES = ['design:home' => 'home', 'design:artworks' => 'artworks', 'design:gallery' => 'gallery', 'design:studio' => 'studio'];
+    public const PAGE_BUILTIN = ['artworks' => ['hero', 'listing'], 'gallery' => ['hero', 'listing'], 'studio' => ['hero', 'space', 'process', 'motion', 'works', 'people', 'visit']];
     /** Builtin sections that always stay visible (the page's records). */
     private const NEVER_HIDDEN = ['listing'];
     /** The homepage sections that exist in index.html, in their order there (the master plan's order since Phase 2). */

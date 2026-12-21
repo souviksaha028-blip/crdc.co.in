@@ -578,7 +578,7 @@ await step('collaborator: own posts only; changes and revocations apply at once;
 await step('website sections: each has its own permission; Full access never reaches administrator-only settings', async () => {
   const cat = ok(await manage(boss, { action: 'catalog' }));
   const web = cat.filter((c) => c.group === 'Website management').map((c) => c.label);
-  assert.deepEqual(web, ['Site & Contact', 'Colours & Logo', 'Navigation', 'Footer', 'Homepage', 'About', 'Founding Story', 'Founder', 'Fellowship Page', 'Design Studio (homepage, Artwork and Gallery pages)',
+  assert.deepEqual(web, ['Site & Contact', 'Colours & Logo', 'Navigation', 'Footer', 'Homepage', 'About', 'Founding Story', 'Founder', 'Fellowship Page', 'Design Studio (homepage, Artwork, Gallery and Chitrankan Studio pages)',
     'Fonts & Typography', 'Privacy & Terms', 'Support Contacts (on Bills)', 'Bills: Letterhead, GST, PAN & Bank Account', 'Import Starter Content']);
   assert.equal(JSON.stringify(cat).includes('publish'), false, 'publishing is never a staff permission');
   ok(await boss.from('site_settings').upsert([{ key: 'page:home', value: { title: 'Welcome', hero_images: ['media/a.jpg'] } }, { key: 'nav', value: [{ label: 'Home', href: 'index.html' }] }]));

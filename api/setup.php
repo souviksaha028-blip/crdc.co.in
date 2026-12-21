@@ -532,6 +532,15 @@ try {
         $pdo->exec("INSERT INTO counters (name, value) VALUES ('upgrade:addendum3-menu', 1)");
         $say('database upgraded: menu order of the third addendum, Material Innovation Studio, Chitrankan Studio heading (draft)');
     }
+    // Third addendum Phase 9, once: the Chitrankan Studio menu heading opens its own page (still a draft until the
+    // administrator publishes it in Admin > Site structure). Only when the heading is unchanged and has no sub-headings.
+    if (!(int) $pdo->query("SELECT COUNT(*) FROM counters WHERE name = 'upgrade:addendum3-studio'")->fetchColumn()) {
+        $pdo->exec("UPDATE site_categories c SET kind = 'page', href = 'chitrankan-studio.html', admin_href = 'design.html?page=studio'
+            WHERE c.slug = 'chitrankan-studio' AND c.kind = 'heading' AND (c.href IS NULL OR c.href = '')
+            AND NOT EXISTS (SELECT 1 FROM (SELECT parent_id FROM site_categories) x WHERE x.parent_id = c.id)");
+        $pdo->exec("INSERT INTO counters (name, value) VALUES ('upgrade:addendum3-studio', 1)");
+        $say('database upgraded: Chitrankan Studio menu heading opens its page (still a draft)');
+    }
     // Third addendum: sign-out after inactivity needs the time of each session's last genuine activity.
     if ($addCols('auth_sessions', ['active_at' => 'DATETIME(6) NULL AFTER expires_at'])) $say('database upgraded: sign-out after inactivity (auth_sessions.active_at)');
     // Third addendum Phase 3: Founders' Artwork categories, student work in the gallery, hand-picked homepage slideshows.
