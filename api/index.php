@@ -15,7 +15,7 @@ declare(strict_types=1);
 
 namespace Crdc;
 
-foreach (['Http', 'Db', 'Jwt', 'Mail', 'Auth', 'Access', 'Policy', 'Quotes', 'Hooks', 'Booking', 'Rest', 'Rpc', 'Razorpay', 'Payments', 'Functions', 'Storage', 'Passkey', 'Staff', 'Activity', 'Review', 'CustomBooking', 'Media', 'Artworks', 'Collaborators', 'Students', 'Bills', 'Ai', 'Design', 'Consult', 'Structure', 'Stats', 'Gallery', 'Commission', 'Cities', 'Completion', 'Pdf', 'Invoice', 'PayLinks', 'Notify', 'Accounts', 'Bookings', 'Tax', 'BillDocs', 'BillTemplates', 'Reviews', 'Fonts', 'Search', 'Sessions', 'Advance', 'Address'] as $f) {
+foreach (['Http', 'Db', 'Jwt', 'Mail', 'Auth', 'Access', 'Policy', 'Quotes', 'Hooks', 'Booking', 'Rest', 'Rpc', 'Razorpay', 'Payments', 'Functions', 'Storage', 'Passkey', 'Staff', 'Activity', 'Review', 'CustomBooking', 'Media', 'Artworks', 'Collaborators', 'Students', 'Bills', 'Ai', 'Design', 'Consult', 'Structure', 'Stats', 'Gallery', 'Commission', 'Cities', 'Completion', 'Pdf', 'Invoice', 'PayLinks', 'Notify', 'Accounts', 'Bookings', 'Tax', 'BillDocs', 'BillTemplates', 'Reviews', 'Fonts', 'Search', 'Sessions', 'Advance', 'Address', 'Finance'] as $f) {
     require_once __DIR__ . '/lib/' . $f . '.php';
 }
 

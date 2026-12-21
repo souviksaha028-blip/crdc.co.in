@@ -115,6 +115,12 @@ final class Access
             'documents' => 'Upload, read and replace documents kept with bills (identity numbers stay masked unless shown on purpose, which is logged)',
             'design' => 'Design bill layouts and choose the default one',
         ], 'Work'],
+        'finance' => ['Accounts & GST returns', 'Expenses and purchase bills with their documents, the sales register built from issued bills and invoices, input tax credit review, GSTR-2B matching, the GST summary (an estimate, not a filed return), income-tax records for the accountant and exports. Deleting records and recording a return as filed stay with the administrator. Nothing is ever sent to the GST portal from the website.', [
+            'view' => 'See the financial overview, registers, GST summary and income-tax records',
+            'manage' => 'Add, edit and import expenses, purchase bills, GSTR-2B files and income-tax records, with their documents',
+            'approve' => 'Review input tax credit: mark a bill’s GST eligible or not eligible',
+            'export' => 'Download the registers, GST summary, accountant report and the GSTR-1 file',
+        ], 'Work'],
         'reviews' => ['Reviews & Ratings', 'Reviews written by clients after a completed booking or course. Staff never write or change a client’s words or rating; the review settings and the “Highly rated” rule stay with the administrator.', [
             'view' => 'See every review, including those waiting for approval',
             'moderate' => 'Approve, hide or remove reviews and add CRDC’s public reply',
@@ -225,7 +231,7 @@ final class Access
     private const FULL_ONLY = ['content.edit_all', 'content.delete', 'content.categories', 'research.edit_all', 'research.delete', 'research.settings',
         'bookings.cancel', 'bookings.settings', 'bookings.links', 'journal.edit_all', 'journal.categories',
         'media.edit_original', 'media.edit_all', 'media.delete', 'calendar.delete', 'calendar.settings', 'requests.quote_approve', 'requests.receipts', 'requests.delete',
-        'artworks.delete', 'artworks.price', 'artworks.taxonomy', 'collaborators.professions', 'collaborators.delete', 'students.delete', 'orders.cancel', 'billing.issue', 'billing.tax', 'billing.design', 'reviews.moderate', 'fonts.manage'];
+        'artworks.delete', 'artworks.price', 'artworks.taxonomy', 'collaborators.professions', 'collaborators.delete', 'students.delete', 'orders.cancel', 'billing.issue', 'billing.tax', 'billing.design', 'finance.approve', 'finance.export', 'reviews.moderate', 'fonts.manage'];
 
     public static function level(string $token): string
     {

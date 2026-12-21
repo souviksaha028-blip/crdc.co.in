@@ -156,6 +156,7 @@ Staff only: crdc.co.in/admin/… Each page's code is in js/admin/ (700s), style 
 | **334** | [`admin/search.html`](../admin/search.html) | Search the administration: every record this person may see | Code: #749 | 1.2 KB |
 | **335** | [`admin/administrator.html`](../admin/administrator.html) | Administrator sign-in window (separate from staff) | #411 #544 | 1.3 KB |
 | **336** | [`admin/advance.html`](../admin/advance.html) | Advance admin page (homepage pop-up posts and timing) | Code: js/admin/advance.js (#751) | 1.2 KB |
+| **337** | [`admin/accounts.html`](../admin/accounts.html) | Accounts & GST returns admin page | #752 #1062 | 1 KB |
 
 ## 4 · DESIGN / STYLE — CSS (400–499) — folder css/
 
@@ -298,6 +299,7 @@ One file per group of public pages.
 | **749** | [`js/admin/search.js`](../js/admin/search.js) | Admin search results page (admin screens plus permitted records) | #334 #543 #1058 | 0.5 KB |
 | **750** | [`js/admin/showcase.js`](../js/admin/showcase.js) | Gallery → Homepage slideshows: pick, order, timing, transition, preview, publish | #326 #545 #1043 | 6 KB |
 | **751** | [`js/admin/advance.js`](../js/admin/advance.js) | Advance: pop-up posts (add, edit, order, dates, publish, preview) and their timing | #336 #546 #1060 | 6 KB |
+| **752** | [`js/admin/accounts.js`](../js/admin/accounts.js) | Accounts & GST returns: overview, expenses and purchase bills (documents, ITC review, CSV import), GSTR-2B upload and matching, sales register, GST summary and GSTR-1 file, income-tax records, exports, log | #337 #1062 | 47 KB |
 
 ## 8 · PICTURES, LOGOS, FONTS, VIDEO (800–899) — folder assets/
 
@@ -446,6 +448,7 @@ Runs on Supabase, not on the website host. Change only if you know SQL/Deno.
 | **970** | [`database/mysql/reviews.sql`](../database/mysql/reviews.sql) | Client reviews (one per completed booking or ended course place) | #1056 | 2 KB |
 | **971** | [`database/mysql/fonts.sql`](../database/mysql/fonts.sql) | Uploaded fonts and their files (one real weight and style each) | #1057 | 3 KB |
 | **972** | [`database/mysql/advance.sql`](../database/mysql/advance.sql) | Advance homepage pop-up posts (title, text, picture, link, priority, dates) | #1060 | 1.5 KB |
+| **973** | [`database/mysql/finance.sql`](../database/mysql/finance.sql) | Accounts & GST returns: expenses, GSTR-2B lines, income-tax records, return status | #1062 | 7 KB |
 
 ## 10 · TOOLS, GUIDES, SITE FILES (930–999)
 
@@ -539,6 +542,7 @@ Runs on Hostinger beside the pages and replaces Supabase. Secrets are never in t
 | **1059** | [`api/lib/Sessions.php`](../api/lib/Sessions.php) | API: inactivity sign-out on the server, sign-in slideshow and Arrange layout cleaning (login_slides, login_layout) | #544 #411 | 8.8 KB |
 | **1060** | [`api/lib/Advance.php`](../api/lib/Advance.php) | API: Advance pop-up posts cleaned (text, safe pictures and links) and timing settings (site_settings advance) | #546 #751 | 4.5 KB |
 | **1061** | [`api/lib/Address.php`](../api/lib/Address.php) | API: postal addresses cleaned (known fields, Indian PIN code check, map location only with consent) | #548 | 2.8 KB |
+| **1062** | [`api/lib/Finance.php`](../api/lib/Finance.php) | API: Accounts & GST returns (functions/v1/finance): expenses, ITC review, GSTR-2B matching, sales register from issued documents, GST summary (estimate), GSTR-1 file, accountant exports, log | #973 #752 #1054 | 76 KB |
 
 ## Uploading changes to GitHub
 

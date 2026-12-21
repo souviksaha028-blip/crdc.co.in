@@ -176,6 +176,7 @@ final class Activity
             'collaborators', 'professions' => 'collaborators',
             'student_profiles', 'student_posts' => 'students',
             'bills', 'tax_codes', 'tax_code_imports' => 'billing',
+            'expenses', 'portal_purchases', 'finance_records', 'gst_returns' => 'finance',
             'services', 'service_categories', 'class_series', 'class_sessions' => 'pricing',
             'consultants', 'consultant_services' => 'consultants',
             'courses', 'course_registrations' => 'courses',

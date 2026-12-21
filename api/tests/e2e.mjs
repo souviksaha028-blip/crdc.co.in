@@ -3157,4 +3157,68 @@ await step('addresses: Indian PIN codes checked, map location kept only with con
   ok(await alice.from('profiles').update({ address: before || {} }).eq('id', aliceId));
 });
 
+await step('accounts & GST: finance permissions on the server, input tax credit only after review, GSTR-2B matching, nothing sent to the portal, everything logged', async () => {
+  const fin = (c, body) => c.functions.invoke('finance', { body });
+  assert.ok((await boss.from('expenses').select('*')).error, 'expenses are not in the data API');
+  assert.ok((await boss.from('gst_returns').select('*')).error, 'returns are not in the data API');
+  assert.equal(st(await fin(anon, { action: 'settings' })), 401);
+  assert.equal(st(await fin(alice, { action: 'settings' })), 403, 'customers see nothing');
+  const keep = ok(await boss.from('profiles').select('permissions').eq('id', emmaId).single()).permissions;
+  ok(await manage(boss, { action: 'update', user_id: emmaId, permissions: ['finance.view'] }));
+  const s = ok(await fin(emma, { action: 'settings' }));
+  assert.deepEqual(s.can, { view: true, manage: false, approve: false, export: false, admin: false });
+  const bill = { bill_date: '2026-04-20', supplier_name: 'E2E Paints', supplier_gstin: '19AAACE1234B1Z5', invoice_no: 'P/0007', category: 'Art materials & supplies', gst_rate: '18', taxable_paise: 100000 };
+  assert.equal(st(await fin(emma, { action: 'expense_save', ...bill })), 403, 'view only cannot add');
+  assert.equal(st(await fin(emma, { action: 'export', what: 'purchases', from: '2026-04-01', to: '2026-04-30' })), 403, 'view only cannot export');
+  ok(await manage(boss, { action: 'update', user_id: emmaId, permissions: ['finance.view', 'finance.manage'] }));
+  assert.match(await msgOf(await fin(emma, { action: 'expense_save', ...bill, supplier_state: 'Delhi' })), /state code/);
+  assert.match(await msgOf(await fin(emma, { action: 'expense_save', ...bill, total_paise: 200000 })), /does not match/);
+  const e = ok(await fin(emma, { action: 'expense_save', ...bill })).expense;
+  assert.equal(e.cgst_paise + e.sgst_paise, 18000); assert.equal(e.total_paise, 118000);
+  assert.equal(e.itc_status, 'review', 'credit is never assumed from the GST on a bill');
+  assert.equal(st(await fin(emma, { action: 'expense_itc', id: e.id, status: 'eligible' })), 403, 'reviewing credit needs finance.approve');
+  assert.equal(st(await fin(emma, { action: 'expense_delete', id: e.id })), 403, 'only the administrator deletes');
+  assert.match(await msgOf(await fin(boss, { action: 'expense_itc', id: e.id, status: 'ineligible' })), /why/);
+  assert.equal(ok(await fin(boss, { action: 'expense_itc', id: e.id, status: 'eligible', note: 'checked' })).expense.itc_status, 'eligible');
+  const changed = ok(await fin(emma, { action: 'expense_save', ...bill, id: e.id, taxable_paise: 120000 })).expense;
+  assert.equal(changed.itc_status, 'review', 'changed amounts go back to review');
+  // documents: encrypted, type checked from the bytes
+  const pdf = Buffer.from('%PDF-1.4\n%%EOF\n').toString('base64');
+  assert.match(await msgOf(await fin(emma, { action: 'file_add', id: e.id, file: { name: 'x.pdf', type: 'application/pdf', data: Buffer.from('<html>').toString('base64') } })), /does not match/);
+  const files = ok(await fin(emma, { action: 'file_add', id: e.id, file: { name: 'bill.pdf', type: 'application/pdf', data: pdf } })).files;
+  assert.equal(ok(await fin(emma, { action: 'file_get', id: e.id, path: files[0].path })).data, pdf);
+  // GSTR-2B: read and matched (same supplier and number, leading zeros ignored), never sent anywhere
+  const sup = ok(await fin(boss, { action: 'settings' }));
+  const g2b = { data: { gstin: sup.gstin || '19ABCDE1234F1Z5', rtnprd: '042026', docdata: { b2b: [{ ctin: '19AAACE1234B1Z5', trdnm: 'E2E PAINTS', inv: [{ inum: 'P/7', dt: '20-04-2026', val: 1416, pos: '19', rev: 'N', itcavl: 'Y', items: [{ num: 1, rt: 18, txval: 1200, igst: 0, cgst: 108, sgst: 108, cess: 0 }] }] }] } } };
+  if (sup.gstin) assert.match(await msgOf(await fin(emma, { action: 'portal_import', json: JSON.stringify({ data: { ...g2b.data, gstin: '27AAAAA0000A1Z5' } }) })), /not CRDC/);
+  assert.match(await msgOf(await fin(emma, { action: 'portal_import', json: '{"x":1}' })), /GSTR-2B/);
+  ok(await fin(emma, { action: 'portal_import', json: JSON.stringify(g2b), file_name: 'e2e.json' }));
+  const list = ok(await fin(emma, { action: 'expenses', from: '2026-04-01', to: '2026-04-30' })).expenses;
+  assert.equal(list.find((x) => x.id === e.id).match_status, 'matched');
+  // sales come from issued documents; summary is labelled an estimate; a return is "filed" only with an ARN, by the administrator
+  const g = ok(await fin(emma, { action: 'gst', period: '042026' }));
+  assert.match(g.estimate, /not a filed return/);
+  assert.equal(g.totals.gst.itc_review.total, 21600, 'credit under review is not counted as eligible');
+  assert.equal(g.totals.gst.itc_eligible.total, 0);
+  assert.equal(st(await fin(emma, { action: 'return_mark', form: 'GSTR-1', period: '042026', status: 'filed', arn: 'AA1904260012345', filed_on: '2026-05-10' })), 403);
+  assert.match(await msgOf(await fin(boss, { action: 'return_mark', form: 'GSTR-1', period: '042026', status: 'filed', arn: 'ok', filed_on: '2026-05-10' })), /ARN/);
+  ok(await fin(boss, { action: 'return_mark', form: 'GSTR-1', period: '042026', status: 'filed', arn: 'AA1904260012345', filed_on: '2026-05-10' }));
+  assert.equal(ok(await fin(emma, { action: 'gst', period: '042026' })).returns['GSTR-1'].arn, 'AA1904260012345');
+  const csv = ok(await fin(boss, { action: 'export', what: 'purchases', from: '2026-04-01', to: '2026-04-30' }));
+  const text = Buffer.from(csv.data, 'base64').toString();
+  assert.match(text, /E2E Paints/); assert.match(text, /Needs review/); assert.match(text, /In GSTR-2B/);
+  if (sup.registered) assert.ok(ok(await fin(boss, { action: 'export', what: 'gstr1', period: '042026', check: true })).counts);
+  else assert.match(await msgOf(await fin(boss, { action: 'export', what: 'gstr1', period: '042026' })), /GSTIN/);
+  // income-tax records and the log
+  assert.match(await msgOf(await fin(emma, { action: 'record_save', kind: 'liability', record_date: '2026-05-01', title: 'Loan' })), /amount/);
+  const rec = ok(await fin(emma, { action: 'record_save', kind: 'asset', record_date: '2026-05-01', title: 'Bank balance', amount_paise: 5000000 })).record;
+  assert.equal(rec.fy, '26-27');
+  assert.equal(st(await fin(emma, { action: 'log' })), 403, 'the log is the administrator’s');
+  const log = ok(await fin(boss, { action: 'log' })).log.map((x) => x.action);
+  for (const a of ['finance.expense.add', 'finance.itc.eligible', 'finance.gstr2b.import', 'finance.file.view', 'finance.export.purchases', 'finance.return.filed']) assert.ok(log.includes(a), `logged: ${a}`);
+  ok(await fin(boss, { action: 'record_delete', id: rec.id }));
+  ok(await fin(boss, { action: 'expense_delete', id: e.id }));
+  ok(await manage(boss, { action: 'update', user_id: emmaId, permissions: String(keep || '').split(',').filter(Boolean) }));
+});
+
 console.log(`${passed} checks passed`);

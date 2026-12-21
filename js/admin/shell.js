@@ -34,6 +34,7 @@ export const NAV = [
   ['admin-students', 'students.html', 'Student Community', 'students'],
   ['admin-orders', 'orders.html', 'Orders', 'orders'],
   ['admin-bills', 'bills.html', 'GST & Invoice', 'billing'],
+  ['admin-accounts', 'accounts.html', 'Accounts & GST returns', 'finance'],
   ['admin-reviews', 'reviews.html', 'Reviews & ratings', 'reviews'],
   ['admin-pricing', 'pricing.html', 'Consultancy & Teaching', 'pricing'],
   ['admin-courses', 'courses.html', 'Courses', 'courses'],
@@ -59,7 +60,7 @@ const MODULE = {
   'admin-design': './design.js', 'admin-fonts': './fonts.js', 'admin-consultants': './consultants.js', 'admin-structure': './structure.js',
   'admin-gallery': './gallery.js', 'admin-classes': './classes.js', 'admin-paylinks': './paylinks.js', 'admin-emails': './emails.js',
   'admin-collab-requests': './collabrequests.js', 'admin-people': './people.js', 'admin-reviews': './reviews.js',
-  'admin-search': './search.js', 'admin-advance': './advance.js',
+  'admin-search': './search.js', 'admin-advance': './advance.js', 'admin-accounts': './accounts.js',
 };
 
 /* The left menu: the four content folders (Research, Art, Institution, Learn) and any main heading the
@@ -67,7 +68,7 @@ const MODULE = {
    person may open the screen behind it. */
 const FIXED = [
   ['', ['admin-dashboard', 'admin-approvals', 'admin-activity', 'admin-emails']],
-  ['Bookings & clients', ['admin-classes', 'admin-bookings', 'admin-calendar', 'admin-consultants', 'admin-requests', 'admin-paylinks', 'admin-orders', 'admin-bills', 'admin-customers', 'admin-reviews', 'admin-students', 'admin-collab-requests']],
+  ['Bookings & clients', ['admin-classes', 'admin-bookings', 'admin-calendar', 'admin-consultants', 'admin-requests', 'admin-paylinks', 'admin-orders', 'admin-bills', 'admin-accounts', 'admin-customers', 'admin-reviews', 'admin-students', 'admin-collab-requests']],
   ['Website', ['admin-design', 'admin-advance', 'admin-fonts', 'admin-structure', 'admin-media', 'admin-people', 'admin-settings', 'admin-account']],
 ];
 /** Which permission category opens an admin address such as "content.html?c=faqs". */
@@ -174,7 +175,7 @@ function frame(page, title, inner) {
 
 /* Other words people use for a screen. */
 const ALSO = {
-  'bills.html': 'bills invoices gst hsn sac tax', 'paylinks.html': 'payment links pay', 'requests.html': 'commissions quotes quotations materials',
+  'bills.html': 'bills invoices gst hsn sac tax', 'accounts.html': 'accounts expenses purchases gst returns gstr1 gstr2b itc income tax profit', 'paylinks.html': 'payment links pay', 'requests.html': 'commissions quotes quotations materials',
   'customers.html': 'clients newsletter', 'people.html': 'staff team employees roles', 'settings.html': 'roles permissions gst bank email',
   'calendar.html': 'availability holidays schedule hours', 'students.html': 'students student work studio', 'collaborators.html': 'artists professions',
   'design.html': 'homepage home page layout edit page design artwork gallery', 'advance.html': 'advance pop-ups popups promotions announcements', 'fonts.html': 'typography fonts', 'media.html': 'images videos library uploads', 'structure.html': 'menu navigation categories',

@@ -721,3 +721,7 @@ body.dce-open { overflow: hidden; }
 .studio.is-full .studio-body { grid-template-columns: 340px minmax(0, 1fr); height: calc(100svh - 150px); }
 body.studio-full { overflow: hidden; }
 @media (max-width: 900px) { .studio.is-full .studio-body { grid-template-columns: 1fr; height: auto; } }
+/* Accounts & GST returns (js/admin/accounts.js) */
+dl.kv { display: grid; grid-template-columns: max-content 1fr; gap: .35rem 1rem; margin: 0; }
+dl.kv dt { color: var(--muted); font-size: .85rem; } dl.kv dd { margin: 0; }
+.admin-main .tiles .stat small { display: block; font-size: .72rem; margin-top: .2rem; }

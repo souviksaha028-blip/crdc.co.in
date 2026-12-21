@@ -570,6 +570,10 @@ try {
     $hadAdvance = (int) $pdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'advance_posts'")->fetchColumn();
     $pdo->exec((string) file_get_contents(dirname(__DIR__) . '/database/mysql/advance.sql'));
     if (!$hadAdvance) $say('database upgraded: Advance homepage pop-ups');
+    // Third addendum Phase 7: Accounts & GST returns (expenses, GSTR-2B lines, income-tax records, return status).
+    $hadFinance = (int) $pdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'expenses'")->fetchColumn();
+    $pdo->exec((string) file_get_contents(dirname(__DIR__) . '/database/mysql/finance.sql'));
+    if (!$hadFinance) $say('database upgraded: Accounts & GST returns');
     if (!$hadReviews) $say('database upgraded: client reviews and ratings');
     $addCheck('bill_customers', 'bill_customers_source_chk', "source IN ('staff', 'customer') AND (source = 'staff' OR user_id IS NOT NULL)");
     foreach (['services', 'artworks', 'courses'] as $t) $addedD += $addCols($t, ['tax_treatment' => 'VARCHAR(24) NULL']);

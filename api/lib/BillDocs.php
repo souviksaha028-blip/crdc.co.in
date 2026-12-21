@@ -203,6 +203,33 @@ final class BillDocs
         return ['path' => $rel, 'name' => mb_substr(basename((string) ($f['name'] ?? 'document')), 0, 200), 'size' => strlen($data), 'type' => $type, 'sha256' => hash('sha256', $data)];
     }
 
+    /** For other private finance files (Finance.php): an encrypted copy in private/<folder>/. */
+    public static function saveFile(string $folder, array $f): array
+    {
+        if (!preg_match('#^[a-z]+/[0-9a-f-]{36}$#', $folder)) throw new HttpError(500, 'Bad folder');
+        $r = self::storeFile('x', $f);
+        $rel = $folder . '/' . basename($r['path']);
+        $to = self::$dir . '/private/' . $rel;
+        if (!is_dir(dirname($to)) && !@mkdir(dirname($to), 0770, true)) throw new HttpError(500, 'Could not save the file');
+        if (!@rename(self::$dir . '/private/' . $r['path'], $to)) throw new HttpError(500, 'Could not save the file');
+        @rmdir(dirname(self::$dir . '/private/' . $r['path']));
+        return ['path' => $rel] + $r;
+    }
+
+    /** The decrypted bytes of a file saved by saveFile(), or null. */
+    public static function readFile(array $f): ?string
+    {
+        $p = (string) ($f['path'] ?? '');
+        if ($p === '' || str_contains($p, '..')) return null;
+        $raw = @file_get_contents(self::$dir . '/private/' . $p);
+        return $raw === false ? null : self::open($raw, 'file');
+    }
+
+    public static function dropFile(array $f): void
+    {
+        self::removeFile(json_encode($f));
+    }
+
     private static function removeFile(?string $json): void
     {
         $f = $json ? json_decode($json, true) : null;

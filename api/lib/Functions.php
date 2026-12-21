@@ -58,6 +58,7 @@ final class Functions
             'fonts' => Fonts::route(),
             'search' => Search::route(),
             'session' => Sessions::route(),
+            'finance' => Finance::route(),
             default => throw new HttpError(404, 'Function not found'),
         };
     }
