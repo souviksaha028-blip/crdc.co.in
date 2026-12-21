@@ -14,6 +14,7 @@ import { detailsFields, checkDetails, readDetails } from './auth.js';
 import { stepper, paymentSummary, paymentDetailsHTML, support, supportHTML, isMade, STAGE_LABEL, PART_LABEL } from './fulfil.js';
 import { billDocHTML, paintBillQR, STATES } from './hsn.js';
 import { billHTML, KIND_LABEL } from './bills.js';
+import { addressHTML, bindAddress, readAddress, pinHelperHTML, bindPinHelper } from './address.js';
 
 const view = () => $('[data-view]');
 let db; let user; let profile; let tz; let studioOk = false;
@@ -393,8 +394,7 @@ async function profilePage() {
       <div class="field"><label>Email</label><input value="${esc(user.email)}" readonly></div>${f('country', 'Country', p.country, 'text', 'country-name')}
       <div class="field"><label for="p-tz">Time zone</label><select id="p-tz" name="timezone">${tzOptions(p.timezone || IST)}</select></div><div></div>
       <h3 class="form-heading full">Shipping address</h3>
-      <div class="full">${f('line1', 'Address line 1', a.line1, 'text', 'address-line1')}</div><div class="full">${f('line2', 'Address line 2', a.line2, 'text', 'address-line2')}</div>
-      ${f('city', 'City', a.city, 'text', 'address-level2')}${f('state', 'State', a.state, 'text', 'address-level1')}${f('postcode', 'Postcode', a.postcode, 'text', 'postal-code')}${f('acountry', 'Country', a.country, 'text', 'country-name')}
+      ${addressHTML({ id: 'p-addr', v: { ...a, country: a.country ?? p.country ?? 'India' }, countryName: 'acountry' })}
       <label class="check full"><input type="checkbox" name="marketing_opt_in" ${p.marketing_opt_in ? 'checked' : ''}> Receive the CRDC newsletter</label>
       <div class="full flex between"><span data-st></span><button class="btn" type="submit">Save profile</button></div>
     </form>
@@ -410,6 +410,7 @@ async function profilePage() {
     <div class="flex between mt-1"><span></span><button class="btn small" data-upload>Upload</button></div>
     <ul class="file-list" data-doc-list></ul>`;
   const form = $('[data-profile]');
+  bindAddress(form);
   form.onsubmit = async (e) => {
     e.preventDefault(); checkDetails(form); if (!validate(form)) return;
     const btn = $('button[type=submit]', form); setBusy(btn, true, 'Saving…');
@@ -417,7 +418,7 @@ async function profilePage() {
     try {
       must(await db.from('profiles').update({ first_name: d.first_name, middle_name: d.middle_name || null, last_name: d.last_name, full_name: d.full_name, birth_date: d.birth_date,
         phone: d.phone, education: d.education, discipline: d.discipline, country: v.country, timezone: v.timezone, marketing_opt_in: !!v.marketing_opt_in,
-        address: { ...(p.address || {}), name: d.full_name, phone: d.phone, line1: v.line1, line2: v.line2, city: v.city, state: v.state, postcode: v.postcode, country: v.acountry } }).eq('id', user.id));
+        address: { name: d.full_name, phone: d.phone, ...readAddress(form, { countryName: 'acountry' }) } }).eq('id', user.id));
       toast('Profile saved.', 'success'); profile = await currentProfile();
       const next = qs('next');
       if (next && next.startsWith('/') && !next.startsWith('//')) { location.href = next; return; }
@@ -498,12 +499,14 @@ async function billingDetails(box) {
       <div class="field"><label for="bd-gstin">GSTIN <span class="muted small">(if registered)</span></label><input id="bd-gstin" name="gstin" maxlength="15" value="${esc(v.gstin)}" style="text-transform:uppercase" pattern="[0-9]{2}[A-Za-z]{5}[0-9]{4}[A-Za-z][1-9A-Za-z][Zz][0-9A-Za-z]" title="15 characters, e.g. 19ABCDE1234F1Z5"></div>
       <div class="field"><label for="bd-state">State</label><select id="bd-state" name="state"><option value="">—</option>${STATES.map(([c, n]) => `<option value="${esc(n)}" ${n === v.state ? 'selected' : ''}>${esc(n)} (${c})</option>`).join('')}</select></div>
       <div class="field full"><label for="bd-address">Billing address</label><textarea id="bd-address" name="address" rows="2" maxlength="1000">${esc(v.address)}</textarea></div>
+      ${pinHelperHTML('bd')}
       <div class="field"><label for="bd-email">Email for bills</label><input id="bd-email" name="email" type="email" maxlength="255" value="${esc(v.email)}"></div>
       <div class="field"><label for="bd-phone">Phone</label><input id="bd-phone" name="phone" maxlength="40" value="${esc(v.phone)}"></div>
       <label class="check full"><input type="checkbox" name="checked" ${d?.checked_at ? 'checked' : ''}> I checked these details against my GST certificate or PAN</label>
       <div class="full flex between"><span></span><span class="flex">${d ? '<button class="btn ghost" type="button" data-bd-cancel>Cancel</button>' : ''}<button class="btn" type="submit">Save billing details</button></span></div>
     </form>`;
     const f = $('[data-bd]', box);
+    bindPinHelper(f, { state: () => $('[name="state"]', f), address: () => $('[name="address"]', f) });
     $('[data-bd-cancel]', box)?.addEventListener('click', () => draw(cur));
     $('[data-bd-doc]', box).onclick = async () => {
       const { fillFromDocument } = await import('./admin/partyfill.js');

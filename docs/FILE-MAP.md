@@ -220,6 +220,8 @@ Logic used by many pages.
 | **545** | [`js/showcase.js`](../js/showcase.js) | Homepage slideshow of hand-picked student and artist collaborators' work (fade or slide, timing, swipe) | #601 #750 #1043 | 4 KB |
 | **546** | [`js/advance.js`](../js/advance.js) | Advance pop-ups on the homepage: timing, per-visit limit, repeat rules, accessible card | #601 #751 #1060 | 6 KB |
 | **547** | [`js/pageedit.js`](../js/pageedit.js) | Edit directly on the page (Design Studio preview): choose, drag, resize, double-click to rewrite; tells the studio | #535 #733 | 12 KB |
+| **548** | [`js/address.js`](../js/address.js) | Address forms: Indian PIN code look-up, choose on a map, current location (with permission), consent for saving the map location | #549 #1202 #1061 | 14 KB |
+| **549** | [`js/vendor/leaflet/`](../js/vendor/leaflet/) | Leaflet 1.9.4 map library, self-hosted (BSD-2; 3rd-party, do not edit); OpenStreetMap tiles | Used by #548 | 170 KB |
 
 ## 6 · JAVASCRIPT — PUBLIC PAGE CODE (600–699) — folder js/pages/
 
@@ -453,6 +455,8 @@ Runs on Supabase, not on the website host. Change only if you know SQL/Deno.
 | **932** | [`tools/build_pages.py`](../tools/build_pages.py) | PAGE TITLES, descriptions, hero text of all pages → regenerates HTML | Run: python3 tools/build_pages.py | 15.6 KB |
 | **933** | [`tools/build_logo.py`](../tools/build_logo.py) | Builds logo SVGs |  | 2.7 KB |
 | **934** | [`tools/build_seed.mjs`](../tools/build_seed.mjs) | Makes supabase/seed.sql from js/content.js |  | 1.4 KB |
+| **1201** | [`tools/build_pins.py`](../tools/build_pins.py) | Builds the India Post PIN code directory files (#1202) from the indiapins package | Run: python3 tools/build_pins.py pins.json.bz2 | 6 KB |
+| **1202** | [`assets/data/pin/`](../assets/data/pin/) | India Post PIN code directory (data.gov.in, GODL-India, Feb 2026): 405 PIN files, 479 map squares, about.json | Built by #1201, used by #548 | 12 MB |
 | **941** | [`docs/SETUP.md`](SETUP.md) | Guide: Supabase setup |  | 8.6 KB |
 | **942** | [`docs/ADMIN.md`](ADMIN.md) | Guide: using the Admin portal |  | 5.8 KB |
 | **943** | [`docs/PAYMENTS.md`](PAYMENTS.md) | Guide: Razorpay payments |  | 4.5 KB |
@@ -534,6 +538,7 @@ Runs on Hostinger beside the pages and replaces Supabase. Secrets are never in t
 | **1058** | [`api/lib/Search.php`](../api/lib/Search.php) | API: global search, each group gated by permission, Policy rules reused, safe fields only (functions/v1/search) | #543 | 26 KB |
 | **1059** | [`api/lib/Sessions.php`](../api/lib/Sessions.php) | API: inactivity sign-out on the server, sign-in slideshow and Arrange layout cleaning (login_slides, login_layout) | #544 #411 | 8.8 KB |
 | **1060** | [`api/lib/Advance.php`](../api/lib/Advance.php) | API: Advance pop-up posts cleaned (text, safe pictures and links) and timing settings (site_settings advance) | #546 #751 | 4.5 KB |
+| **1061** | [`api/lib/Address.php`](../api/lib/Address.php) | API: postal addresses cleaned (known fields, Indian PIN code check, map location only with consent) | #548 | 2.8 KB |
 
 ## Uploading changes to GitHub
 

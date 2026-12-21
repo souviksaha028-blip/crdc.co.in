@@ -38,7 +38,8 @@ async function open(id) {
     body: `<dl class="specs small">${o.items.map((i) => `<dt>Work</dt><dd>${esc(i.title)} — ${money(i.price_paise)}</dd>`).join('')}
       <dt>Shipping</dt><dd>${money(o.shipping_paise)}</dd><dt>Total</dt><dd><strong>${money(o.total_paise)}</strong> ${pay ? '· paid ' + esc(fmtDate(pay.paid_at, { dateStyle: 'medium' })) : ''}</dd>
       <dt>Invoice</dt><dd>${esc(inv?.number || '—')}</dd>
-      <dt>Address</dt><dd>${esc([a.name, a.line1, a.line2, a.city, a.state, a.postcode, a.country].filter(Boolean).join(', '))}<br>${esc(a.phone || '')} · ${esc(a.email || '')}</dd></dl>
+      <dt>Address</dt><dd>${esc([a.name, a.line1, a.line2, a.locality, a.city, a.district, a.state, a.postcode, a.country].filter((x, i, l) => x && l.indexOf(x) === i).join(', '))}<br>${esc(a.phone || '')} · ${esc(a.email || '')}
+        ${Number.isFinite(+a.lat) && Number.isFinite(+a.lng) && a.lat !== undefined ? `<br><a href="https://www.openstreetmap.org/?mlat=${+a.lat}&amp;mlon=${+a.lng}#map=17/${+a.lat}/${+a.lng}" target="_blank" rel="noopener noreferrer">Map location the customer chose ↗</a>` : ''}</dd></dl>
       <hr class="matra">${formHTML(fields, o)}<label class="check mt-1"><input type="checkbox" data-email checked> Email the customer about this update</label>`,
     extra: pay && ctx.isAdmin() ? `<button type="button" class="btn small ghost" data-refund="${pay.id}">Refund</button>` : '',
     onOpen: (d) => d.addEventListener('click', async (e) => {

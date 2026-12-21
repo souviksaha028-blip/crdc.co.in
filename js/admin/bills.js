@@ -19,6 +19,7 @@ import { $, $$, esc, url, money, fmtDate, toast, showError, dialog, confirmDialo
 import { invoke } from '../database.js';
 import { area } from './shell.js';
 import { table, panel } from './ui.js';
+import { pinHelperHTML, bindPinHelper } from '../address.js';
 import { gstBreakup, UNITS, paintBillQR } from '../hsn.js';
 import { billHTML, KIND_LABEL, STATUS_LABEL } from '../bills.js';
 import { fitBillLayout } from '../billlayout.js';
@@ -391,7 +392,7 @@ async function customersTab(el) {
         <div class="field"><label for="k3">Phone</label><input id="k3" name="phone" value="${esc(c.phone || '')}" maxlength="40"></div>
         <div class="field"><label for="k4">State</label><select id="k4" name="state">${stateOptions(c.state)}</select></div>
         <div class="field"><label for="k5">GSTIN (business customers)</label><input id="k5" name="gstin" value="${esc(c.gstin || '')}" maxlength="15" style="text-transform:uppercase"></div>
-        <div class="field full"><label for="k6">Address</label><textarea id="k6" name="address" rows="2" maxlength="1000">${esc(c.address || '')}</textarea></div></div>
+        <div class="field full"><label for="k6">Address</label><textarea id="k6" name="address" rows="2" maxlength="1000">${esc(c.address || '')}</textarea></div>${pinHelperHTML('k')}</div>
         ${c.id ? '<p class="mt-1"><button type="button" class="btn small ghost danger" data-c-del>Remove from saved customers</button></p>' : ''}`,
       saveLabel: 'Save customer',
       onSave: async (dd) => {
@@ -399,6 +400,7 @@ async function customersTab(el) {
         await api('customer_save', { id: c.id, customer: { name: v('name'), email: v('email'), phone: v('phone'), state: v('state'), gstin: v('gstin').toUpperCase(), address: v('address') } });
         toast('Customer saved.', 'success'); await draw(); return true;
       },
+      onOpen: (dd) => bindPinHelper(dd, { state: () => dd.querySelector('[name="state"]'), address: () => dd.querySelector('[name="address"]') }),
     }).addEventListener('click', async (e) => {
       const dd = e.currentTarget;
       try {

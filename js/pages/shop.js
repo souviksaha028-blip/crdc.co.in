@@ -14,6 +14,7 @@ import { pay } from '../payment.js';
 import { workCard } from './home.js';
 import { formHTML, bindRequestForm, contactFields } from '../formkit.js';
 import { liveDesign } from '../design.js';
+import { addressHTML, bindAddress, readAddress } from '../address.js';
 
 const view = () => $('[data-view]');
 const CART = 'crdc.cart';
@@ -306,12 +307,11 @@ async function checkout() {
   const sub = items.reduce((n, a) => n + a.price_paise, 0);
   const ship = items.reduce((n, a) => n + (a.shipping_paise || 0), 0);
   const ad = profile.address || {};
-  const f = (name, label, req = true, type = 'text', ac = '') => `<div class="field"><label for="a-${name}">${label}${req ? ' *' : ''}</label><input id="a-${name}" name="${name}" type="${type}" ${req ? 'required' : ''} value="${esc(ad[name] || (name === 'name' ? profile.full_name || '' : name === 'phone' ? profile.phone || '' : name === 'country' ? 'India' : ''))}" autocomplete="${ac}"></div>`;
+  const f = (name, label, req = true, type = 'text', ac = '') => `<div class="field"><label for="a-${name}">${label}${req ? '<span class="req" aria-hidden="true">*</span><span class="visually-hidden"> (required)</span>' : ''}</label><input id="a-${name}" name="${name}" type="${type}" ${req ? 'required' : ''} value="${esc(ad[name] || (name === 'name' ? profile.full_name || '' : name === 'phone' ? profile.phone || '' : name === 'country' ? 'India' : ''))}" autocomplete="${ac}"></div>`;
   box.innerHTML = `<section class="section is-ivory section-tight"><div class="wrap booking-grid">
     <form class="form form-grid" data-address novalidate><h2 class="full">Shipping address</h2>
       ${f('name', 'Full name', true, 'text', 'name')}${f('phone', 'Phone', true, 'tel', 'tel')}
-      <div class="full">${f('line1', 'Address line 1', true, 'text', 'address-line1')}</div><div class="full">${f('line2', 'Address line 2', false, 'text', 'address-line2')}</div>
-      ${f('city', 'City', true, 'text', 'address-level2')}${f('state', 'State / region', false, 'text', 'address-level1')}${f('postcode', 'Postcode', true, 'text', 'postal-code')}${f('country', 'Country', true, 'text', 'country-name')}
+      ${addressHTML({ id: 'a', v: { ...ad, country: ad.country || 'India' }, required: ['line1', 'city', 'postcode', 'country'] })}
       <label class="check full"><input type="checkbox" name="agree" required> I agree to the <a href="${url('privacy.html')}" target="_blank">terms of sale</a>.</label>
       <div class="full" data-pay-status aria-live="polite"></div>
     </form>
@@ -322,10 +322,12 @@ async function checkout() {
       <button class="btn gold full-w mt-1" data-pay>Pay securely</button>
       <p class="small muted mt-1">The final amount is confirmed by our server before payment. Works are reserved for you while you pay.</p></aside>
   </div></section>`;
+  bindAddress($('[data-address]'));
   $('[data-pay]').onclick = async (e) => {
     const form = $('[data-address]'); const status = $('[data-pay-status]');
     if (!validate(form)) return;
-    const address = Object.fromEntries(new FormData(form).entries()); delete address.agree;
+    const fd = Object.fromEntries(new FormData(form).entries());
+    const address = { name: fd.name, phone: fd.phone, ...readAddress(form) };
     setBusy(e.currentTarget, true, 'Starting payment…');
     try {
       const r = await pay({ purpose: 'order', artwork_ids: items.map((a) => a.id), shipping_address: address }, { onStatus: (m) => { status.innerHTML = `<p class="small muted">${esc(m)}</p>`; } });

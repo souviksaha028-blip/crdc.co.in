@@ -126,12 +126,9 @@ final class Functions
             case 'order':
                 $ids = array_slice(is_array($b['artwork_ids'] ?? null) ? array_values($b['artwork_ids']) : [], 0, 20);
                 $a = is_array($b['shipping_address'] ?? null) ? $b['shipping_address'] : [];
-                $address = [
-                    'name' => self::clean($a['name'] ?? null, 120), 'phone' => self::clean($a['phone'] ?? null, 40), 'line1' => self::clean($a['line1'] ?? null, 200),
-                    'line2' => self::clean($a['line2'] ?? null, 200), 'city' => self::clean($a['city'] ?? null, 100), 'state' => self::clean($a['state'] ?? null, 100),
-                    'postcode' => self::clean($a['postcode'] ?? null, 20), 'country' => self::clean($a['country'] ?? null, 80) ?: 'India', 'email' => $user['email'],
-                ];
-                if (!$address['name'] || !$address['line1'] || !$address['city'] || !$address['postcode']) throw new HttpError(400, 'Please complete the shipping address');
+                $address = ['country' => 'India'] + Address::clean($a);   // PIN code check; map location only with consent
+                $address['email'] = $user['email'];
+                if (empty($address['name']) || empty($address['line1']) || empty($address['city']) || empty($address['postcode'])) throw new HttpError(400, 'Please complete the shipping address');
                 $o = Booking::createOrderHold($uid, $ids, $address);
                 [$amount, $currency, $refId, $receipt] = [(int) $o['total_paise'], $o['currency'], $o['id'], $o['code']];
                 $description = 'Artwork order ' . $o['code'];

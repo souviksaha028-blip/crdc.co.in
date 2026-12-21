@@ -796,3 +796,16 @@ body[data-hero="dark"] .site-header:not(.is-solid) .site-search .search-bar .btn
   .advance-img { aspect-ratio: 16 / 8; }
 }
 @media (prefers-reduced-motion: reduce) { .advance-pop { transition: none; transform: none; } }
+
+/* Address forms: PIN code suggestions, map pin (js/address.js) */
+.addr .form-grid { margin: 0; display: grid; gap: 1.1rem 1.4rem; }
+@media (max-width: 700px) { .addr .form-grid { grid-template-columns: minmax(0, 1fr); } }
+.addr-picks { border: 1px solid var(--line); padding: .6rem .8rem; margin: 0; background: rgba(255, 255, 255, .6); }
+.addr-picks legend { padding: 0 .3rem; }
+.addr-pick-list { display: grid; gap: .35rem; max-height: 15rem; overflow: auto; }
+.addr-pick-list .check { align-items: flex-start; }
+.addr-map-tools { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .8rem; }
+.addr-map-box { height: 320px; border: 1px solid var(--line); margin-top: .6rem; z-index: 0; }
+.addr-map-box:focus-visible { outline: 2px solid var(--gold); }
+@media (max-width: 600px) { .addr-map-box { height: 260px; } }
+.addr [hidden] { display: none !important; }

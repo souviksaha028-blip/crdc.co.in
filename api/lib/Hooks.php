@@ -219,6 +219,9 @@ final class Hooks
                 $new = self::cleanSetting($new);
                 break;
             case 'profiles':        // profiles_guard
+                if (!Ctx::$service && array_key_exists('address', $new) && Store::diff(['a' => $old['address'] ?? null], ['a' => $new['address']])) {
+                    $new['address'] = Address::clean($new['address']);   // known fields, PIN code check, map location only with consent
+                }
                 $det = ['first_name', 'middle_name', 'last_name', 'birth_date', 'phone', 'education', 'discipline'];
                 if (!Ctx::$service && Store::diff(array_intersect_key($old, array_flip($det)), array_intersect_key($new, array_flip($det)))) {
                     $chk = Accounts::details(array_intersect_key($new, array_flip($det)) + ['no_middle_name' => true], false);

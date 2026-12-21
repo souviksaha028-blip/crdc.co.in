@@ -3137,4 +3137,24 @@ await step('Edit Page Design: the Artwork and Gallery pages keep their records; 
   ok(await boss.from('site_settings').delete().in('key', ['design:artworks', 'design:gallery']));
 });
 
+await step('addresses: Indian PIN codes checked, map location kept only with consent and never public, PIN directory served', async () => {
+  const before = ok(await alice.from('profiles').select('address').eq('id', aliceId).single()).address;
+  assert.match(await msgOf(await alice.from('profiles').update({ address: { line1: '1 Road', postcode: '01234', country: 'India' } }).eq('id', aliceId)), /PIN code/);
+  assert.match(await msgOf(await alice.from('profiles').update({ address: { line1: '1 Road', postcode: '7000' } }).eq('id', aliceId)), /PIN code/, 'no country means India');
+  const set = async (address) => { ok(await alice.from('profiles').update({ address }).eq('id', aliceId)); return ok(await alice.from('profiles').select('address').eq('id', aliceId).single()).address; };
+  let a = await set({ line1: ' 12 Park Street ', locality: 'Council House Street', city: 'Kolkata', district: 'Kolkata', state: 'West Bengal', postcode: '700 001', country: 'India', lat: 22.55, lng: 88.35, evil: '<x>' });
+  assert.deepEqual(a, { line1: '12 Park Street', locality: 'Council House Street', city: 'Kolkata', district: 'Kolkata', state: 'West Bengal', postcode: '700001', country: 'India' }, 'no map location without the tick; unknown fields dropped');
+  a = await set({ line1: '12 Park Street', postcode: '700001', country: 'India', lat: 22.551234567, lng: 88.352, map: true });
+  assert.equal(a.lat, 22.551235); assert.equal(a.map, true, 'kept with consent');
+  a = await set({ line1: '10 Downing St', postcode: 'SW1A 2AA', country: 'United Kingdom' });
+  assert.equal(a.postcode, 'SW1A 2AA', 'other countries keep their own postcodes');
+  // never public: other people cannot read the profile (and its map location)
+  assert.equal(ok(await anon.from('profiles').select('address').eq('id', aliceId)).length, 0);
+  assert.equal(ok(await sam.from('profiles').select('address').eq('id', aliceId)).length, 0);
+  // the PIN directory is a static file on the site
+  const { readFileSync } = await import('node:fs');
+  const d = JSON.parse(readFileSync(new URL('../../assets/data/pin/700.json', import.meta.url), 'utf8')); assert.ok(d.p['700001'].length > 5); assert.equal(d.s[d.p['700001'][0][3]], 'West Bengal');
+  ok(await alice.from('profiles').update({ address: before || {} }).eq('id', aliceId));
+});
+
 console.log(`${passed} checks passed`);
