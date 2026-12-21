@@ -54,16 +54,19 @@ export const SETTINGS = {
       { label: 'Material Encyclopedia', href: 'encyclopedia.html', note: 'Pigments, dyes, stone' },
       { label: 'Research Library', href: 'library.html', note: 'Papers, notes, references' },
       { label: 'Artist Interviews', href: 'interviews.html', note: 'Conversations on making' },
-      { label: 'Custom Materials', href: 'materials.html', note: 'Pigments & surfaces made to order' },
       { label: 'Publications', href: 'publications.html', note: 'Texts and catalogues' },
     ] },
-    { label: 'Consultancy', href: 'consultancy.html' },
+    { label: 'Consultancy and Teaching', href: 'consultancy.html' },
+    { label: 'Material Innovation Studio', children: [
+      { label: 'Material Catalogue', href: 'materials.html#catalogue', note: 'Materials CRDC has developed' },
+      { label: 'Request a Material', href: 'materials.html#request', note: 'Pigments & surfaces made to order' },
+    ] },
+    { label: 'Daily Journal', href: 'journal.html' },
     { label: 'Learn', children: [
       { label: 'Education & Workshops', href: 'education.html', note: 'Classes and programmes' },
       { label: 'Research Fellowship', href: 'fellowship.html', note: 'Open research submissions' },
       { label: 'FAQs', href: 'faq.html', note: 'Practical answers' },
     ] },
-    { label: 'Journal', href: 'journal.html' },
   ],
   footer: {
     dedication: 'In memory of Subhas Saha, whose dream this institution continues.',
@@ -91,6 +94,14 @@ export const SETTINGS = {
     commission_text: 'Portraits, paintings, marble reliefs, sculpture and installation — each commission begins with a conversation and is priced only after the project is understood.',
     collab_title: 'Research is never a solitary material.',
     collab_text: 'We invite artists, scientists, conservators, architects, universities and museums to research, exhibit and publish with CRDC.',
+    collabworks_title: 'Work by the artists who make CRDC with us.',
+    collabworks_text: 'Artworks by CRDC’s collaborators, shown with their permission.',
+    students_title: 'Young artists, working alongside CRDC.',
+    students_text: 'Work by students in the CRDC community, newest first. Each work is reviewed before it appears here.',
+    working_title: 'Research in progress.',
+    working_text: 'Projects under way in the studio and the laboratory. Findings are shared as they are verified.',
+    papers_title: 'Just published.',
+    papers_text: 'The latest research papers from CRDC, free to read.',
   },
 
   'page:about': {

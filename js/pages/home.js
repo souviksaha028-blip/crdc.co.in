@@ -3,8 +3,61 @@
    CRDC — Homepage
    ========================================================================== */
 import { $, $$, esc, url, thumb, money, fmtDate, reveal, arrowLink, validate, formData, setBusy, notice, showError, icon } from '../components.js';
-import { getSetting, listArtworks, listEntries, listServiceCategories, submitRequest } from '../database.js';
+import { getSetting, listArtworks, listEntries, listServiceCategories, submitRequest, artCover, artPriceLabel, listCollaborators, listProfessions } from '../database.js';
 import { captchaToken } from '../captcha.js';
+import { diaryCard, entryDay } from '../journal-view.js';
+import { liveDesign } from '../design.js';
+import { invoke, supabase } from '../database.js';
+import { isConfigured } from '../config.js';
+
+/** Folio numbers (01, 02…) follow the order the sections are shown in, after the design and hidden sections. */
+export function folios() {
+  let n = 0;
+  $$('#main > section.folio').forEach((sec) => {
+    if (sec.hidden) return;
+    const spans = $$('.folio-n', sec);
+    const first = n + 1;
+    spans.forEach((s) => { n += 1; s.textContent = String(n).padStart(2, '0'); });
+    if (spans.length) sec.dataset.folio = `FOLIO ${String(first).padStart(2, '0')}`;
+  });
+}
+const previewing = () => document.documentElement.classList.contains('ds-preview');
+/** Show a section that has something to show (in the Design Studio preview, also an empty one, with a note). */
+function showSection(key, has, emptyNote) {
+  const sec = $(`[data-sec="${key}"]`); if (!sec) return;
+  if (has || previewing()) { if (!sec.hasAttribute('data-ds-hidden') || previewing()) sec.hidden = false; }
+  if (!has && previewing()) $('.wrap', sec).insertAdjacentHTML('beforeend', `<p class="small muted mt-2">${esc(emptyNote)} (This section stays hidden on the website until then.)</p>`);
+  folios();
+}
+
+/* Student Collaborations and Collaborators' Artwork: slideshows of the works CRDC picked (Admin → Gallery →
+   Homepage slideshows). Nothing is added automatically; the server drops any pick that is no longer public. */
+let showcaseData = null;
+const showcase = () => (showcaseData ||= invoke('gallery', { action: 'showcase' }).catch(() => ({})));
+async function showcaseSection(key, group, boxSel, label, emptyNote) {
+  const box = $(boxSel); if (!box) return;
+  const g = (await showcase())[group] || {};
+  const items = g.published ? g.items || [] : [];
+  if (items.length) { const { slideshow } = await import('../showcase.js'); slideshow(box, { items, interval: g.interval, transition: g.transition, label }); }
+  showSection(key, items.length > 0, emptyNote);
+}
+const students = () => showcaseSection('students', 'students', '[data-students]', 'Student collaborators’ work', 'Choose student work in Admin → Gallery → Homepage slideshows and publish the slideshow.');
+const collabWorks = () => showcaseSection('collabworks', 'artists', '[data-collabworks]', 'Artist collaborators’ work', 'Choose collaborators’ artwork in Admin → Gallery → Homepage slideshows and publish the slideshow.');
+
+/** CRDC in numbers: counted by the server from the database (Settings → Homepage statistics). */
+async function stats() {
+  const box = $('[data-stats]'); if (!box) return;
+  const r = await invoke('stats', {}).catch(() => null);
+  const items = r?.items || [];
+  if (r) {
+    $('[data-stats-title]').textContent = r.title;
+    const intro = $('[data-stats-intro]'); intro.textContent = r.intro || ''; intro.hidden = !r.intro;
+  }
+  const fmt = (v) => (typeof v === 'number' ? v.toLocaleString('en-IN') : v);
+  box.innerHTML = items.map((it, i) => `<div class="stat reveal" style="--d:${i * 0.06}s"><dt>${esc(it.label)}</dt><dd>${esc(fmt(it.value))}</dd></div>`).join('');
+  showSection('stats', items.length > 0, 'No numbers to show yet.');
+  reveal($('[data-sec="stats"]'));
+}
 
 /** Fill [data-bind] elements with editable text from Admin → Website → Homepage */
 export function bindText(data, scope = document) {
@@ -12,15 +65,30 @@ export function bindText(data, scope = document) {
 }
 
 export function workCard(a) {
-  const img = a.images?.[0];
-  const price = a.availability === 'sold' ? '<span class="badge sold">Sold</span>'
-    : a.availability === 'not_for_sale' ? '<span class="muted">Collection of the artist</span>'
-    : a.price_mode === 'fixed' ? money(a.price_paise) : a.price_mode === 'contact' ? 'Contact for purchase' : 'Price on request';
+  const img = artCover(a);
+  const label = artPriceLabel(a);
+  const price = label === null ? money(a.price_paise) : label;
   return `<a class="work-card" href="${url('artwork.html?slug=' + encodeURIComponent(a.slug))}">
     <div class="frame ratio-4x5 contain"><img src="${esc(thumb(img))}" alt="${esc(a.title)}, ${esc(a.medium || '')}" loading="lazy"></div>
     <h3>${esc(a.title)}</h3>
     <div class="meta">${esc([a.medium, a.dimensions, a.year].filter(Boolean).join(' · '))}</div>
     <span class="price">${price}</span></a>`;
+}
+
+/** Our Collaborators: the people the administrator featured, and the photographs chosen for the homepage. */
+async function ourCollaborators() {
+  const box = $('[data-our-collaborators]');
+  if (!box) return;
+  const people = await listCollaborators({ featured: true, limit: 8 });
+  if (!people.length) return;
+  const profs = await listProfessions().catch(() => []);
+  const { collaboratorCard } = await import('./collaborators.js');
+  const pics = people.flatMap((c) => (c.photos || []).filter((p) => p?.src && p.featured && p.public !== false).map((p) => ({ ...p, who: c }))).slice(0, 8);
+  box.innerHTML = `<div class="oc-head"><div><p class="eyebrow">Our Collaborators</p><h3 class="h3 mb-0">Made in company.</h3></div>
+      <a class="link-arrow" href="${url('collaborators.html')}">All collaborators ${icon.arrow}</a></div>
+    <div class="grid grid-4 mt-1">${people.map((c) => collaboratorCard(c, profs.find((p) => p.id === c.profession_id)?.name)).join('')}</div>
+    ${pics.length ? `<div class="collab-strip mt-3">${pics.map((p) => `<a class="frame ratio-1" href="${url('collaborator.html?slug=' + encodeURIComponent(p.who.slug))}" title="${esc(p.caption || p.who.name)}"><img src="${esc(thumb(p.src))}" alt="${esc(p.caption || p.who.name)}" loading="lazy"></a>`).join('')}</div>` : ''}`;
+  box.hidden = false;
 }
 
 export function leafCard(e, href, dark = false) {
@@ -67,8 +135,12 @@ async function wordmark() {
   requestAnimationFrame(() => requestAnimationFrame(() => $('.opening').classList.add('is-revealed')));
 }
 
+/** The homepage design from Admin → Design Studio (js/design.js liveDesign), then the folio numbers again. */
+const design = () => liveDesign('home', { after: folios });
+
 export async function render() {
   wordmark();
+  design();
   const [home, about, site] = await Promise.all([getSetting('page:home'), getSetting('page:about'), getSetting('site')]);
   bindText(home);
   heroSlideshow(home);
@@ -77,11 +149,24 @@ export async function render() {
   $('[data-pillars]').innerHTML = (home.pillars || []).map((p, i) => `
     <div class="pillar reveal" style="--d:${i * 0.08}s"><span class="num">0${i + 1}</span><h3>${esc(p.title)}</h3><p>${esc(p.text)}</p></div>`).join('');
 
-  const [concepts, works, categories, journal, gallery, pubs, materials] = await Promise.all([
+  students().catch((e) => console.warn('[crdc] students', e.message));
+  collabWorks().catch((e) => console.warn('[crdc] collaborators artwork', e.message));
+  stats().catch((e) => console.warn('[crdc] stats', e.message));
+  if (isConfigured() && !previewing()) import('../advance.js').then((m) => m.start({ getSetting, supabase })).catch((e) => console.warn('[crdc] advance', e.message));
+
+  const [concepts, works, categories, journal, gallery, pubs, materials, research, papers] = await Promise.all([
     listEntries('concepts'), listArtworks({ featured: true, limit: 10 }), listServiceCategories(),
-    listEntries('journal', { order: 'date', limit: 3 }), listEntries('gallery', { limit: 8 }), listEntries('publications', { limit: 3 }),
-    listEntries('encyclopedia', { limit: 6 }),
+    listEntries('journal', { order: 'date', limit: 5 }), listEntries('gallery', { limit: 8 }), listEntries('publications', { limit: 3 }),
+    listEntries('encyclopedia', { limit: 6 }), listEntries('research', { order: 'date', limit: 40 }).catch(() => []),
+    listEntries('publications', { category: 'Paper', order: 'date', limit: 3 }).catch(() => []),
   ]);
+
+  // What we are working on: research marked "Ongoing" in Admin → Research. Newly launched papers: publications of type "Paper".
+  const ongoing = research.filter((e) => e.data?.stage === 'Ongoing').slice(0, 3);
+  $('[data-working]').innerHTML = ongoing.map((e) => leafCard({ ...e, publish_at: null }, url('research-project.html?slug=' + encodeURIComponent(e.slug)))).join('');
+  showSection('working', ongoing.length > 0, 'Mark research as “Ongoing” to show it here.');
+  $('[data-papers]').innerHTML = papers.map((p) => leafCard({ ...p, category: p.data?.year ? `Paper · ${p.data.year}` : 'Paper', publish_at: p.publish_at }, url('publications.html#' + p.slug))).join('');
+  showSection('papers', papers.length > 0, 'Publications of the type “Paper” appear here.');
 
   $('[data-ideas]').innerHTML = concepts.map((c) => `<li class="reveal"><a href="${url('concept.html?slug=' + c.slug)}">${esc(c.title)}</a><span>${esc(c.subtitle || '')}</span></li>`).join('');
 
@@ -106,11 +191,15 @@ export async function render() {
     row.addEventListener('mousemove', (e) => { prev.style.left = e.clientX + 'px'; prev.style.top = e.clientY + 'px'; });
   });
 
-  $('[data-journal]').innerHTML = journal.length ? journal.map((p) => leafCard(p, url('post.html?slug=' + p.slug))).join('') : '<p class="empty">The first entries are being written.</p>';
+  // Daily Journal: the most recent days, picture-led (the first one large).
+  journal.sort((a, b) => entryDay(b).localeCompare(entryDay(a)));
+  $('[data-journal]').innerHTML = journal.length ? journal.map((p) => diaryCard(p, url('post.html?slug=' + encodeURIComponent(p.slug)))).join('') : '<p class="empty">The first entries are being written.</p>';
 
   $('[data-gallery]').innerHTML = gallery.slice(0, 8).map((g) => `
     <button class="tile" data-lightbox="home" data-src="${esc(url(g.cover))}" data-title="${esc(g.title)}" data-caption="${esc(g.summary || '')}">
       <img src="${esc(thumb(g.cover))}" alt="${esc(g.title)}" loading="lazy"><span class="tile-cap"><strong>${esc(g.title)}</strong><span>${esc(g.summary || '')}</span></span></button>`).join('');
+
+  ourCollaborators().catch((e) => console.warn('[crdc] collaborators', e.message));
 
   $('[data-publications]').innerHTML = pubs.length ? pubs.map((p) => leafCard({ ...p, category: p.category, publish_at: null }, url('publications.html#' + p.slug))).join('') : '<p class="empty">Forthcoming.</p>';
 

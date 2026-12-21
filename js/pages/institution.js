@@ -5,7 +5,7 @@
    Privacy. All text comes from Admin → Website (site_settings) or from
    Admin → Content (entries), with js/content.js as the starter copy.
    ========================================================================== */
-import { $, esc, url, thumb, safeHTML, fmtDate, arrowLink, reveal, icon } from '../components.js';
+import { $, esc, url, thumb, safeHTML, fmtDate, arrowLink, reveal, icon, bindLightbox } from '../components.js';
 import { getSetting, listEntries, listArtworks } from '../database.js';
 import { workCard, leafCard } from './home.js';
 
@@ -135,10 +135,28 @@ async function timeline() {
 async function exhibitions() {
   const rows = await listEntries('exhibitions');
   rows.sort((a, b) => String(b.data?.date || '').localeCompare(String(a.data?.date || '')));
+  const when = (x) => {
+    const f = (d) => fmtDate(d, { year: 'numeric', month: 'long', day: 'numeric' });
+    if (!x.data?.date) return '';
+    return x.data.end_date && x.data.end_date !== x.data.date ? `${f(x.data.date)} – ${f(x.data.end_date)}` : f(x.data.date);
+  };
+  const artists = (x) => (Array.isArray(x.data?.artists) ? x.data.artists : String(x.data?.artists || '').split('\n')).map((a) => a.trim()).filter(Boolean);
+  const pics = (x) => (x.gallery || []).map((g) => (typeof g === 'string' ? { src: g } : g)).filter((g) => g.src);
   view().innerHTML = `<section class="section is-ivory"><div class="wrap">
-    <div class="table-wrap"><table class="data archive-table"><thead><tr><th>Date</th><th>Exhibition</th><th>Venue</th><th>Type</th></tr></thead><tbody>
-    ${rows.map((x) => `<tr id="${esc(x.slug)}"><td class="nowrap">${esc(x.data?.date ? fmtDate(x.data.date, { year: 'numeric', month: 'long' }) : '')}</td><td><strong>${esc(x.title)}</strong>${x.body ? `<div class="small muted">${safeHTML(x.body)}</div>` : ''}</td><td>${esc(x.data?.venue || x.summary || '')}</td><td>${esc(x.data?.type || '')}</td></tr>`).join('')}
-    </tbody></table></div></div></section>`;
+    ${rows.length ? rows.map((x) => `<article class="exh reveal" id="${esc(x.slug)}">
+      ${x.cover ? `<figure class="frame ratio-4x3"><img src="${esc(thumb(x.cover))}" alt="${esc(x.title)}" loading="lazy"></figure>` : '<div></div>'}
+      <div>
+        <p class="eyebrow">${esc([x.data?.type, when(x)].filter(Boolean).join(' · '))}</p>
+        <h2>${esc(x.title)}</h2>
+        <p class="muted">${esc([x.data?.venue, x.data?.location].filter(Boolean).join(', ') || x.summary || '')}</p>
+        ${x.summary && (x.data?.venue || x.data?.location) ? `<p>${esc(x.summary)}</p>` : ''}
+        ${x.body ? `<div class="prose small">${safeHTML(x.body)}</div>` : ''}
+        ${artists(x).length ? `<p class="small"><strong>Participating artists:</strong> ${artists(x).map(esc).join(', ')}</p>` : ''}
+        ${x.data?.history ? `<details class="mt-1"><summary>Exhibition history</summary><div class="prose small">${safeHTML(x.data.history)}</div></details>` : ''}
+        ${pics(x).length ? `<div class="exh-pics mt-1">${pics(x).map((g) => `<button class="tile" data-lightbox="exh-${esc(x.slug)}" data-src="${esc(url(g.src))}" data-title="${esc(x.title)}" data-caption="${esc(g.caption || '')}"><img src="${esc(thumb(g.src))}" alt="${esc(g.caption || x.title)}" loading="lazy"></button>`).join('')}</div>` : ''}
+      </div></article>`).join('') : '<p class="empty">The exhibition archive is being prepared.</p>'}
+  </div></section>`;
+  bindLightbox(view());
 }
 
 /* ------------------------------------------------------- publications --- */
@@ -176,6 +194,13 @@ const PRIVACY_DEFAULT = `
 <h2>Payments</h2><p>Payments are processed by Razorpay. CRDC never sees or stores your card, UPI or bank details; we store only the payment reference and status returned by Razorpay, and every payment is verified on our server before a booking or order is confirmed.</p>
 <h2>Accounts and security</h2><p>Passwords are handled by our authentication provider and stored only as secure hashes. Uploaded files are private and visible only to you and authorised CRDC staff.</p>
 <h2>Bookings, cancellations and refunds</h2><p>Consultations can be rescheduled or cancelled from your account within the notice periods shown at booking. Eligible refunds are returned to the original payment method; banks usually take 5–7 working days. Commissions and custom materials follow the terms in the written quotation, including any non-refundable deposit.</p>
+<h2 id="terms">Consultancy and teaching: approval and completion</h2><p>The same process applies to consultations and to classes (Hobby Classes, Teaching for Kids, Teaching for School Students):</p>
+<ol><li>After payment, your booking shows <em>Payment received – awaiting administrative approval</em>. An invoice (PDF) and a booking confirmation are emailed to your registered address.</li>
+<li>CRDC approves or declines the booking and tells you by email. A booking that is not approved is refunded in full to the original payment method.</li>
+<li>CRDC assigns the artist, consultant or teacher, who is shown in your account.</li>
+<li>After the session the teacher confirms that it was completed. We then ask you to confirm that it took place, or to tell us about a problem, which CRDC will look into.</li>
+<li>If you do not answer within 30 days of that request (or the period CRDC sets and shows at booking), the session is marked as completed automatically.</li></ol>
+<p>In-person sessions are held only in the cities CRDC lists at booking, for the services available there. We keep a record of the booking, the payment, the assigned teacher and the dates of approval, the teacher’s confirmation, your confirmation or the automatic completion.</p>
 <h2>Artworks</h2><p>Each original artwork is accompanied by a certificate of authenticity. Shipping, insurance and delivery timelines are confirmed with every order.</p>
 <h2>Your rights</h2><p>You may ask to see, correct or delete your personal data by writing to us. Accounting records of payments must be kept as required by law.</p>
 <h2>Changes</h2><p>We will publish any change to these terms on this page.</p>`;

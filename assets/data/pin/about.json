@@ -1,0 +1,11 @@
+{
+ "source": "India Post, All India Pincode Directory (data.gov.in)",
+ "licence": "Government Open Data License – India",
+ "via": "indiapins 1.1.0 (MIT)",
+ "updated": "2026-02-21",
+ "pins": 19586,
+ "offices": 165627,
+ "located": 151004,
+ "shards": 405,
+ "cells": 479
+}

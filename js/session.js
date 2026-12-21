@@ -38,6 +38,8 @@ export async function requireUser(area = 'customer') {
 
 export async function signOut() {
   const db = await supabase();
+  sessionStorage.setItem('crdc-signing-out', '1');   // js/idle.js: a sign-out chosen here, not a timeout
+  document.cookie = 'crdc_live=; path=/; max-age=0; SameSite=Lax';
   await db.auth.signOut();
   location.href = url('index.html');
 }
@@ -47,3 +49,11 @@ export function nextUrl(fallback) {
   const n = new URLSearchParams(location.search).get('next');
   return n && /^\/(?!\/)[^\s]*$/.test(n) ? n : fallback;
 }
+
+/** True when a customer's account holds every registration detail (accounts made before these were asked complete them later). */
+export const profileComplete = (p) => !p || p.role !== 'customer' || ['first_name', 'last_name', 'birth_date', 'phone', 'education', 'discipline'].every((k) => String(p[k] ?? '').trim() !== '');
+/** Link to the profile page, which comes back here once the details are saved. */
+export const completeUrl = () => url('customer/profile.html') + '?complete=1&next=' + encodeURIComponent(location.pathname + location.search + location.hash);
+export const completeNotice = (what = 'continue') => `<div class="notice"><strong>Please complete your profile to ${what}.</strong>
+  <p class="small mt-0">CRDC now asks every account for a full name, date of birth, contact number and education. It takes a minute, and you only do it once.</p>
+  <p class="mt-1"><a class="btn small" href="${completeUrl()}">Complete my profile</a></p></div>`;

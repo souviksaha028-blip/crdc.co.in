@@ -9,7 +9,8 @@ import { showError } from './components.js';
 
 document.addEventListener('click', async (e) => {
   const b = e.target.closest?.('[data-file], [data-open*="/"]');
-  if (!b) return;
+  // Only buttons and links that name a stored file: never a file chooser (input) or an empty marker.
+  if (!b || b.matches('input, select, textarea, label') || !(b.dataset.file || b.dataset.open)) return;
   e.preventDefault(); e.stopPropagation();
   const path = b.dataset.file || b.dataset.open;
   const w = window.open('', '_blank');

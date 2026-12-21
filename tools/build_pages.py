@@ -49,6 +49,8 @@ PUBLIC = [
      dict(eyebrow="Research fellowship", title="Open research, openly reviewed.", lede="Apply for the fellowship or submit research for publication in the CRDC archive.")),
     ("commissions.html", "commissions", "Commissioned Artworks", "Commission a painting, portrait, marble relief, sculpture or installation from CRDC.",
      dict(eyebrow="Commissions", title="A work made for a place, a person, a memory.", lede="Every commission begins with a conversation. Pricing is set personally after your project is understood — never automatically.", image="assets/images/works/marble-relief-framed.jpg")),
+    ("conservation.html", "conservation", "Conservation and Restoration", "Ask CRDC to assess, conserve or restore a painting, work on paper, sculpture or marble.",
+     dict(eyebrow="Conservation and restoration", title="Care for the work, so it can keep its history.", lede="Assessment, cleaning, consolidation and repair of paintings, works on paper, sculpture and stone. Every treatment is proposed and quoted personally.", image="assets/images/process/marble-closeup-bloom.jpg")),
     ("materials.html", "materials", "Custom Material Development", "Custom pigments, dyes, surface treatments and marble colouring developed by the CRDC laboratory.",
      dict(eyebrow="Custom materials", title="Materials made for your work.", lede="Pigments, dyes, grounds and surface treatments developed and tested in the CRDC laboratory, quoted individually.", image="assets/images/process/marble-closeup-turquoise.jpg")),
     ("concepts.html", "concepts", "Concepts & Philosophy", "The philosophical archive of CRDC: perception, decay, light and shadow, absorption, memory.",
@@ -57,9 +59,10 @@ PUBLIC = [
     ("research.html", "research", "Research & Material Laboratory", "Research projects of the CRDC material laboratory: absorbed colour, marble, pigments, decay, light and shadow.",
      dict(eyebrow="Research & material laboratory", title="Colour is what a surface refuses.", lede="Projects, experiments and findings — with hypotheses, observations and verified conclusions always kept apart.", image="assets/images/research/discs-apparatus.jpg")),
     ("research-project.html", "research-project", "Research Project", "A research project from the CRDC material laboratory.", None),
-    ("journal.html", "journal", "Journal", "The CRDC journal: studio notes, experiments, research, memories and institutional news, kept permanently.",
-     dict(eyebrow="The journal", title="A daily record, kept as history.", lede="Studio notes, experiments, memories, travel and institutional news.")),
-    ("post.html", "post", "Journal", "An entry from the CRDC journal.", None),
+    ("journal.html", "journal", "Daily Journal", "The CRDC Daily Journal: a visual diary of studio days, experiments, research, travel and institutional news, kept permanently.",
+     dict(eyebrow="Daily Journal", title="A daily record, kept as history.", lede="Photographs, films and notes from the studio and the laboratory, day by day.")),
+    ("post.html", "post", "Daily Journal", "An entry from the CRDC Daily Journal.", None),
+    ("client-booking.html", "client-booking", "Your booking", "Your personal CRDC booking: review the details, confirm and pay securely.", None),
     ("gallery.html", "gallery", "Gallery", "Paintings, drawings, sculpture, marble work, experiments, sketchbooks and process photographs.",
      dict(eyebrow="Gallery", title="Surfaces, close enough to touch.", lede="Select any image to view it full screen.")),
     ("encyclopedia.html", "encyclopedia", "Material Encyclopedia", "An encyclopedia of pigments, dyes, stone and surfaces used and studied at CRDC.",
@@ -78,6 +81,14 @@ PUBLIC = [
     ("artwork.html", "artwork", "Artwork", "An original artwork from CRDC.", None),
     ("cart.html", "cart", "Cart", "Your selected artworks.", dict(eyebrow="Cart", title="Your selection.", lede="")),
     ("checkout.html", "checkout", "Checkout", "Secure checkout.", dict(eyebrow="Checkout", title="Checkout.", lede="Payment is processed securely by Razorpay and verified by CRDC before your order is confirmed.")),
+    ("collaborators.html", "collaborators", "Our Collaborators", "Artists, researchers, craftspeople and institutions who work with CRDC.",
+     dict(eyebrow="Collaborators", title="Work made in company.", lede="Artists, researchers, makers and institutions who work alongside CRDC.")),
+    ("collaborator.html", "collaborator", "Collaborator", "A CRDC collaborator and the story of the work made together.", None),
+    ("students.html", "students", "Student Collaboration", "Work by students who study and make with CRDC: painting, research, projects and process.",
+     dict(eyebrow="Student collaboration", title="Work from the next studio.", lede="Paintings, projects, research and process by students working with CRDC. Each work stays its maker’s own.")),
+    ("student-work.html", "student-work", "Student work", "A work by a CRDC student.", None),
+    ("student.html", "student", "Student", "A student working with CRDC.", None),
+    ("guardian.html", "guardian", "Guardian approval", "A parent or guardian approves a CRDC student account.", None),
     ("education.html", "education", "Education & Workshops", "Classes, workshops and programmes in drawing, painting, materials and conservation at CRDC.",
      dict(eyebrow="Education & workshops", title="Learning with the materials.", lede="Workshops, classes and programmes for artists and students.", image="assets/images/ui/thankyou-sketch.jpg")),
 ]
@@ -90,6 +101,7 @@ CUSTOMER = [
     ("bookings.html", "customer-bookings", "My bookings", "Your consultations."),
     ("orders.html", "customer-orders", "My orders", "Your artwork orders."),
     ("requests.html", "customer-requests", "My requests & quotes", "Commission and material requests."),
+    ("studio.html", "customer-studio", "MY STUDIO", "Your CRDC student studio."),
     ("profile.html", "customer-profile", "Profile", "Your profile."),
     ("invoice.html", "customer-invoice", "Invoice", "Invoice."),
 ]
@@ -98,16 +110,28 @@ ADMIN = [
     ("login.html", "admin-login", "Staff sign in"),
     ("dashboard.html", "admin-dashboard", "Dashboard"),
     ("content.html", "admin-content", "Content"),
+    ("journal.html", "admin-journal", "Daily Journal"),
+    ("media.html", "admin-media", "Media Library"),
+    ("design.html", "admin-design", "Homepage Design Studio"),
+    ("custom-booking.html", "admin-custom-booking", "Custom booking"),
     ("bookings.html", "admin-bookings", "Bookings"),
-    ("calendar.html", "admin-calendar", "Calendar & availability"),
+    ("calendar.html", "admin-calendar", "Booking Availability"),
+    ("consultants.html", "admin-consultants", "Consultants"),
     ("artworks.html", "admin-artworks", "Artworks"),
+    ("gallery.html", "admin-gallery", "Gallery"),
+    ("students.html", "admin-students", "Student Community"),
+    ("collaborators.html", "admin-collaborators", "Collaboration Management"),
     ("orders.html", "admin-orders", "Orders"),
-    ("pricing.html", "admin-pricing", "Services & pricing"),
+    ("bills.html", "admin-bills", "GST & Invoice"),
+    ("pricing.html", "admin-pricing", "Consultancy & Teaching Services"),
     ("requests.html", "admin-requests", "Requests & quotations"),
     ("customers.html", "admin-customers", "Customers"),
     ("courses.html", "admin-courses", "Courses"),
     ("research.html", "admin-research", "Research"),
     ("settings.html", "admin-settings", "Settings"),
+    ("account.html", "admin-account", "My account"),
+    ("approvals.html", "admin-approvals", "Pending approvals"),
+    ("activity.html", "admin-activity", "Activity log"),
 ]
 
 
@@ -170,7 +194,8 @@ def main():
 </body>
 </html>
 """
-        write(ROOT / page_path(file), head(title, desc, "../../", ("pages.css",)) + body)
+        private = file in ("client-booking.html", "guardian.html")   # personal pages opened from a private link: never indexed
+        write(ROOT / page_path(file), head(title, desc, "../../", ("pages.css",), "noindex, nofollow" if private else None) + body)
 
     # Alias kept for the suggested file name in the brief
     write(ROOT / page_path("artwork-details.html"), head("Artwork", "An original artwork from CRDC.", "../../") .replace(
@@ -227,7 +252,7 @@ def main():
     urls = ["/"] + [f"/{page_path(p[0])}" for p in PUBLIC if p[0] not in detail and p[0] not in ("cart.html", "checkout.html", "booking.html")]
     write(ROOT / "sitemap" / "sitemap.xml", '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
           + "".join(f"  <url><loc>{SITE}{u}</loc></url>\n" for u in urls) + "</urlset>\n")
-    write(ROOT / "robots" / "robots.txt", f"User-agent: *\nDisallow: /admin/\nDisallow: /customer/\nDisallow: /pages/checkout/\nDisallow: /pages/cart/\n\nSitemap: {SITE}/sitemap/sitemap.xml\n")
+    write(ROOT / "robots" / "robots.txt", f"User-agent: *\nDisallow: /admin/\nDisallow: /customer/\nDisallow: /pages/checkout/\nDisallow: /pages/cart/\nDisallow: /pages/client-booking/\nDisallow: /pages/guardian/\n\nSitemap: {SITE}/sitemap/sitemap.xml\n")
     print("pages written")
 
 

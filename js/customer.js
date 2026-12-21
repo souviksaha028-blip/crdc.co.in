@@ -6,27 +6,33 @@
    payment history and printable invoices.
    Every query is limited to the signed-in customer by Row Level Security.
    ========================================================================== */
-import { $, $$, esc, url, qs, money, fmtDate, fmtDateTime, fmtTime, userTimeZone, statusBadge, statusLabel, notice, showError, setBusy, validate, confirmDialog, dialog, toast, configNotice, fileDrop, icon } from './components.js';
+import { $, $$, esc, url, qs, money, fmtDate, fmtDateTime, fmtTime, zoneLabel, tzOptions, statusBadge, statusLabel, notice, showError, setBusy, validate, confirmDialog, dialog, toast, configNotice, fileDrop, icon } from './components.js';
 import { supabase, must, invoke, availableDates, availableSlots, uploadFiles, signedUrl, bookingSettings } from './database.js';
 import { isConfigured, CONFIG } from './config.js';
-import { requireUser, currentProfile, signOut } from './session.js';
+import { requireUser, currentProfile, signOut, profileComplete } from './session.js';
+import { detailsFields, checkDetails, readDetails } from './auth.js';
 import { stepper, paymentSummary, paymentDetailsHTML, support, supportHTML, isMade, STAGE_LABEL, PART_LABEL } from './fulfil.js';
-import { billDocHTML, paintBillQR } from './hsn.js';
+import { billDocHTML, paintBillQR, STATES } from './hsn.js';
+import { billHTML, KIND_LABEL } from './bills.js';
+import { addressHTML, bindAddress, readAddress, pinHelperHTML, bindPinHelper } from './address.js';
 
 const view = () => $('[data-view]');
-let db; let user; let profile; let tz;
+let db; let user; let profile; let tz; let studioOk = false;
+const IST = 'Asia/Kolkata';
+const tzLabel = (z) => zoneLabel(z === 'Asia/Calcutta' ? IST : z);
 
 const NAV = [
   ['customer-dashboard', 'dashboard.html', 'Overview'], ['customer-bookings', 'bookings.html', 'Bookings'], ['customer-orders', 'orders.html', 'Orders'],
-  ['customer-requests', 'requests.html', 'Commissions & purchases'], ['customer-profile', 'profile.html', 'Profile & documents'],
+  ['customer-requests', 'requests.html', 'Commissions & purchases'], ['customer-studio', 'studio.html', 'MY STUDIO'], ['customer-collaborate', 'collaborate.html', 'Collaborate with CRDC'],
+  ['customer-profile', 'profile.html', 'Profile & documents'],
 ];
 function layout(page, title, inner) {
   view().innerHTML = `<section class="portal-wrap is-ivory"><div class="wrap portal-grid">
     <aside class="portal-nav"><p class="eyebrow">My CRDC</p><p class="portal-name">${esc(profile?.full_name || user?.email || '')}</p>
-      <nav>${NAV.map(([p, h, l]) => `<a href="${url('customer/' + h)}" ${p === page ? 'aria-current="page"' : ''}>${esc(l)}</a>`).join('')}
-      ${profile && profile.role !== 'customer' ? `<a href="${url('admin/dashboard.html')}">Administration</a>` : ''}
+      <nav>${NAV.filter(([p]) => p !== 'customer-studio' || studioOk).map(([p, h, l]) => `<a href="${url('customer/' + h)}" ${p === page ? 'aria-current="page"' : ''}>${esc(l)}</a>`).join('')}
+      ${profile?.staff_type === 'collaborator' ? `<a href="${url('admin/dashboard.html')}">MY STUDIO</a>` : profile && profile.role !== 'customer' ? `<a href="${url('admin/dashboard.html')}">Administration</a>` : ''}
       <button class="link" data-signout>Sign out</button></nav></aside>
-    <div class="portal-main"><h1>${esc(title)}</h1><div data-portal>${inner}</div></div>
+    <div class="portal-main"><h1>${esc(title)}</h1>${page !== 'customer-profile' && !profileComplete(profile) ? `<div class="notice mb-2"><strong>Please complete your profile.</strong> CRDC now asks every account for a full name, date of birth, contact number and education. <a href="${url('customer/profile.html')}?complete=1">Complete it now</a></div>` : ''}<div data-portal>${inner}</div></div>
   </div></section>`;
   $('[data-signout]').onclick = () => signOut();
 }
@@ -63,7 +69,13 @@ async function dashboard() {
     <h2 class="h3 mt-3">Payment history</h2>
     ${(pays.data || []).length ? `<div class="table-wrap"><table class="data"><thead><tr><th>Date</th><th>For</th><th>Amount</th><th>Invoice</th></tr></thead><tbody>
       ${pays.data.map((p) => `<tr><td>${esc(fmtDate(p.paid_at || p.created_at, { dateStyle: 'medium' }))}</td><td>${esc(statusLabel(p.purpose))}${p.part ? ' · ' + esc(p.part) : ''}</td><td>${money(p.amount_paise, p.currency)}</td>
-        <td>${p.invoices?.[0] || p.invoices?.id ? `<a href="${url('customer/invoice.html?id=' + (p.invoices.id || p.invoices[0].id))}">${esc(p.invoices.number || p.invoices[0].number)}</a>` : '—'}</td></tr>`).join('')}</tbody></table></div>` : empty('No payments yet.')}`;
+        <td>${p.invoices?.[0] || p.invoices?.id ? `<a href="${url('customer/invoice.html?id=' + (p.invoices.id || p.invoices[0].id))}">${esc(p.invoices.number || p.invoices[0].number)}</a>` : '—'}</td></tr>`).join('')}</tbody></table></div>` : empty('No payments yet.')}<div data-my-bills></div>`;
+  invoke('bills', { action: 'mine' }).then(({ bills }) => {
+    if (!bills?.length) return;
+    $('[data-my-bills]').innerHTML = `<h2 class="h3 mt-3">Bills from CRDC</h2><div class="table-wrap"><table class="data"><thead><tr><th>Date</th><th>Bill</th><th>Amount</th><th></th></tr></thead><tbody>
+      ${bills.map((b) => `<tr><td>${esc(fmtDate(b.bill_date, { dateStyle: 'medium' }))}</td><td>${esc(KIND_LABEL[b.kind])} ${esc(b.number)}${b.status === 'cancelled' ? ' <span class="badge">Cancelled</span>' : ''}</td><td>${money(b.total_paise)}</td>
+        <td><a href="${url('customer/invoice.html?bill=' + b.id)}">Open</a></td></tr>`).join('')}</tbody></table></div>`;
+  }).catch(() => {});
   view().addEventListener('click', async (e) => {
     if (e.target.closest('[data-read-all]')) { await db.from('notifications').update({ read_at: new Date().toISOString() }).is('read_at', null); dashboard(); }
     const n = e.target.closest('[data-note]'); if (n) await db.from('notifications').update({ read_at: new Date().toISOString() }).eq('id', n.dataset.note);
@@ -75,30 +87,50 @@ async function bookings() {
   layout('customer-bookings', 'Bookings', '<p class="muted">Loading…</p>');
   const [cfg, res] = await Promise.all([bookingSettings(), db.from('bookings').select('*').neq('status', 'expired').order('starts_at', { ascending: false })]);
   const rows = must(res);
+  const names = rows.some((b) => b.consultant_id) ? new Map((must(await db.from('consultants').select('id,name,title'))).map((c) => [c.id, c])) : new Map();
+  const cities = rows.some((b) => b.city_id) ? new Map(((await invoke('cities', { action: 'list' }).catch(() => ({ cities: [] }))).cities || []).map((c) => [c.id, c])) : new Map();
+  const days = cfg.auto_complete_days || 30;
+  const stage = (b) => (b.status === 'pending_approval' ? (b.payment_status === 'paid' ? 'Payment received – awaiting administrative approval' : 'Awaiting administrative approval')
+    : b.status === 'confirmed' && b.student_response === 'disputed' ? 'You reported a problem – CRDC is looking into it'
+    : b.status === 'confirmed' && b.teacher_completed_at ? 'Your teacher confirmed the class – please confirm'
+    : b.status === 'confirmed' && b.kind !== 'custom' ? (b.consultant_id ? 'Approved – teacher assigned' : 'Approved – teacher to be assigned')
+    : b.status === 'completed' && b.auto_completed_at ? 'Completed (confirmed automatically)' : '');
   const now = Date.now();
   const card = (b) => {
     const future = new Date(b.starts_at).getTime() > now;
     const canChange = future && ['confirmed', 'pending_approval'].includes(b.status);
-    const resOK = canChange && new Date(b.starts_at).getTime() - now > cfg.reschedule_hours * 36e5;
+    const con = names.get(b.consultant_id);
+    const resOK = !b.series_id && canChange && new Date(b.starts_at).getTime() - now > cfg.reschedule_hours * 36e5;
     const canOK = canChange && new Date(b.starts_at).getTime() - now > cfg.cancel_hours * 36e5;
     return `<article class="booking-card">
       <div class="flex between"><div><p class="eyebrow mb-0">${esc(b.code)}</p><h3>${esc(b.service_title)}</h3></div><div class="flex">${statusBadge(b.status)}${b.payment_status !== 'paid' ? statusBadge(b.payment_status) : ''}</div></div>
-      <dl class="specs small"><dt>When</dt><dd>${esc(fmtDateTime(b.starts_at, tz))} <span class="muted">(${esc(tz)})</span></dd>
+      <dl class="specs small"><dt>When</dt><dd>${esc(fmtDateTime(b.starts_at, tz))}</dd>
         <dt>Mode</dt><dd>${b.mode === 'online' ? 'Online' : 'In person'}${b.meeting_link && b.status === 'confirmed' ? ` · <a href="${esc(b.meeting_link)}" target="_blank" rel="noopener">Join link</a>` : b.mode === 'online' && b.status === 'confirmed' ? ' · link will be emailed before the session' : ''}</dd>
-        <dt>Paid</dt><dd>${money(b.amount_paise, b.currency)}</dd>
+        ${con ? `<dt>${b.series_id ? 'Teacher' : 'Consultant'}</dt><dd>${esc(con.name)}${con.title ? ` <span class="muted">· ${esc(con.title)}</span>` : ''}</dd>` : ''}
+        ${b.participant?.name ? `<dt>Attending</dt><dd>${esc(b.participant.name)}</dd>` : ''}
+        ${b.city_id && cities.get(b.city_id) ? `<dt>City</dt><dd>${esc(cities.get(b.city_id).name)}</dd>` : ''}
+        ${stage(b) ? `<dt>Progress</dt><dd>${esc(stage(b))}</dd>` : ''}
+        ${b.booking_type === 'demo' ? '<dt>Booking</dt><dd>Demo class</dd>' : ''}
+        ${b.group_id ? `<dt>Sessions</dt><dd>Session ${esc(b.group_seq || '?')} of ${rows.filter((x) => x.group_id === b.group_id).length} in this booking (one payment for all)</dd>` : ''}
+        <dt>${b.payment_method === 'cash' && b.payment_status === 'unpaid' ? 'To pay in cash' : b.payment_status === 'not_required' ? 'Price' : 'Paid'}</dt><dd>${b.payment_status === 'not_required' ? 'Free' : money(b.amount_paise, b.currency)}${b.payment_method === 'cash' ? (b.payment_status === 'paid' ? ' · paid in cash' : b.payment_status === 'unpaid' ? ' · at CRDC; your invoice is sent when CRDC receives it' : '') : ''}</dd>
         ${b.rescheduled_from ? `<dt>Rescheduled</dt><dd>from ${esc(fmtDateTime(b.rescheduled_from, tz))}</dd>` : ''}
         ${b.cancel_reason ? `<dt>Cancelled</dt><dd>${esc(b.cancel_reason)}</dd>` : ''}</dl>
       ${canChange ? `<div class="flex mt-1">
-        <button class="btn small ghost" data-resched="${b.id}" ${resOK ? '' : `disabled title="Rescheduling closes ${cfg.reschedule_hours} hours before the session"`}>Reschedule</button>
+        ${b.series_id ? '' : `<button class="btn small ghost" data-resched="${b.id}" ${resOK ? '' : `disabled title="Rescheduling closes ${cfg.reschedule_hours} hours before the session"`}>Reschedule</button>`}
         <button class="btn small ghost" data-cancel="${b.id}" ${canOK ? '' : `disabled title="Cancellation closes ${cfg.cancel_hours} hours before the session"`}>Cancel</button>
         ${!resOK || !canOK ? `<span class="small muted">Changes within ${cfg.cancel_hours} h of the session: please <a href="${url('contact.html')}">contact us</a>.</span>` : ''}</div>` : ''}
+      ${b.status === 'confirmed' && b.teacher_completed_at && !b.student_response ? `<div class="wf-confirm" id="${esc(b.code)}"><p class="mb-0"><strong>Did this session take place?</strong></p>
+        <p class="small muted">Your teacher confirmed it on ${esc(fmtDate(b.teacher_completed_at, { dateStyle: 'medium' }))}. If we do not hear from you within ${esc(days)} days, it is marked as completed automatically.</p>
+        <div class="flex"><button class="btn small" data-happened="${b.id}">Yes, it took place</button><button class="btn small ghost" data-problem="${b.id}">No / there was a problem</button></div></div>` : ''}
     </article>`;
   };
   const up = rows.filter((b) => new Date(b.starts_at).getTime() > now && !['cancelled', 'rejected'].includes(b.status));
   const past = rows.filter((b) => !up.includes(b));
-  pane().innerHTML = `<div class="flex between"><p class="muted mb-0">Times shown in ${esc(tz)}.</p><a class="btn small" href="${url('booking.html')}">New booking</a></div>
+  pane().innerHTML = `<div class="flex between"><p class="muted mb-0">Times shown in ${esc(tzLabel(tz))}.</p><a class="btn small" href="${url('booking.html')}">New booking</a></div>
     <h2 class="h3 mt-2">Upcoming</h2>${up.map(card).join('') || empty('No upcoming sessions.')}
-    <h2 class="h3 mt-3">Past & cancelled</h2>${past.map(card).join('') || empty('None yet.')}`;
+    <h2 class="h3 mt-3">Past & cancelled</h2>${past.map(card).join('') || empty('None yet.')}
+    <div data-reviews></div>`;
+  myReviews($('[data-reviews]'));
   pane().onclick = async (e) => {
     const c = e.target.closest('[data-cancel]');
     if (c) {
@@ -115,13 +147,31 @@ async function bookings() {
     }
     const r = e.target.closest('[data-resched]');
     if (r) reschedule(rows.find((x) => x.id === r.dataset.resched));
+    const yes = e.target.closest('[data-happened]');
+    const no = e.target.closest('[data-problem]');
+    if (yes || no) {
+      const id = (yes || no).dataset.happened || (yes || no).dataset.problem;
+      let note = '';
+      if (no) {
+        const v = await dialog({ title: 'Tell us what happened', body: '<p class="small muted">CRDC will look into it and contact you.</p><div class="field"><label for="pn">What went wrong?</label><textarea id="pn" rows="4" required></textarea></div>',
+          actions: [{ label: 'Back', value: null, ghost: true }, { label: 'Send', collect: (d) => ({ note: $('#pn', d).value }) }] });
+        if (!v) return;
+        note = v.note;
+      }
+      setBusy(yes || no, true, 'Sending…');
+      try {
+        await invoke('completion', { action: 'student_confirm', booking_id: id, happened: !!yes, note });
+        toast(yes ? 'Thank you. The session is marked as completed.' : 'Thank you. CRDC will look into it.', 'success');
+        bookings();
+      } catch (err) { showError(err); setBusy(yes || no, false); }
+    }
   };
 }
 
 async function reschedule(b) {
   const d = document.createElement('dialog'); d.className = 'modal wide';
   d.innerHTML = `<div class="modal-head"><h3>Reschedule ${esc(b.code)}</h3><button class="icon-btn" data-x aria-label="Close">${icon.close}</button></div>
-    <div class="modal-body"><p class="small muted">Currently ${esc(fmtDateTime(b.starts_at, tz))}. Choose a new date (studio calendar), then a time (${esc(tz)}).</p>
+    <div class="modal-body"><p class="small muted">Currently ${esc(fmtDateTime(b.starts_at, tz))}. Choose a new date (studio calendar), then a time (${esc(tzLabel(tz))}).</p>
       <div class="filters" data-dates><span class="small muted">Loading dates…</span></div><div class="slots mt-1" data-slots></div><div data-st class="mt-1"></div></div>
     <div class="modal-foot"><button class="btn small ghost" data-x>Close</button><button class="btn small" data-ok disabled>Confirm new time</button></div>`;
   document.body.appendChild(d); d.showModal();
@@ -176,7 +226,7 @@ async function orders() {
 }
 
 /* ------------------------------------------------------------ requests -- */
-const KIND = { commission: 'Commission', material: 'Custom material', collaboration: 'Collaboration', research_submission: 'Research submission', fellowship: 'Fellowship', enquiry: 'Enquiry', artwork_enquiry: 'Artwork enquiry', interview: 'Interview' };
+const KIND = { commission: 'Commission', material: 'Custom material', collaboration: 'Collaboration', research_submission: 'Research submission', fellowship: 'Fellowship', enquiry: 'Enquiry', artwork_enquiry: 'Artwork enquiry', interview: 'Interview', conservation: 'Conservation & restoration' };
 async function requests() {
   layout('customer-requests', 'Commissions, purchases & quotations', '<p class="muted">Loading…</p>');
   await db.rpc('claim_requests');
@@ -325,7 +375,7 @@ async function quotation() {
   });
   view().innerHTML = `<section class="invoice-page"><div class="invoice">${q.title ? `<p class="eyebrow no-print">${esc(q.title)}</p>` : ''}${doc}
     <p class="small muted mt-1 no-print">Commissions and artworks are paid directly to the studio, not through the website.</p>
-    <div class="flex mt-2 no-print"><button class="btn" onclick="print()">Download PDF</button><a class="btn ghost" href="${url('customer/requests.html')}">Back to account</a></div>
+    <div class="flex mt-2 no-print"><button class="btn" data-print>Download PDF</button><a class="btn ghost" href="${url('customer/requests.html')}">Back to account</a></div>
     <p class="small muted no-print">On a phone, choose “Save as PDF” as the printer.</p>
   </div></section>`;
   paintBillQR(view());
@@ -335,19 +385,22 @@ async function quotation() {
 async function profilePage() {
   layout('customer-profile', 'Profile & documents', '');
   const p = profile; const a = p.address || {};
-  let zones = []; try { zones = Intl.supportedValuesOf('timeZone'); } catch { zones = [CONFIG.STUDIO_TIMEZONE]; }
   const f = (n, l, v, t = 'text', ac = '') => `<div class="field"><label for="p-${n}">${l}</label><input id="p-${n}" name="${n}" type="${t}" value="${esc(v || '')}" autocomplete="${ac}"></div>`;
   pane().innerHTML = `
     <form class="form form-grid" data-profile novalidate>
-      ${f('full_name', 'Full name', p.full_name, 'text', 'name')}<div class="field"><label>Email</label><input value="${esc(user.email)}" readonly></div>
-      ${f('phone', 'Phone', p.phone, 'tel', 'tel')}${f('country', 'Country', p.country, 'text', 'country-name')}
-      <div class="field"><label for="p-tz">Time zone</label><select id="p-tz" name="timezone">${zones.map((z) => `<option ${z === (p.timezone || userTimeZone()) ? 'selected' : ''}>${esc(z)}</option>`).join('')}</select></div><div></div>
+      ${!profileComplete(p) ? `<div class="notice full"><strong>${qs('complete') ? 'Please complete your profile to continue.' : 'Some registration details are missing.'}</strong> Fill in the fields below and save${qs('next') ? ': we will take you back to where you were' : ''}.</div>` : ''}
+      <h3 class="form-heading full">Registration details</h3>
+      ${detailsFields(p)}
+      <div class="field"><label>Email</label><input value="${esc(user.email)}" readonly></div>${f('country', 'Country', p.country, 'text', 'country-name')}
+      <div class="field"><label for="p-tz">Time zone</label><select id="p-tz" name="timezone">${tzOptions(p.timezone || IST)}</select></div><div></div>
       <h3 class="form-heading full">Shipping address</h3>
-      <div class="full">${f('line1', 'Address line 1', a.line1, 'text', 'address-line1')}</div><div class="full">${f('line2', 'Address line 2', a.line2, 'text', 'address-line2')}</div>
-      ${f('city', 'City', a.city, 'text', 'address-level2')}${f('state', 'State', a.state, 'text', 'address-level1')}${f('postcode', 'Postcode', a.postcode, 'text', 'postal-code')}${f('acountry', 'Country', a.country, 'text', 'country-name')}
+      ${addressHTML({ id: 'p-addr', v: { ...a, country: a.country ?? p.country ?? 'India' }, countryName: 'acountry' })}
       <label class="check full"><input type="checkbox" name="marketing_opt_in" ${p.marketing_opt_in ? 'checked' : ''}> Receive the CRDC newsletter</label>
       <div class="full flex between"><span data-st></span><button class="btn" type="submit">Save profile</button></div>
     </form>
+    <h2 class="h3 mt-3">Billing details for invoices</h2>
+    <p class="small muted">If CRDC should bill your business (with your GSTIN on the invoice), add those details here. You can fill them from a photo of your GST registration certificate or PAN card: it is read on this device and the photo is not uploaded. CRDC staff see these details and use them on your bills; only you can change them.</p>
+    <div data-billing class="mt-1"><p class="muted small">Loading…</p></div>
     <h2 class="h3 mt-3">Password</h2>
     <form class="form form-grid" data-pw novalidate><div class="field"><label for="np">New password</label><input id="np" name="password" type="password" minlength="10" required autocomplete="new-password"></div>
       <div class="field" style="align-self:end"><button class="btn ghost" type="submit">Change password</button></div></form>
@@ -357,16 +410,23 @@ async function profilePage() {
     <div class="flex between mt-1"><span></span><button class="btn small" data-upload>Upload</button></div>
     <ul class="file-list" data-doc-list></ul>`;
   const form = $('[data-profile]');
+  bindAddress(form);
   form.onsubmit = async (e) => {
-    e.preventDefault(); const btn = $('button[type=submit]', form); setBusy(btn, true, 'Saving…');
-    const v = Object.fromEntries(new FormData(form).entries());
+    e.preventDefault(); checkDetails(form); if (!validate(form)) return;
+    const btn = $('button[type=submit]', form); setBusy(btn, true, 'Saving…');
+    const v = Object.fromEntries(new FormData(form).entries()); const d = readDetails(form);
     try {
-      must(await db.from('profiles').update({ full_name: v.full_name, phone: v.phone, country: v.country, timezone: v.timezone, marketing_opt_in: !!v.marketing_opt_in,
-        address: { name: v.full_name, phone: v.phone, line1: v.line1, line2: v.line2, city: v.city, state: v.state, postcode: v.postcode, country: v.acountry } }).eq('id', user.id));
+      must(await db.from('profiles').update({ first_name: d.first_name, middle_name: d.middle_name || null, last_name: d.last_name, full_name: d.full_name, birth_date: d.birth_date,
+        phone: d.phone, education: d.education, discipline: d.discipline, country: v.country, timezone: v.timezone, marketing_opt_in: !!v.marketing_opt_in,
+        address: { name: d.full_name, phone: d.phone, ...readAddress(form, { countryName: 'acountry' }) } }).eq('id', user.id));
       toast('Profile saved.', 'success'); profile = await currentProfile();
+      const next = qs('next');
+      if (next && next.startsWith('/') && !next.startsWith('//')) { location.href = next; return; }
+      if (qs('complete')) { profilePage(); return; }
     } catch (err) { showError(err); }
     setBusy(btn, false);
   };
+  billingDetails($('[data-billing]'));
   const pw = $('[data-pw]');
   pw.onsubmit = async (e) => {
     e.preventDefault(); if (!validate(pw)) return;
@@ -387,15 +447,116 @@ async function profilePage() {
   list();
 }
 
+/* --------------------------------------------- reviews of my sessions -- */
+async function myReviews(box) {
+  let res;
+  try { res = await invoke('reviews', { action: 'eligible' }); } catch (e) { console.warn(e); return; }
+  if (!res.enabled || !res.items.length) { box.innerHTML = ''; return; }
+  const { stars, reviewDialog, REVIEW_STATUS } = await import('./reviews.js');
+  const draw = () => {
+    box.innerHTML = `<h2 class="h3 mt-3" id="reviews">Your reviews</h2>
+      <p class="small muted">Tell others about a completed session or course. CRDC checks each review before it appears on the website.</p>
+      <ul class="file-list">${res.items.map((it, n) => `<li><span><strong>${esc(it.title)}</strong>${it.teacher ? ` · ${esc(it.teacher)}` : ''} <span class="muted small">· ${esc(fmtDate(it.date, { dateStyle: 'medium' }))}</span>
+        ${it.review ? `<br>${stars(it.review.rating)} <span class="small muted">${esc(REVIEW_STATUS[it.review.status] || it.review.status)}</span>` : ''}</span>
+        <span class="flex">${!it.review ? `<button class="btn small" data-rv="${n}">Write a review</button>` : it.review.status !== 'removed' ? `<button class="chip" data-rv="${n}">Edit</button><button class="chip" data-rv-del="${n}">Withdraw</button>` : ''}</span></li>`).join('')}</ul>`;
+  };
+  draw();
+  if (location.hash === '#reviews') $('#reviews')?.scrollIntoView();
+  box.addEventListener('click', async (e) => {
+    const w = e.target.closest('[data-rv]');
+    if (w) { const it = res.items[+w.dataset.rv]; const out = await reviewDialog(it); if (out) { it.review = out; draw(); } return; }
+    const d = e.target.closest('[data-rv-del]');
+    if (d) {
+      const it = res.items[+d.dataset.rvDel];
+      if (!(await confirmDialog('Withdraw your review?', 'It is deleted and no longer shown or counted. You can write a new one later.', 'Withdraw'))) return;
+      try { await invoke('reviews', { action: 'withdraw', id: it.review.id }); it.review = null; draw(); toast('Review withdrawn.'); } catch (err) { showError(err); }
+    }
+  });
+}
+
+/* ------------------------------------- my billing details (for invoices) -- */
+async function billingDetails(box) {
+  let cur = null;
+  try { cur = (await invoke('bills', { action: 'my_details' })).details; } catch (err) { box.innerHTML = ''; showError(err, box); return; }
+  const draw = (d, open = false) => {
+    if (d && !open) {
+      box.innerHTML = `<div class="bill-details-box"><p><strong>${esc(d.name)}</strong>${d.gstin ? ` · GSTIN ${esc(d.gstin)}` : ''}</p>
+        <p class="small">${esc(d.address || '')}${d.state ? `<br>${esc(d.state)}` : ''}</p>
+        <p class="small muted">${d.email ? esc(d.email) : ''}${d.phone ? ` · ${esc(d.phone)}` : ''}</p>
+        <p class="small ${d.checked_at ? '' : 'muted'}">${d.checked_at ? `You confirmed these against your document on ${esc(fmtDate(d.checked_at, { dateStyle: 'medium' }))}.` : 'Not yet confirmed against a document.'}</p>
+        <div class="flex mt-1"><button class="btn small" type="button" data-bd-edit>Change</button><button class="btn small ghost" type="button" data-bd-del>Remove</button></div></div>`;
+      $('[data-bd-edit]', box).onclick = () => draw(d, true);
+      $('[data-bd-del]', box).onclick = async () => {
+        if (!(await confirmDialog('Remove your billing details?', 'Bills CRDC already issued keep the details printed on them.', 'Remove'))) return;
+        try { await invoke('bills', { action: 'my_details_delete' }); cur = null; toast('Billing details removed.'); draw(null); } catch (err) { showError(err); }
+      };
+      return;
+    }
+    const v = d || { name: '', gstin: '', state: '', address: '', phone: profile.phone || '', email: user.email };
+    box.innerHTML = `<form class="form form-grid" data-bd novalidate>
+      <div class="full flex between"><span class="small muted">${d ? '' : 'No billing details saved yet.'}</span><button class="btn small ghost" type="button" data-bd-doc>Fill from GST certificate / PAN…</button></div>
+      <div class="field full"><label for="bd-name">Business or legal name</label><input id="bd-name" name="name" maxlength="200" required value="${esc(v.name)}" autocomplete="organization"></div>
+      <div class="field"><label for="bd-gstin">GSTIN <span class="muted small">(if registered)</span></label><input id="bd-gstin" name="gstin" maxlength="15" value="${esc(v.gstin)}" style="text-transform:uppercase" pattern="[0-9]{2}[A-Za-z]{5}[0-9]{4}[A-Za-z][1-9A-Za-z][Zz][0-9A-Za-z]" title="15 characters, e.g. 19ABCDE1234F1Z5"></div>
+      <div class="field"><label for="bd-state">State</label><select id="bd-state" name="state"><option value="">—</option>${STATES.map(([c, n]) => `<option value="${esc(n)}" ${n === v.state ? 'selected' : ''}>${esc(n)} (${c})</option>`).join('')}</select></div>
+      <div class="field full"><label for="bd-address">Billing address</label><textarea id="bd-address" name="address" rows="2" maxlength="1000">${esc(v.address)}</textarea></div>
+      ${pinHelperHTML('bd')}
+      <div class="field"><label for="bd-email">Email for bills</label><input id="bd-email" name="email" type="email" maxlength="255" value="${esc(v.email)}"></div>
+      <div class="field"><label for="bd-phone">Phone</label><input id="bd-phone" name="phone" maxlength="40" value="${esc(v.phone)}"></div>
+      <label class="check full"><input type="checkbox" name="checked" ${d?.checked_at ? 'checked' : ''}> I checked these details against my GST certificate or PAN</label>
+      <div class="full flex between"><span></span><span class="flex">${d ? '<button class="btn ghost" type="button" data-bd-cancel>Cancel</button>' : ''}<button class="btn" type="submit">Save billing details</button></span></div>
+    </form>`;
+    const f = $('[data-bd]', box);
+    bindPinHelper(f, { state: () => $('[name="state"]', f), address: () => $('[name="address"]', f) });
+    $('[data-bd-cancel]', box)?.addEventListener('click', () => draw(cur));
+    $('[data-bd-doc]', box).onclick = async () => {
+      const { fillFromDocument } = await import('./admin/partyfill.js');
+      const got = await fillFromDocument({ title: 'Fill from your GST certificate or PAN', want: ['name', 'gstin', 'state', 'address'],
+        intro: 'Choose a photo or scan of your GST registration certificate (or PAN card). It is read on this device; the photo is not uploaded.' });
+      if (!got) return;
+      for (const k of ['name', 'gstin', 'state', 'address']) if (got[k]) f.elements[k].value = got[k];
+      f.elements.checked.checked = true;
+      toast('Details filled in. Check them, then save.');
+    };
+    f.onsubmit = async (e) => {
+      e.preventDefault(); if (!validate(f)) return;
+      const btn = $('button[type=submit]', f); setBusy(btn, true, 'Saving…');
+      const x = Object.fromEntries(new FormData(f).entries());
+      try {
+        cur = (await invoke('bills', { action: 'my_details_save', checked: !!x.checked,
+          details: { name: x.name, gstin: (x.gstin || '').toUpperCase().replace(/\s+/g, ''), state: x.state, address: x.address, email: x.email, phone: x.phone } })).details;
+        toast('Billing details saved. CRDC will use them on your bills.', 'success'); draw(cur);
+      } catch (err) { showError(err); setBusy(btn, false); }
+    };
+  };
+  draw(cur);
+}
+
+/* --------------------------------------------- bills made by CRDC staff -- */
+async function billPage() {
+  let b;
+  try { b = (await invoke('bills', { action: 'get', id: qs('bill') })).bill; } catch { b = null; }
+  if (!b) { layout('', 'Bill', empty('Bill not found.')); return; }
+  document.title = `${b.supplier?.title || KIND_LABEL[b.kind]} ${b.number || ''} — CRDC`;
+  const { getSetting } = await import('./database.js');
+  const [site, sup] = await Promise.all([getSetting('site'), support()]);
+  view().innerHTML = `<section class="invoice-page"><div class="invoice">${billHTML(b, { site, sup })}
+    <div class="flex mt-2 no-print"><button class="btn" data-print>Print / save as PDF</button><a class="btn ghost" href="${url(profile && profile.role !== 'customer' ? 'admin/bills.html' : 'customer/dashboard.html')}">Back</a></div>
+    <p class="small muted no-print">On a phone, choose “Save as PDF” as the printer.</p>
+  </div></section>`;
+  const { fitBillLayout } = await import('./billlayout.js');
+  fitBillLayout(view()); paintBillQR(view());
+}
+
 /* ------------------------------------------------------------- invoice -- */
 async function invoice() {
+  if (qs('bill')) return billPage();
   const inv = must(await db.from('invoices').select('*').eq('id', qs('id')).maybeSingle());
   if (!inv) { layout('', 'Invoice', empty('Invoice not found.')); return; }
   const tax = inv.tax || {}; const gstOn = tax.mode && tax.mode !== 'none' && tax.gstin;
-  const title = gstOn ? 'Tax invoice' : 'Invoice';
+  const title = gstOn ? 'Tax invoice' : tax.registered ? 'Bill of supply' : 'Invoice';
   document.title = `${title} ${inv.number} — CRDC`;
   const bt = inv.billed_to || {}; const addr = bt.address || bt;
-  const items = [...(inv.items || [])];
+  const items = (inv.items || []).map((i) => ({ ...i, treatment_label: i.tax_ref?.label || '' }));
   const sum = items.reduce((n, i) => n + (i.amount_paise ?? i.price_paise ?? 0), 0);
   if (sum < inv.total_paise) items.push({ label: 'Shipping, packing & insurance', amount_paise: inv.total_paise - sum, hsn: items[0]?.hsn, gst_rate: items[0]?.gst_rate });
   const { getSetting } = await import('./database.js');
@@ -404,14 +565,106 @@ async function invoice() {
     seller: tax, site, sup, logo: url('assets/logo/crdc-seal-midnight.svg'), title, number: inv.number, date: inv.issued_at,
     billTo: { name: bt.name, address: typeof addr === 'string' ? addr : [addr.line1, addr.line2, addr.city, addr.postcode, addr.country].filter(Boolean).join(', '), state: (typeof addr === 'object' && addr.state) || bt.state || (gstOn ? tax.place_of_supply : ''), phone: bt.phone, email: bt.email },
     placeOfSupply: gstOn ? tax.place_of_supply || tax.state || '' : '', mode: gstOn ? tax.mode : 'none', homeState: tax.state || '',
-    items, total: inv.total_paise, paidNote: `Paid in full online via Razorpay on ${fmtDate(inv.issued_at)}.`,
+    items, total: inv.total_paise, paidNote: `Paid in full online via Razorpay on ${fmtDate(inv.issued_at)}.`, calc: tax.calc || 'line',
+    notes: [tax.declaration, ...new Set(items.filter((i) => i.tax_ref?.note && i.treatment !== 'unregistered').map((i) => i.tax_ref.note))].filter(Boolean).join('\n'),
   });
   view().innerHTML = `<section class="invoice-page"><div class="invoice">${doc}
-    <div class="flex mt-2 no-print"><button class="btn" onclick="print()">Print / save as PDF</button><a class="btn ghost" href="${url('customer/dashboard.html')}">Back to account</a></div>
+    <div class="flex mt-2 no-print"><button class="btn" data-pdf>Download PDF</button><button class="btn ghost" data-print>Print</button><a class="btn ghost" href="${url('customer/dashboard.html')}">Back to account</a></div>
   </div></section>`;
+  $('[data-pdf]').onclick = async (e) => {
+    setBusy(e.target, true, 'Preparing…');
+    try { downloadPdf(await invoke('invoice', { action: 'pdf', id: inv.id })); } catch (err) { showError(err); }
+    setBusy(e.target, false);
+  };
 }
 
-const PAGES = { 'customer-dashboard': dashboard, 'customer-bookings': bookings, 'customer-orders': orders, 'customer-requests': requests, 'customer-profile': profilePage, 'customer-invoice': invoice, 'customer-quotation': quotation };
+/** Save a PDF that the server sent as base64. */
+function downloadPdf({ pdf, filename }) {
+  const bytes = Uint8Array.from(atob(pdf), (c) => c.charCodeAt(0));
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+  a.download = filename || 'invoice.pdf';
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
+
+/* ------------------------------------------------------------ MY STUDIO -- */
+async function studioPage() {
+  layout('customer-studio', 'MY STUDIO', '<p class="muted">Loading…</p>');
+  if (!studioOk) {
+    pane().innerHTML = `<div class="empty">MY STUDIO opens after CRDC approves your Student Collaboration request.<p class="mt-1 small" style="font-style:normal"><a href="${url('customer/collaborate.html')}">Collaborate with CRDC</a></p></div>`;
+    return;
+  }
+  const { studio } = await import('./studio.js');
+  await studio(pane(), { user, profile });
+}
+
+/* ------------------------------------------- collaboration requests -- */
+const COLLAB = { artist: 'Artist Collaboration', student: 'Student Collaboration' };
+const COLLAB_STATUS = { submitted: 'Under review', more_info: 'More information needed', approved: 'Approved', rejected: 'Not accepted', withdrawn: 'Withdrawn' };
+async function collaboratePage() {
+  layout('customer-collaborate', 'Collaborate with CRDC', '<p class="muted">Loading…</p>');
+  const draw = async () => {
+    let res; try { res = await invoke('collab-requests', { action: 'mine' }); } catch (err) { pane().innerHTML = ''; showError(err, pane()); return; }
+    const open = (k) => res.requests.find((r) => r.kind === k && ['submitted', 'more_info'].includes(r.status));
+    const staff = res.role !== 'customer';
+    pane().innerHTML = `
+      <p class="lead">Artists can ask to join CRDC as collaborators: your account becomes a collaborator account, with the same email and history. Students can ask to join CRDC’s student programme and MY STUDIO.</p>
+      ${staff ? `<div class="notice">Your account is already a CRDC ${esc(res.staff_type || res.role)} account. <a href="${url('collaborator/login.html')}">Collaborator sign in</a></div>` : ''}
+      ${!staff && !res.complete ? `<div class="notice"><strong>Please complete your profile first.</strong> A request needs your full name, date of birth, contact number, education and discipline. <a href="${url('customer/profile.html')}?complete=1&next=${encodeURIComponent(location.pathname)}">Complete my profile</a></div>` : ''}
+      <h2 class="h3 mt-2">My requests</h2>
+      ${res.requests.length ? res.requests.map((r) => `<div class="row-item collab-row"><div><strong>${esc(COLLAB[r.kind])}</strong> <span class="small muted">${esc(r.code)} · sent ${esc(fmtDate(r.created_at))}</span>
+          <div class="small">${esc(COLLAB_STATUS[r.status] || r.status)}${r.reviewer_note ? ` · <em>CRDC: ${esc(r.reviewer_note)}</em>` : ''}</div></div>
+        <div class="flex">${r.status === 'more_info' ? `<button class="chip" data-edit="${esc(r.id)}">Update request</button>` : ''}${['submitted', 'more_info'].includes(r.status) ? `<button class="chip" data-withdraw="${esc(r.id)}">Withdraw</button>` : ''}</div></div>`).join('')
+        : empty('No requests yet.')}
+      ${!staff && res.complete ? `<div class="flex mt-2">${['artist', 'student'].map((k) => open(k) ? '' : `<button class="btn ${k === 'student' ? 'ghost' : ''}" data-new="${k}">Request ${esc(COLLAB[k])}</button>`).join('')}</div>` : ''}
+      <div data-collab-form></div>`;
+    const form = (kind, r = null) => {
+      const box = $('[data-collab-form]', pane());
+      const links = r?.links?.length ? r.links : [{ label: '', url: '' }];
+      box.innerHTML = `<form class="form form-grid mt-2" data-collab novalidate><h2 class="full h3">${esc(COLLAB[kind])}${r ? ` · ${esc(r.code)}` : ''}</h2>
+        ${r?.reviewer_note ? `<div class="notice full"><strong>CRDC asked:</strong> ${esc(r.reviewer_note)}</div>` : ''}
+        <div class="field full"><label for="c-st">${kind === 'artist' ? 'What would you like to create or research with CRDC?' : 'What would you like to learn or study at CRDC?'}</label>
+          <textarea id="c-st" name="statement" rows="5" required minlength="30" maxlength="4000">${esc(r?.statement || '')}</textarea></div>
+        <div class="field"><label for="c-di">Discipline or medium</label><input id="c-di" name="discipline" maxlength="160" value="${esc(r?.discipline || profile.discipline || '')}"></div>
+        <div class="field"><label for="c-ex">${kind === 'artist' ? 'Experience, exhibitions or practice' : 'School, course or teacher'}</label><textarea id="c-ex" name="experience" rows="3" maxlength="4000">${esc(r?.experience || '')}</textarea></div>
+        <fieldset class="full"><legend class="small">Links to your work (portfolio, website, social media)</legend>
+          ${links.concat([{}, {}]).slice(0, 3).map((l, i) => `<div class="form-grid"><div class="field"><label for="c-ll${i}">Label</label><input id="c-ll${i}" name="ll${i}" maxlength="80" value="${esc(l.label || '')}"></div><div class="field"><label for="c-lu${i}">Link</label><input id="c-lu${i}" name="lu${i}" type="url" placeholder="https://" value="${esc(l.url || '')}"></div></div>`).join('')}</fieldset>
+        ${r?.files?.length ? `<p class="small full">Already attached: ${r.files.map((f) => esc(f.name)).join(', ')}</p>` : ''}
+        <label class="dropzone full"><input type="file" multiple hidden data-cfiles accept="image/*,application/pdf"><span>Pictures of your work or a CV (PDF) — drop files or <u>browse</u>, up to ${CONFIG.MAX_UPLOAD_MB} MB each.</span></label>
+        <div class="full flex between"><button class="btn ghost" type="button" data-cancel>Cancel</button><button class="btn" type="submit">${r ? 'Send update' : 'Send request'}</button></div></form>`;
+      const f = $('[data-collab]', box); const files = fileDrop($('[data-cfiles]', f));
+      f.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      $('[data-cancel]', f).onclick = () => { box.innerHTML = ''; };
+      f.onsubmit = async (e) => {
+        e.preventDefault(); if (!validate(f)) return;
+        const btn = $('button[type=submit]', f); setBusy(btn, true, 'Sending…');
+        try {
+          const up = await uploadFiles(files(), { folder: `${user.id}/collab` });
+          const v = Object.fromEntries(new FormData(f).entries());
+          await invoke('collab-requests', { action: 'submit', kind, id: r?.id, statement: v.statement, discipline: v.discipline, experience: v.experience,
+            links: [0, 1, 2].map((i) => ({ label: v['ll' + i], url: v['lu' + i] })).filter((l) => l.url),
+            files: [...(r?.files || []), ...up.map((u) => ({ path: u.path, name: u.name }))] });
+          toast('Request sent. CRDC will reply by email.', 'success'); await draw();
+        } catch (err) { showError(err); setBusy(btn, false); }
+      };
+    };
+    pane().onclick = async (e) => {
+      const n = e.target.closest('[data-new]'); const ed = e.target.closest('[data-edit]'); const w = e.target.closest('[data-withdraw]');
+      if (n) form(n.dataset.new);
+      if (ed) { const r = res.requests.find((x) => x.id === ed.dataset.edit); form(r.kind, r); }
+      if (w && await confirmDialog('Withdraw this request?', 'You can send a new one later.')) {
+        try { await invoke('collab-requests', { action: 'withdraw', id: w.dataset.withdraw }); toast('Request withdrawn.'); await draw(); } catch (err) { showError(err); }
+      }
+    };
+  };
+  await draw();
+}
+
+const PAGES = { 'customer-collaborate': collaboratePage, 'customer-studio': studioPage, 'customer-dashboard': dashboard, 'customer-bookings': bookings, 'customer-orders': orders, 'customer-requests': requests, 'customer-profile': profilePage, 'customer-invoice': invoice, 'customer-quotation': quotation };
+// Print buttons (no inline handlers: the site's Content-Security-Policy forbids them)
+document.addEventListener('click', (e) => { if (e.target.closest?.('[data-print]')) print(); });
+
 export async function render(page) {
   if (!isConfigured()) {
     view().innerHTML = `<section class="portal-wrap is-ivory"><div class="wrap wrap-narrow"><h1>My CRDC</h1>${configNotice('Customer accounts — bookings, orders, quotations, invoices and documents —')}
@@ -421,6 +674,8 @@ export async function render(page) {
   user = await requireUser();
   db = await supabase();
   profile = await currentProfile();
-  tz = profile?.timezone || userTimeZone();
+  tz = profile?.timezone || IST;   // CRDC works in India: IST unless the person chose another zone
+  // MY STUDIO is listed only after CRDC approves a Student Collaboration request (the server checks again)
+  studioOk = profile?.role === 'customer' ? await invoke('students', { action: 'access' }).then((r) => !!r.studio, () => false) : false;
   await PAGES[page]();
 }

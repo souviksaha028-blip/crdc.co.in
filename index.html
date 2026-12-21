@@ -15,6 +15,7 @@
   <link rel="preload" href="assets/images/process/relief-closeup-erosion.jpg" as="image">
   <link rel="stylesheet" href="css/style.css">
   <link rel="stylesheet" href="css/home.css">
+  <link rel="stylesheet" href="css/design.css">
   <link rel="stylesheet" href="css/responsive.css">
   <script type="module" src="js/main.js"></script>
 </head>
@@ -23,7 +24,7 @@
 
   <main id="main">
     <!-- OPENING ---------------------------------------------------------- -->
-    <section class="opening" aria-label="Introduction">
+    <section data-sec="opening" class="opening" aria-label="Introduction">
       <div class="opening-media" data-hero-media>
         <figure class="is-active"><img src="assets/images/process/relief-closeup-erosion.jpg" alt="Close-up of an eroded marble relief by Souvik Saha" fetchpriority="high"></figure>
       </div>
@@ -44,12 +45,113 @@
       </div>
     </section>
 
-    <!-- 01 INTRODUCTION -------------------------------------------------- -->
-    <section class="section is-ivory folio" data-folio="FOLIO 01">
+    <!-- PUBLICATIONS -------------------------------------------------- -->
+    <section data-sec="publications" class="section folio" data-folio="FOLIO 01">
+      <div class="wrap split top">
+        <div>
+          <p class="eyebrow reveal"><span class="folio-n">01</span> Publications</p>
+          <h2 class="reveal">Catalogues, papers and essays.</h2>
+          <p class="muted">Research is published openly — including work in progress, with hypotheses and observations clearly distinguished from verified conclusions.</p>
+          <a class="link-arrow" href="pages/publications/publications.html">All publications <svg viewBox="0 0 24 12" aria-hidden="true"><path d="M0 6h22M17 1l5 5-5 5"/></svg></a>
+        </div>
+        <div class="grid" data-publications></div>
+      </div>
+    </section>
+
+    <!-- DAILY JOURNAL ------------------------------------------------- -->
+    <section data-sec="journal" class="section is-ivory folio" data-folio="FOLIO 02">
       <div class="wrap">
         <div class="section-head">
           <div>
-            <p class="eyebrow reveal"><span class="folio-n">01</span> The institution</p>
+            <p class="eyebrow reveal"><span class="folio-n">02</span> Daily Journal</p>
+            <h2 class="reveal">A daily record, kept as history.</h2>
+          </div>
+          <div><p class="muted">Recent days in the studio and the laboratory: photographs, films and notes, written as they happen and kept permanently.</p><a class="link-arrow" href="pages/journal/journal.html">Open the Daily Journal <svg viewBox="0 0 24 12" aria-hidden="true"><path d="M0 6h22M17 1l5 5-5 5"/></svg></a></div>
+        </div>
+        <div class="home-diary" data-journal></div>
+      </div>
+    </section>
+
+    <!-- COLLABORATORS' ARTWORK -------------------------------------------- -->
+    <section data-sec="collabworks" class="section is-parchment folio" data-folio="FOLIO 03" hidden>
+      <div class="wrap">
+        <div class="section-head">
+          <div>
+            <p class="eyebrow reveal"><span class="folio-n">03</span> Collaborators&rsquo; artwork</p>
+            <h2 class="reveal" data-bind="collabworks_title">Work by the artists who make CRDC with us.</h2>
+          </div>
+          <div><p class="muted reveal" data-bind="collabworks_text">Artworks by CRDC&rsquo;s collaborators, shown with their permission.</p><a class="link-arrow" href="pages/artworks/artworks.html?by=collaborators">All collaborators&rsquo; artwork <svg viewBox="0 0 24 12" aria-hidden="true"><path d="M0 6h22M17 1l5 5-5 5"/></svg></a></div>
+        </div>
+        <div class="mt-2" data-collabworks></div>
+      </div>
+    </section>
+
+    <!-- STUDENT COLLABORATIONS ------------------------------------------ -->
+    <section data-sec="students" class="section is-dark folio" data-folio="FOLIO 03" hidden>
+      <div class="wrap">
+        <div class="section-head">
+          <div>
+            <p class="eyebrow reveal"><span class="folio-n">03</span> Student collaborations</p>
+            <h2 class="reveal" data-bind="students_title">Young artists, working alongside CRDC.</h2>
+          </div>
+          <div>
+            <p class="reveal" style="color:var(--muted)" data-bind="students_text">Work by students in the CRDC community, newest first. Each work is reviewed before it appears here.</p>
+            <a class="link-arrow" href="pages/students/students.html">All student work <svg viewBox="0 0 24 12" aria-hidden="true"><path d="M0 6h22M17 1l5 5-5 5"/></svg></a>
+          </div>
+        </div>
+        <div class="mt-2" data-students></div>
+      </div>
+    </section>
+
+    <!-- WHAT WE ARE WORKING ON ------------------------------------------- -->
+    <section data-sec="working" class="section is-parchment folio" data-folio="FOLIO 04" hidden>
+      <div class="wrap">
+        <div class="section-head">
+          <div>
+            <p class="eyebrow reveal"><span class="folio-n">04</span> What we are working on</p>
+            <h2 class="reveal" data-bind="working_title">Research in progress.</h2>
+          </div>
+          <div>
+            <p class="muted reveal" data-bind="working_text">Projects under way in the studio and the laboratory. Findings are shared as they are verified.</p>
+            <a class="link-arrow" href="pages/research/research.html">All research <svg viewBox="0 0 24 12" aria-hidden="true"><path d="M0 6h22M17 1l5 5-5 5"/></svg></a>
+          </div>
+        </div>
+        <div class="grid grid-3 mt-2" data-working></div>
+      </div>
+    </section>
+
+    <!-- NEWLY LAUNCHED RESEARCH PAPERS ----------------------------------- -->
+    <section data-sec="papers" class="section folio" data-folio="FOLIO 05" hidden>
+      <div class="wrap">
+        <div class="section-head">
+          <div>
+            <p class="eyebrow reveal"><span class="folio-n">05</span> Newly launched research papers</p>
+            <h2 class="reveal" data-bind="papers_title">Just published.</h2>
+          </div>
+          <div>
+            <p class="muted reveal" data-bind="papers_text">The latest research papers from CRDC, free to read.</p>
+            <a class="link-arrow" href="pages/publications/publications.html">All publications <svg viewBox="0 0 24 12" aria-hidden="true"><path d="M0 6h22M17 1l5 5-5 5"/></svg></a>
+          </div>
+        </div>
+        <div class="grid grid-3 mt-2" data-papers></div>
+      </div>
+    </section>
+
+    <!-- CRDC IN NUMBERS ------------------------------------------------- -->
+    <section data-sec="stats" class="section is-lapis folio" data-folio="FOLIO 06" hidden>
+      <div class="wrap">
+        <p class="eyebrow reveal"><span class="folio-n">06</span> <span data-stats-title>CRDC in numbers</span></p>
+        <p class="reveal stats-intro" data-stats-intro hidden></p>
+        <dl class="stats-grid mt-2" data-stats></dl>
+      </div>
+    </section>
+
+    <!-- INTRODUCTION -------------------------------------------------- -->
+    <section data-sec="intro" class="section is-ivory folio" data-folio="FOLIO 07">
+      <div class="wrap">
+        <div class="section-head">
+          <div>
+            <p class="eyebrow reveal"><span class="folio-n">07</span> The institution</p>
             <h2 class="reveal" data-bind="intro_title">An institution built around the life of materials.</h2>
           </div>
           <p class="lede reveal" style="--d:.1s" data-bind="intro_text">CRDC brings together artistic production, material science, conservation and education.</p>
@@ -58,11 +160,11 @@
       </div>
     </section>
 
-    <!-- 02 FOUNDING VISION ----------------------------------------------- -->
-    <section class="section is-dark dedication folio" data-folio="FOLIO 02">
+    <!-- FOUNDING VISION ----------------------------------------------- -->
+    <section data-sec="vision" class="section is-dark dedication folio" data-folio="FOLIO 08">
       <div class="wrap">
         <img class="seal reveal" src="assets/logo/crdc-mark-gold.svg" alt="" width="96" height="96">
-        <p class="eyebrow reveal" style="justify-content:center;width:100%"><span class="folio-n">02</span> The founding vision</p>
+        <p class="eyebrow reveal" style="justify-content:center;width:100%"><span class="folio-n">08</span> The founding vision</p>
         <blockquote class="reveal" data-bind="vision_quote">A dream does not end with the dreamer. It waits for someone to give it form.</blockquote>
         <p class="lede reveal" style="margin:2rem auto 0;max-width:52ch;color:var(--muted)">CRDC continues the dream of the late Subhas Saha — to build something that would contribute meaningfully to society — and carries the memory of Chitrankan, the childhood art school where it all began.</p>
         <div class="names reveal">
@@ -74,18 +176,18 @@
       </div>
     </section>
 
-    <!-- 03 ABOUT + 04 PHILOSOPHY ----------------------------------------- -->
-    <section class="section folio" data-folio="FOLIO 03">
+    <!-- ABOUT + PHILOSOPHY ------------------------------------------ -->
+    <section data-sec="about" class="section folio" data-folio="FOLIO 09">
       <div class="wrap split top">
         <div class="sticky">
-          <p class="eyebrow reveal"><span class="folio-n">03</span> About the organisation</p>
+          <p class="eyebrow reveal"><span class="folio-n">09</span> About the organisation</p>
           <h2 class="reveal">A studio, a laboratory and an archive.</h2>
           <p class="reveal muted" data-about-text>CRDC is an artist-founded institution dedicated to visual art, material research, conservation and education.</p>
           <figure class="frame ratio-4x5 mt-2 reveal"><img src="assets/images/works/marble-column-sm.jpg" alt="Marble column by Souvik Saha, etched into strata of colour" loading="lazy"></figure>
           <p class="mt-2 reveal"><a class="link-arrow" href="pages/about/about.html">About CRDC <svg viewBox="0 0 24 12" aria-hidden="true"><path d="M0 6h22M17 1l5 5-5 5"/></svg></a></p>
         </div>
         <div>
-          <p class="eyebrow reveal"><span class="folio-n">04</span> Our philosophy</p>
+          <p class="eyebrow reveal"><span class="folio-n">10</span> Our philosophy</p>
           <h3 class="reveal" data-bind="philosophy_title">Eight questions we keep returning to.</h3>
           <ol class="ideas" data-ideas></ol>
           <p class="mt-2"><a class="link-arrow" href="pages/concepts/concepts.html">Concepts & philosophy <svg viewBox="0 0 24 12" aria-hidden="true"><path d="M0 6h22M17 1l5 5-5 5"/></svg></a></p>
@@ -93,12 +195,12 @@
       </div>
     </section>
 
-    <!-- 05 FEATURED ARTWORKS -------------------------------------------- -->
-    <section class="section is-parchment folio" data-folio="FOLIO 05">
+    <!-- FEATURED ARTWORKS --------------------------------------------- -->
+    <section data-sec="works" class="section is-parchment folio" data-folio="FOLIO 11">
       <div class="wrap">
         <div class="section-head">
           <div>
-            <p class="eyebrow reveal"><span class="folio-n">05</span> Featured artworks</p>
+            <p class="eyebrow reveal"><span class="folio-n">11</span> Featured artworks</p>
             <h2 class="reveal">Works that keep the record of their making.</h2>
           </div>
           <div class="flex between">
@@ -111,12 +213,12 @@
       <div class="wrap mt-2"><a class="link-arrow" href="pages/artworks/artworks.html">All artworks <svg viewBox="0 0 24 12" aria-hidden="true"><path d="M0 6h22M17 1l5 5-5 5"/></svg></a></div>
     </section>
 
-    <!-- 06 RESEARCH LAB -------------------------------------------------- -->
-    <section class="section is-lapis lab folio" data-folio="FOLIO 06">
+    <!-- RESEARCH LAB -------------------------------------------------- -->
+    <section data-sec="lab" class="section is-lapis lab folio" data-folio="FOLIO 12">
       <div class="wrap">
         <div class="split">
           <div>
-            <p class="eyebrow reveal"><span class="folio-n">06</span> Research & material laboratory</p>
+            <p class="eyebrow reveal"><span class="folio-n">12</span> Research & material laboratory</p>
             <h2 class="reveal" data-bind="lab_title">Colour is what a surface refuses.</h2>
             <p class="reveal" style="color:var(--muted)" data-bind="lab_text">Our research begins with a painter’s dissatisfaction.</p>
             <div class="flex mt-2 reveal">
@@ -139,12 +241,12 @@
       </div>
     </section>
 
-    <!-- 07 CONSULTANCY --------------------------------------------------- -->
-    <section class="section folio" data-folio="FOLIO 07">
+    <!-- CONSULTANCY --------------------------------------------------- -->
+    <section data-sec="consultancy" class="section folio" data-folio="FOLIO 13">
       <div class="wrap">
         <div class="section-head">
           <div>
-            <p class="eyebrow reveal"><span class="folio-n">07</span> Consultancy</p>
+            <p class="eyebrow reveal"><span class="folio-n">13</span> Consultancy</p>
             <h2 class="reveal">Expert counsel, from first sketch to conservation.</h2>
           </div>
           <div>
@@ -157,50 +259,37 @@
       <div class="hover-preview" aria-hidden="true"><img alt=""></div>
     </section>
 
-    <!-- 08 JOURNAL ------------------------------------------------------- -->
-    <section class="section is-ivory folio" data-folio="FOLIO 08">
+    <!-- GALLERY ------------------------------------------------------- -->
+    <section data-sec="gallery" class="section is-ivory folio" data-folio="FOLIO 14">
       <div class="wrap">
         <div class="section-head">
-          <div>
-            <p class="eyebrow reveal"><span class="folio-n">08</span> The journal</p>
-            <h2 class="reveal">A daily record, kept as history.</h2>
-          </div>
-          <div><p class="muted">Studio notes, experiments, memories, travel and institutional news — written as they happen and kept permanently.</p><a class="link-arrow" href="pages/journal/journal.html">Read the journal <svg viewBox="0 0 24 12" aria-hidden="true"><path d="M0 6h22M17 1l5 5-5 5"/></svg></a></div>
-        </div>
-        <div class="grid grid-3" data-journal></div>
-      </div>
-    </section>
-
-    <!-- 09 GALLERY ------------------------------------------------------- -->
-    <section class="section folio" data-folio="FOLIO 09">
-      <div class="wrap">
-        <div class="section-head">
-          <div><p class="eyebrow reveal"><span class="folio-n">09</span> Gallery</p><h2 class="reveal">Surfaces, close enough to touch.</h2></div>
+          <div><p class="eyebrow reveal"><span class="folio-n">14</span> Gallery</p><h2 class="reveal">Surfaces, close enough to touch.</h2></div>
           <div><p class="muted">Works, details, experiments and sketchbooks. Select any image to view it full screen.</p><a class="link-arrow" href="pages/gallery/gallery.html">Open the gallery <svg viewBox="0 0 24 12" aria-hidden="true"><path d="M0 6h22M17 1l5 5-5 5"/></svg></a></div>
         </div>
         <div class="home-gallery" data-gallery></div>
       </div>
     </section>
 
-    <!-- 10 COLLABORATIONS ------------------------------------------------ -->
-    <section class="section is-dark folio" data-folio="FOLIO 10">
+    <!-- COLLABORATIONS ------------------------------------------------ -->
+    <section data-sec="collab" class="section is-dark folio" data-folio="FOLIO 15">
       <div class="wrap band">
         <div>
-          <p class="eyebrow reveal"><span class="folio-n">10</span> Collaborations</p>
+          <p class="eyebrow reveal"><span class="folio-n">15</span> Collaborations</p>
           <h2 class="reveal" data-bind="collab_title">Research is never a solitary material.</h2>
           <p class="mt-2" style="color:var(--muted);max-width:56ch" data-bind="collab_text">We invite artists, scientists, conservators, architects, universities and museums to research, exhibit and publish with CRDC.</p>
           <p class="collab-list small" style="color:var(--muted)">Artists · Researchers · Universities · Museums · Art schools · Conservators · Architects · Designers · Material scientists · Cultural organisations</p>
         </div>
         <a class="btn gold" href="pages/collaborations/collaborations.html">Propose a collaboration</a>
       </div>
+      <div class="wrap mt-4 our-collaborators" data-our-collaborators hidden></div>
     </section>
 
-    <!-- 11 COMMISSIONS --------------------------------------------------- -->
-    <section class="section is-parchment folio" data-folio="FOLIO 11">
+    <!-- COMMISSIONS --------------------------------------------------- -->
+    <section data-sec="commission" class="section is-parchment folio" data-folio="FOLIO 16">
       <div class="wrap split">
         <figure class="frame ratio-4x5 reveal"><img src="assets/images/works/marble-relief-framed.jpg" alt="Framed marble relief in white and ochre by Souvik Saha" loading="lazy"></figure>
         <div>
-          <p class="eyebrow reveal"><span class="folio-n">11</span> Commissioned artworks</p>
+          <p class="eyebrow reveal"><span class="folio-n">16</span> Commissioned artworks</p>
           <h2 class="reveal" data-bind="commission_title">A work made for a place, a person, a memory.</h2>
           <p class="muted reveal" data-bind="commission_text">Portraits, paintings, marble reliefs, sculpture and installation.</p>
           <ul class="commission-types reveal"><li>Portraits</li><li>Paintings</li><li>Sculptures</li><li>Marble artworks</li><li>Installations</li><li>Personalised works</li><li>Conceptual projects</li></ul>
@@ -209,24 +298,11 @@
       </div>
     </section>
 
-    <!-- 12 PUBLICATIONS -------------------------------------------------- -->
-    <section class="section folio" data-folio="FOLIO 12">
+    <!-- CONTACT ------------------------------------------------------- -->
+    <section data-sec="contact" class="section is-ivory folio" data-folio="FOLIO 17" id="contact">
       <div class="wrap split top">
         <div>
-          <p class="eyebrow reveal"><span class="folio-n">12</span> Publications</p>
-          <h2 class="reveal">Catalogues, papers and essays.</h2>
-          <p class="muted">Research is published openly — including work in progress, with hypotheses and observations clearly distinguished from verified conclusions.</p>
-          <a class="link-arrow" href="pages/publications/publications.html">All publications <svg viewBox="0 0 24 12" aria-hidden="true"><path d="M0 6h22M17 1l5 5-5 5"/></svg></a>
-        </div>
-        <div class="grid" data-publications></div>
-      </div>
-    </section>
-
-    <!-- 13 CONTACT ------------------------------------------------------- -->
-    <section class="section is-ivory folio" data-folio="FOLIO 13" id="contact">
-      <div class="wrap split top">
-        <div>
-          <p class="eyebrow reveal"><span class="folio-n">13</span> Contact</p>
+          <p class="eyebrow reveal"><span class="folio-n">17</span> Contact</p>
           <h2 class="reveal">Write to us.</h2>
           <dl class="specs mt-2" data-contact></dl>
         </div>

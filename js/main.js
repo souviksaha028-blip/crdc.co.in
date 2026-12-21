@@ -13,16 +13,19 @@ const MODULES = {
   about: './pages/institution.js', 'founding-story': './pages/institution.js', founder: './pages/institution.js',
   timeline: './pages/institution.js', exhibitions: './pages/institution.js', publications: './pages/institution.js',
   faq: './pages/institution.js', privacy: './pages/institution.js', contact: './pages/forms.js', collaborations: './pages/forms.js', fellowship: './pages/forms.js',
-  commissions: './pages/forms.js', materials: './pages/forms.js',
+  commissions: './pages/forms.js', materials: './pages/forms.js', conservation: './pages/forms.js',
   concepts: './pages/archive.js', concept: './pages/archive.js', research: './pages/archive.js', 'research-project': './pages/archive.js',
   journal: './pages/archive.js', post: './pages/archive.js', gallery: './pages/archive.js', encyclopedia: './pages/archive.js', library: './pages/archive.js', interviews: './pages/archive.js',
   consultancy: './pages/consultancy.js', service: './pages/consultancy.js', booking: './booking.js',
   artworks: './pages/shop.js', artwork: './pages/shop.js', cart: './pages/shop.js', checkout: './pages/shop.js',
-  education: './pages/education.js',
+  collaborators: './pages/collaborators.js', collaborator: './pages/collaborators.js',
+  students: './pages/students.js', student: './pages/students.js', 'student-work': './pages/students.js', guardian: './pages/students.js',
+  topic: './pages/topic.js', pay: './pages/pay.js', search: './search.js',
+  education: './pages/education.js', 'client-booking': './pages/clientbooking.js',
   'customer-login': './auth.js', 'customer-register': './auth.js', 'customer-reset': './auth.js',
   'customer-dashboard': './customer.js', 'customer-bookings': './customer.js', 'customer-orders': './customer.js',
-  'customer-requests': './customer.js', 'customer-profile': './customer.js', 'customer-invoice': './customer.js', 'customer-quotation': './customer.js',
-  'admin-login': './auth.js',
+  'customer-requests': './customer.js', 'customer-studio': './customer.js', 'customer-profile': './customer.js', 'customer-collaborate': './customer.js', 'customer-invoice': './customer.js', 'customer-quotation': './customer.js',
+  'admin-login': './auth.js', 'administrator-login': './auth.js', 'collaborator-login': './auth.js',
 };
 
 document.documentElement.classList.remove('no-js');
@@ -57,6 +60,7 @@ new MutationObserver((list) => list.forEach((m) => m.addedNodes.forEach((n) => {
     showError(err, document.querySelector('[data-page-error]'));
   }
   fixPageLinks();
+  import('./idle.js').then((m) => m.watch()).catch(() => {});   // sign-out after inactivity (the server enforces it)
   reveal();
   bindLightbox();
   trackView();

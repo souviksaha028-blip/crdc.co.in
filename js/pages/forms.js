@@ -1,4 +1,4 @@
-// FILE #607 · Contact, Collaborations, Fellowship, Commissions, Materials forms · see docs/FILE-MAP.md
+// FILE #607 · Contact, Collaborations, Fellowship, Commissions (+ portfolio), Materials, Conservation forms · see docs/FILE-MAP.md
 /* ==========================================================================
    CRDC — Form pages
    Contact, Collaborations, Research Fellowship / Open submissions,
@@ -8,8 +8,8 @@
    automatically: staff build a quotation, the client accepts and pays it
    from their account.
    ========================================================================== */
-import { $, $$, esc, url, thumb, reveal, arrowLink } from '../components.js';
-import { getSetting, listArtworks } from '../database.js';
+import { $, $$, esc, url, thumb, reveal, arrowLink, safeHTML, bindLightbox } from '../components.js';
+import { getSetting, listArtworks, artCover, listEntries, getCategory } from '../database.js';
 import { formHTML, bindRequestForm, contactFields, collect } from '../formkit.js';
 
 const view = () => $('[data-view]');
@@ -153,10 +153,12 @@ async function commissions() {
       <div class="sticky">
         <p class="eyebrow"><span class="folio-n">02</span> Request a commission</p>
         <h2>Tell us about the work.</h2>
-        <div class="grid grid-3 mt-2 mini-works">${works.map((w) => `<figure class="frame ratio-1"><img src="${esc(thumb(w.images?.[0]))}" alt="${esc(w.title)}" loading="lazy"></figure>`).join('')}</div>
+        <div class="grid grid-3 mt-2 mini-works">${works.map((w) => `<figure class="frame ratio-1"><img src="${esc(thumb(artCover(w)))}" alt="${esc(w.title)}" loading="lazy"></figure>`).join('')}</div>
       </div>
       <div data-form></div>
-    </div></section>`;
+    </div></section>
+    <section class="section is-ivory folio" id="portfolio" data-folio="FOLIO 03" hidden><div class="wrap" data-portfolio></div></section>`;
+  portfolio();
   $('[data-form]').innerHTML = formHTML([
     { name: 'type', label: 'Type of work', type: 'choice', required: true, options: COMMISSION_TYPES },
     { name: 'description', label: 'Describe the work', type: 'textarea', required: true, full: true, rows: 6, hint: 'Subject, mood, intended place, any story behind it.' },
@@ -175,6 +177,76 @@ async function commissions() {
   }), 'Thank you — your commission request has been received. We will contact you to discuss it; your quotation will appear in your account.');
 }
 
+/* Commission portfolio: completed commissions CRDC chose to publish (Admin → Content → Commission Portfolio).
+   Only the finished pictures and the public description are here; the client's private record stays in Requests. */
+async function portfolio() {
+  const sec = $('#portfolio'); const box = $('[data-portfolio]');
+  let rows = [];
+  try { rows = await listEntries('commissions'); } catch { return; }
+  if (!rows.length) return;
+  sec.hidden = false;
+  const pick = new URLSearchParams(location.search).get('p');
+  const one = pick && rows.find((r) => r.slug === pick);
+  const meta = (w) => [w.data?.medium, w.data?.size, w.data?.year].filter(Boolean).map(esc).join(' · ');
+  if (one) {
+    const pics = [one.cover, ...(one.gallery || []).map((g) => (typeof g === 'string' ? g : g.src))].filter(Boolean);
+    box.innerHTML = `<p class="eyebrow"><span class="folio-n">03</span> Commission portfolio</p>
+      <p class="small"><a href="?#portfolio">← All commissions</a></p>
+      <h2>${esc(one.title)}</h2><p class="muted">${meta(one)}${one.data?.credit ? ` · ${esc(one.data.credit)}` : ''}</p>
+      ${one.summary ? `<p class="lede">${esc(one.summary)}</p>` : ''}${one.body ? `<div class="prose">${safeHTML(one.body)}</div>` : ''}
+      <div class="grid grid-3 mt-2 portfolio-pics">${pics.map((src) => `<figure class="frame"><img src="${esc(thumb(src))}" alt="${esc(one.title)}" loading="lazy"></figure>`).join('')}</div>`;
+    sec.scrollIntoView();
+    return;
+  }
+  box.innerHTML = `<p class="eyebrow"><span class="folio-n">03</span> Commission portfolio</p><h2>Works made for clients.</h2>
+    <div class="grid grid-3 mt-2">${rows.map((w) => `<a class="card-link reveal" href="?p=${encodeURIComponent(w.slug)}#portfolio">
+      ${w.cover ? `<figure class="frame ratio-1"><img src="${esc(thumb(w.cover))}" alt="${esc(w.title)}" loading="lazy"></figure>` : ''}
+      <h3 class="h5 mt-1">${esc(w.title)}</h3><p class="small muted">${meta(w)}</p></a>`).join('')}</div>`;
+  reveal?.();
+}
+
+/* -------------------------------------------- conservation & restoration --- */
+const CONSERVATION_SERVICES = ['Condition assessment', 'Cleaning', 'Consolidation', 'Repair / structural treatment', 'Retouching / inpainting', 'Varnish removal or revarnishing', 'Framing and mounting', 'Storage and display advice', 'Documentation for insurance'];
+async function conservation() {
+  view().innerHTML = `
+    <section class="section is-ivory folio" data-folio="FOLIO 01"><div class="wrap">
+      <p class="eyebrow"><span class="folio-n">01</span> How a conservation request works</p>
+      ${processSteps([
+        ['Request', 'Describe the artwork, its condition and what worries you. Add clear photographs of the front, back and any damage.'],
+        ['Assessment', 'A conservator studies the photographs and may ask for more, or arrange to see the work.'],
+        ['Proposal', 'You receive a written treatment proposal and quotation in your account. Nothing is priced automatically.'],
+        ['Treatment', 'Once you approve and pay the advance, the work is treated and documented, with progress updates in your account.'],
+        ['Return', 'The work is returned with a treatment report and care advice.'],
+      ])}
+      <p class="notice mt-2"><strong>Please do not try to clean or repair the work yourself</strong> before it is assessed. Keep it away from damp, heat and direct sunlight.</p>
+    </div></section>
+    <section class="section is-parchment folio" data-folio="FOLIO 02"><div class="wrap">
+      <p class="eyebrow"><span class="folio-n">02</span> Conservation and restoration request</p>
+      <h2>Tell us about the artwork.</h2>
+      <div data-form class="mt-2"></div>
+    </div></section>`;
+  $('[data-form]').innerHTML = formHTML([
+    { name: 'artwork_type', label: 'Type of artwork', type: 'select', required: true, options: ['Painting on canvas', 'Painting on panel / board', 'Work on paper', 'Mural / wall painting', 'Sculpture — stone / marble', 'Sculpture — wood', 'Sculpture — metal', 'Textile', 'Photograph', 'Mixed media', 'Other'] },
+    { name: 'title', label: 'Title or description of the work', placeholder: 'e.g. Untitled landscape, oil on canvas' },
+    { name: 'artist', label: 'Artist (if known)' },
+    { name: 'medium', label: 'Medium and materials', placeholder: 'e.g. oil on canvas, marble, gouache on paper' },
+    { name: 'size', label: 'Size', placeholder: 'e.g. 60 × 90 cm' },
+    { name: 'age', label: 'Approximate age or date', placeholder: 'e.g. about 1960' },
+    { name: 'condition', label: 'Condition and damage', type: 'textarea', required: true, full: true, rows: 5, hint: 'What you see: tears, flaking paint, stains, cracks, mould, discolouration, earlier repairs…' },
+    { name: 'services', label: 'What do you need?', type: 'checks', full: true, options: CONSERVATION_SERVICES.map((x) => [x, x]) },
+    { name: 'location', label: 'Where is the work now?', placeholder: 'City, and whether it can travel' },
+    { name: 'urgency', label: 'How urgent is it?', type: 'select', required: true, options: ['Not urgent', 'Within a few months', 'Within a few weeks', 'Urgent — the damage is getting worse'] },
+    { name: 'files', label: 'Photographs of the work and the damage', type: 'file', accept: 'image/*,.pdf', required: true },
+    { type: 'heading', label: 'Your details', name: 'h' },
+    ...contactFields(),
+  ], { submit: 'Send conservation request', note: 'You will receive a confirmation email.' });
+  bindRequestForm($('[data-form] form'), 'conservation', (v) => ({
+    subject: `Conservation — ${v.title || v.artwork_type} — ${v.name}`,
+    data: { artwork_type: v.artwork_type, title: v.title, artist: v.artist, medium: v.medium, size: v.size, age: v.age, condition: v.condition,
+      services: v.services, location: v.location, urgency: v.urgency },
+  }), 'Thank you — your conservation request has been received. A conservator will look at it and contact you; the proposal will appear in your account.');
+}
+
 /* ----------------------------------------------------------- materials --- */
 const MATERIAL_TYPES = [
   ['natural_pigment', 'Natural pigment', 'Earths, ochres, plant sources'], ['mineral_pigment', 'Mineral pigment', 'Ground stone and minerals'],
@@ -182,8 +254,24 @@ const MATERIAL_TYPES = [
   ['ground', 'Ground / gesso', 'Prepared surfaces'], ['surface_treatment', 'Surface treatment', 'Patinas, etches, finishes'], ['medium', 'Custom medium', 'Binders and varnishes'],
 ];
 async function materials() {
+  // The heading and tagline come from Admin → Site structure (the "custom-material-development" row, shown as
+  // Material Innovation Studio): renaming it there renames this page without changing its address.
+  getCategory('custom-material-development').then((c) => {
+    if (!c) return;
+    $('[data-hero-title]').textContent = c.title;
+    if (c.seo_description) $('[data-hero-lede]').textContent = c.seo_description;   // the tagline: the row's menu note
+    document.title = `${c.title} — CRDC`;
+  }).catch(() => {});
+  // The catalogue (Admin → Material Innovation Studio → Material Catalogue): published entries, in their order.
+  const [rows, { materialCard }] = await Promise.all([listEntries('material_list').catch(() => []), import('./topic.js')]);
   view().innerHTML = `
-    <section class="section is-ivory folio" data-folio="FOLIO 01"><div class="wrap">
+    ${rows.length ? `<section class="section is-ivory" id="catalogue"><div class="wrap">
+      <p class="eyebrow">Developed at CRDC</p><h2>Materials we have developed.</h2>
+      <p class="lede">Pigments, colourings, grounds and surfaces developed in the CRDC laboratory, the techniques behind them, and the artists and projects they were made for.</p>
+      <nav class="filters mt-1" aria-label="Materials">${rows.map((m) => `<a class="chip" href="#${esc(m.slug)}">${esc(m.title)}</a>`).join('')}</nav>
+      <div class="mt-2">${rows.map((m) => materialCard(m, { enquire: true })).join('')}</div>
+    </div></section>` : ''}
+    <section class="section is-ivory folio" data-folio="FOLIO 01" id="process"><div class="wrap">
       <p class="eyebrow"><span class="folio-n">01</span> From request to material</p>
       ${processSteps([
         ['Specify', 'Use the form below to describe the material, surface, colour and quantity.'],
@@ -194,7 +282,7 @@ async function materials() {
         ['Deliver', 'Delivered with preparation and application notes.'],
       ])}
     </div></section>
-    <section class="section is-parchment folio" data-folio="FOLIO 02"><div class="wrap">
+    <section class="section is-parchment folio" data-folio="FOLIO 02" id="request"><div class="wrap">
       <p class="eyebrow"><span class="folio-n">02</span> Customise</p><h2>Specify your material.</h2>
       <div class="configurator mt-2"><div data-form></div>
         <aside class="summary sticky" data-spec aria-live="polite"></aside></div>
@@ -229,13 +317,26 @@ async function materials() {
       <p class="small muted">Priced by the laboratory after review: materials, labour, research time, quantity, complexity and delivery. You approve the quotation before paying.</p>`;
   };
   form.addEventListener('input', update); form.addEventListener('change', update); update();
+  // "Ask about <material>": note it in the request, then go to the form.
+  let about = null;
+  const ask = (slug) => {
+    const m = rows.find((x) => x.slug === slug); if (!m || m.data?.enquiry === 'closed') return;
+    about = m;
+    const t = form.elements.technical; if (t && !t.value.includes(m.title)) t.value = `Enquiry about: ${m.title}\n${t.value}`.trim();
+    $('#request').scrollIntoView({ behavior: 'smooth' }); update();
+  };
+  view().addEventListener('click', (e) => { const b = e.target.closest('[data-enquire]'); if (b) ask(b.dataset.enquire); });
+  const pre = new URLSearchParams(location.search).get('material'); if (pre) ask(pre);
+  if (location.hash && location.hash !== '#request') document.getElementById(location.hash.slice(1))?.scrollIntoView();
+  bindLightbox();
   bindRequestForm(form, 'material', (v) => ({
     subject: `${(MATERIAL_TYPES.find((m) => m[0] === v.material_type) || [])[1] || 'Material'} — ${v.quantity} ${v.unit}`,
-    data: { material_type: v.material_type, surface: v.surface, application: v.application, colour: v.colour, colour_notes: v.colour_notes, quantity: Number(v.quantity), unit: v.unit, requirements: v.requirements, technical: v.technical, delivery_location: v.delivery_location, needed_by: v.needed_by },
+    data: { material_type: v.material_type, surface: v.surface, application: v.application, colour: v.colour, colour_notes: v.colour_notes, quantity: Number(v.quantity), unit: v.unit, requirements: v.requirements, technical: v.technical, delivery_location: v.delivery_location, needed_by: v.needed_by,
+      ...(about && v.technical?.includes(about.title) ? { catalogue_material: about.title } : {}) },
   }), 'Thank you — your specification has been received. The laboratory will review it and send a quotation to your account.');
 }
 
-const PAGES = { contact, collaborations, fellowship, commissions, materials };
+const PAGES = { contact, collaborations, fellowship, commissions, materials, conservation };
 export async function render(page) {
   await PAGES[page]();
   reveal();

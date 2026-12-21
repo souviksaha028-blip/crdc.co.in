@@ -6,8 +6,9 @@
    ========================================================================== */
 import DOMPurify from './vendor/purify.es.mjs';
 import { CONFIG, isConfigured } from './config.js';
-import { getSetting, subscribeNewsletter, NotConfiguredError } from './database.js';
+import { getSetting, getNav, subscribeNewsletter, NotConfiguredError } from './database.js';
 import { captchaToken } from './captcha.js';
+import { applyCachedTypography, applyTypography, typographyPreview } from './typography.js';
 
 /* ----------------------------------------------------------- basics ----- */
 export const $ = (sel, root = document) => root.querySelector(sel);
@@ -28,11 +29,11 @@ export const safeHTML = (html) => DOMPurify.sanitize(String(html ?? ''), {
  *  (menus, saved links, text written in the admin editor) is found there. Keep in step with PUBLIC in tools/build_pages.py. */
 const PUBLIC_PAGES = new Set([
   'about', 'artwork', 'artwork-details', 'artworks', 'booking', 'cart',
-  'checkout', 'collaborations', 'commissions', 'concept', 'concepts', 'consultancy',
+  'checkout', 'client-booking', 'collaborations', 'collaborator', 'collaborators', 'commissions', 'concept', 'concepts', 'consultancy', 'conservation',
   'contact', 'education', 'encyclopedia', 'exhibitions', 'faq', 'fellowship',
   'founder', 'founding-story', 'gallery', 'interviews', 'journal', 'library',
   'materials', 'payment-process', 'post', 'privacy', 'publications', 'research',
-  'research-project', 'service', 'timeline',
+  'research-project', 'service', 'timeline', 'students', 'student', 'student-work', 'guardian', 'pay', 'topic', 'search',
 ]);
 const BARE_PAGE = /^([a-z0-9-]+)\.html(?:[?#]|$)/i;
 const isPublicPage = (p) => PUBLIC_PAGES.has(BARE_PAGE.exec(p)?.[1]);
@@ -58,11 +59,38 @@ export function fmtDate(d, opts = { dateStyle: 'long' }) {
   const date = typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) ? new Date(d + 'T00:00:00') : new Date(d);
   return new Intl.DateTimeFormat('en-GB', opts).format(date);
 }
+/* Times are written the Indian way, 12-hour with AM/PM ("6:30 PM"); a full date and time also names its zone ("… 6:30 PM IST"). */
+const ampm = (s) => s.replace(/\b(am|pm)\b/gi, (m) => m.toUpperCase());
 export function fmtTime(d, tz) {
-  return new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: tz }).format(new Date(d));
+  return ampm(new Intl.DateTimeFormat('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: tz }).format(new Date(d)));
 }
 export function fmtDateTime(d, tz) {
-  return new Intl.DateTimeFormat('en-GB', { dateStyle: 'full', timeStyle: 'short', timeZone: tz }).format(new Date(d));
+  const t = ampm(new Intl.DateTimeFormat('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true, timeZone: tz }).format(new Date(d)));
+  return `${t} ${tzAbbr(tz || userTimeZone(), new Date(d))}`;
+}
+const tzPart = (z, d, o, l) => { try { return new Intl.DateTimeFormat(l, { timeZone: z, ...o }).formatToParts(d).find((x) => x.type === 'timeZoneName')?.value || ''; } catch { return ''; } };
+/** UTC offset of a zone on a date: "UTC+5:30", "UTC+0", "UTC-5". */
+export const tzOffset = (z, d = new Date()) => (tzPart(z, d, { timeZoneName: 'shortOffset' }, 'en-GB') || 'GMT').replace(/^GMT/, 'UTC').replace(/^UTC$/, 'UTC+0');
+/** Short name of a zone: IST, GMT, EST, GST…; the UTC offset where a zone has no common short name. */
+export function tzAbbr(z, d = new Date()) {
+  for (const l of ['en-IN', 'en-US']) { const s = tzPart(z, d, { timeZoneName: 'short' }, l); if (s && !/^(GMT|UTC)[+-]/.test(s)) return s === 'GMT' && z === 'UTC' ? 'UTC' : s; }
+  return tzOffset(z, d);
+}
+/** A zone as people read it: "India Standard Time (IST, UTC+5:30) · Kolkata". */
+export function zoneLabel(z, d = new Date()) {
+  if (z === 'UTC') return 'Coordinated Universal Time (UTC)';
+  const long = tzPart(z, d, { timeZoneName: 'long' }, 'en-IN'); const ab = tzAbbr(z, d); const off = tzOffset(z, d);
+  return `${long || z} (${ab === off ? off : `${ab}, ${off}`}) · ${z.split('/').pop().replace(/_/g, ' ')}`;
+}
+export const COMMON_TZ = ['Asia/Kolkata', 'Asia/Dubai', 'Asia/Singapore', 'Asia/Tokyo', 'Europe/London', 'Europe/Paris', 'Europe/Berlin', 'America/New_York', 'America/Chicago', 'America/Los_Angeles', 'Australia/Sydney', 'Africa/Johannesburg', 'UTC'];
+/** <option>s for a time zone picker: IST first, then common zones, then every other zone. */
+export function tzOptions(selected) {
+  if (selected === 'Asia/Calcutta') selected = 'Asia/Kolkata';
+  let all = []; try { all = Intl.supportedValuesOf('timeZone'); } catch { /* older browsers: common zones only */ }
+  const common = [...new Set([...COMMON_TZ, ...(selected && !COMMON_TZ.includes(selected) ? [selected] : [])])];
+  const rest = all.filter((z) => !common.includes(z) && z !== 'Asia/Calcutta');
+  const opt = (z) => `<option value="${esc(z)}" ${z === selected ? 'selected' : ''}>${esc(zoneLabel(z))}</option>`;
+  return `<optgroup label="Common time zones">${common.map(opt).join('')}</optgroup>${rest.length ? `<optgroup label="All time zones">${rest.map(opt).join('')}</optgroup>` : ''}`;
 }
 export const userTimeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || CONFIG.STUDIO_TIMEZONE;
 export const statusLabel = (s) => String(s ?? '').replace(/_/g, ' ');
@@ -180,6 +208,8 @@ export function reveal(scope = document) {
   $$('.reveal:not(.is-in), .reveal-line:not(.is-in), [data-reveal]:not(.is-in)', scope).forEach((el) => io.observe(el));
 }
 
+applyCachedTypography();
+
 /* ------------------------------------------------------ header/footer --- */
 const cartCount = () => { try { return JSON.parse(localStorage.getItem('crdc.cart') || '[]').length; } catch { return 0; } };
 export const updateCartCount = () => $$('[data-cart-count]').forEach((el) => { const n = cartCount(); el.textContent = n; el.hidden = !n; });
@@ -190,7 +220,7 @@ function isCurrent(href) {
 }
 
 export async function renderLayout() {
-  const [site, nav, footer] = await Promise.all([getSetting('site'), getSetting('nav'), getSetting('footer')]);
+  const [site, nav, footer] = await Promise.all([getSetting('site'), getNav(), getSetting('footer')]);
   const header = $('#site-header');
   const area = document.body.dataset.area || 'public';
   if (header) {
@@ -207,15 +237,27 @@ export async function renderLayout() {
           </a>
           ${area === 'public' ? `<nav class="nav" aria-label="Main">${navHtml}</nav>` : ''}
           <div class="header-actions">
+            ${area !== 'admin' ? `<button type="button" class="icon-btn" data-search-open aria-label="Search" aria-expanded="false" aria-controls="site-search">${icon.search}</button>` : ''}
             ${area !== 'admin' ? `<a class="icon-btn" href="${url('cart.html')}" aria-label="Cart">${icon.bag}<span class="count" data-cart-count hidden>0</span></a>` : ''}
             <a class="icon-btn" href="${url(area === 'admin' ? 'admin/dashboard.html' : 'customer/dashboard.html')}" aria-label="Account" data-account>${icon.user}</a>
             ${area === 'public' ? `<a class="btn small gold book-cta" href="${url('booking.html')}">Book a consultation</a>` : ''}
             <button class="icon-btn menu-toggle" aria-label="Open menu" aria-expanded="false" aria-controls="drawer">${icon.menu}</button>
           </div>
         </div>
+        ${area !== 'admin' ? `<div class="site-search" id="site-search" hidden>
+          <form class="search-bar" role="search" action="${url('search.html')}" method="get">
+            <label class="visually-hidden" for="site-search-q">Search CRDC</label>
+            <span class="search-bar-icon" aria-hidden="true">${icon.search}</span>
+            <input id="site-search-q" name="q" type="search" placeholder="Search artworks, research, collaborators, materials…" maxlength="100" enterkeyhint="search">
+            <button class="btn small" type="submit">Search</button>
+            <button type="button" class="icon-btn" data-search-close aria-label="Close search">${icon.close}</button>
+          </form>
+          <div class="sr-quick" data-search-results hidden></div>
+        </div>` : ''}
       </header>
       <div class="drawer" id="drawer" aria-hidden="true">
         <button class="icon-btn drawer-close" aria-label="Close menu">${icon.close}</button>
+        <form class="drawer-search" role="search" action="${url('search.html')}" method="get"><label class="visually-hidden" for="drawer-q">Search CRDC</label><input id="drawer-q" name="q" type="search" placeholder="Search CRDC" maxlength="100" enterkeyhint="search"><button class="icon-btn" type="submit" aria-label="Search">${icon.search}</button></form>
         ${nav.map((item) => item.children ? `<h4>${esc(item.label)}</h4>${item.children.map((c) => `<a href="${esc(url(c.href))}">${esc(c.label)}</a>`).join('')}` : `<h4>${esc(item.label)}</h4><a href="${esc(url(item.href))}">${esc(item.label)}</a>`).join('')}
         <h4>Account</h4><a href="${url('customer/dashboard.html')}">My account</a><a href="${url('booking.html')}">Book a consultation</a>
       </div>`;
@@ -259,6 +301,7 @@ export async function renderLayout() {
   }
   updateCartCount();
   applyTheme();
+  if (!typographyPreview()) applyTypography(getSetting);
 }
 
 function wireHeader() {
@@ -274,9 +317,45 @@ function wireHeader() {
   addEventListener('scroll', onScroll, { passive: true }); onScroll();
   window.crdcHeaderRefresh = onScroll;
 
+  /* Search: the magnifier (or "/") opens a search box under the header with results as you type
+     (js/search.js, loaded the first time it is opened). Enter opens the full results page. */
+  const sBtn = $('[data-search-open]'); const sBox = $('#site-search');
+  if (sBtn && sBox) {
+    const input = $('input', sBox); let wired = null;
+    const openSearch = async (open) => {
+      sBox.hidden = !open; sBtn.setAttribute('aria-expanded', String(open)); header.classList.toggle('is-searching', open);
+      if (!open) { wired?.close(); return; }
+      header.classList.remove('is-hidden'); input.focus();
+      if (!wired) {
+        const { quickSearch, sitePages } = await import('./search.js');
+        wired = quickSearch(input, $('[data-search-results]', sBox), { scope: 'site', pages: sitePages, pagesKey: 'pages', pagesLabel: 'Pages' });
+        if (input.value.trim()) input.dispatchEvent(new Event('input'));
+      }
+    };
+    sBtn.addEventListener('click', () => openSearch(sBox.hidden));
+    $('[data-search-close]', sBox).addEventListener('click', () => { openSearch(false); sBtn.focus(); });
+    sBox.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('[data-search-results]', sBox).innerHTML) { openSearch(false); sBtn.focus(); } });
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey || e.target.closest('input, textarea, select, [contenteditable]')) return;
+      e.preventDefault(); openSearch(true);
+    });
+  }
+
+  /* Keep each menu panel inside the window: a panel centred under the first or last heading
+     would otherwise run past the edge (seen on iPad landscape). Measured each time it may open. */
+  const fitPanel = (item) => {
+    const panel = $('.nav-panel', item); if (!panel) return;
+    const pad = 16; const r = item.getBoundingClientRect(); const w = panel.offsetWidth;
+    const left = r.left + r.width / 2 - w / 2;
+    const shift = Math.max(pad - left, Math.min(0, innerWidth - pad - (left + w)));
+    panel.style.setProperty('--nav-shift', `${Math.round(shift)}px`);
+  };
+  $$('.nav-item').forEach((item) => ['pointerenter', 'focusin'].forEach((ev) => item.addEventListener(ev, () => fitPanel(item))));
+  addEventListener('resize', () => $$('.nav-item.is-open').forEach(fitPanel), { passive: true });
   $$('.nav-item > button').forEach((b) => b.addEventListener('click', () => {
     const item = b.parentElement; const open = !item.classList.contains('is-open');
     $$('.nav-item.is-open').forEach((x) => { x.classList.remove('is-open'); $('button', x).setAttribute('aria-expanded', 'false'); });
+    if (open) fitPanel(item);
     item.classList.toggle('is-open', open); b.setAttribute('aria-expanded', String(open));
   }));
   document.addEventListener('click', (e) => { if (!e.target.closest('.nav-item')) $$('.nav-item.is-open').forEach((x) => x.classList.remove('is-open')); });

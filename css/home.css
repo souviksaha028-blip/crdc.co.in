@@ -24,3 +24,10 @@
   .home-gallery .tile:nth-child(n) { grid-column: auto; grid-row: auto; }
   .home-gallery .tile:nth-child(1) { grid-column: span 2; }
 }
+
+/* CRDC in numbers (counted by api/lib/Stats.php) */
+.stats-intro { max-width: 60ch; color: var(--muted); margin-top: 1rem; }
+.stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 2.4rem 2rem; margin: 0; }
+.stat { display: flex; flex-direction: column-reverse; gap: .5rem; border-top: 1px solid var(--line); padding-top: 1.1rem; margin: 0; }
+.stat dd { margin: 0; font: 300 clamp(2.6rem, 5vw, 4.2rem) / 1 var(--f-serif); color: var(--gold-soft); }
+.stat dt { font-size: .78rem; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
