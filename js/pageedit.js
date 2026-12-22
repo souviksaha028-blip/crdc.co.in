@@ -15,6 +15,9 @@
      while moving   guides show when its edges or centre line up with another element or the
                     section (and it snaps there), with the distances to its neighbours in px;
                     equal gaps on both sides are marked "="
+     whole blocks   chosen from the "Inside" row in the studio's panel; a drag then moves the whole block,
+                    and a click inside it chooses the item there again
+     added items    (<ds-item>, js/blocks.js) are chosen, moved, resized, rewritten and locked the same way
      locked items   (a lock badge) can be chosen to see or unlock them, never moved or resized
 
    Scrolling (Design Studio upgrade, Phase 2): inside the preview the page never
@@ -26,16 +29,24 @@
    classes, '>' and :nth-of-type(n) (the server accepts nothing else).
    ========================================================================== */
 import { $, $$ } from './components.js';
+import { ITEM_TYPES } from './blocks.js';
 
 const SKIP_CLASS = /^(pe-[a-z-]+|reveal|is-[a-z-]+|has-[a-z-]+|ds-[a-z-]+|dc-[a-z-]+|lazy|loaded|active|open)$/;
 const PICKABLE = 'h1, h2, h3, h4, h5, h6, p, blockquote, figcaption, li, img, video, a, button, label, span, small, strong, em, figure, .frame, .btn, .eyebrow, .lede, .work-card, .founders-card, .section-head, .wrap > div, .card, .meta';
 /** Parts of the page drawn from records (artworks, gallery, journal…): their look can change, never their wording or pictures. */
 const RECORDS = '[data-sec="listing"], [data-ds-feed], .work-card, .founders-card, .work-row, .series-block, .leaf-card, .taxon-card, [data-view] a';
 
+/** Cards drawn from records: nothing can be added inside them (they are drawn again for every record). */
+const CARD = '[data-ds-feed], .work-card, .founders-card, .work-row, .series-block, .leaf-card, .taxon-card, [data-view] a';
+const isItem = (el) => el?.tagName === 'DS-ITEM';
+const itemType = (el) => Object.keys(ITEM_TYPES).find((t) => el.classList.contains(`ds-it-${t}`)) || 'box';
+/** The part of an added item that holds its words. */
+const wordsOf = (el) => (isItem(el) ? $(':scope > .ds-t, :scope > .btn', el) : el);
+
 let state = null;
 
 export function start({ post }) {
-  state = { post, sel: null, hover: null, drag: null, editing: null };
+  state = { post, sel: null, hover: null, drag: null, editing: null, block: false };
   const css = document.createElement('style');
   css.textContent = `
     .pe-box { position: absolute; z-index: 2147483000; pointer-events: none; border: 2px solid #2f6fdf; border-radius: 2px; }
@@ -74,6 +85,7 @@ export function start({ post }) {
   document.addEventListener('pointerup', onUp, true);
   document.addEventListener('pointercancel', onUp, true);
   document.addEventListener('dblclick', onDbl, true);
+  window.addEventListener('message', onChoose);
   document.addEventListener('keydown', onKey, true);
   window.addEventListener('scroll', place, true);
   window.addEventListener('resize', place);
@@ -148,9 +160,33 @@ export function reselect(target) {
   place();
 }
 
+/** Choose an element from the studio's panel: a block around the chosen one, a picture of the section, or an added item. */
+function choose(el, block) {
+  if (!el) return;
+  if (state.editing) finishText(true);
+  state.sel = el; state.hover = null; state.block = block;
+  const d = describe(el);
+  state.target = { sec: d.sec, sel: d.record && d.count > 1 ? d.all : d.one };
+  state.post({ type: 'crdc-design-pick', item: d });
+  const r = el.getBoundingClientRect();
+  if (r.bottom < 40 || r.top > innerHeight - 40) go(scrollY + r.top - innerHeight / 3);
+  place();
+}
+export function chooseItem(id) { if (state) choose($(`ds-item.it-${CSS.escape(id)}`), false); }
+function onChoose(e) {
+  if (e.origin !== location.origin || e.source !== window.parent || e.data?.type !== 'crdc-design-choose') return;
+  const m = e.data;
+  if (m.item) return chooseItem(m.item);
+  if (Number.isInteger(m.img)) return choose(pictures(m.sec)[m.img], false);
+  if (m.sel) choose(find(m), true);
+}
+/** The pictures and videos of a section that can be chosen (not its background). */
+export const pictures = (sec, doc = document) => [...doc.querySelectorAll(`[data-ds="${CSS.escape(sec)}"] :is(img, video)`)].filter((x) => !x.closest('ds-bg, [hidden]')).map((x) => x.closest('ds-item') || x).filter((x, i, a) => a.indexOf(x) === i);
+
 // --------------------------------------------------------------- naming --
 const sectionOf = (el) => el.closest('[data-ds]');
 function step(el, nth) {
+  if (isItem(el)) return `ds-item.it-${el.dataset.dsItem}`;   // an added item has its own name
   const cls = [...el.classList].filter((c) => /^[a-z_][a-z0-9_-]*$/i.test(c) && !SKIP_CLASS.test(c)).slice(0, 2);
   let s = el.tagName.toLowerCase() + cls.map((c) => `.${c}`).join('');
   if (nth) {
@@ -169,18 +205,24 @@ function find(t) {
   if (!sec) return null;
   try { return sec.querySelector(`:scope > ${t.sel}`); } catch { return null; }
 }
-const KIND = (el) => (el.tagName === 'IMG' ? 'Picture' : el.tagName === 'VIDEO' ? 'Video' : /^H[1-6]$/.test(el.tagName) ? 'Heading'
+const KIND = (el) => (isItem(el) ? ITEM_TYPES[itemType(el)].replace(/ \(.*/, '') : el.tagName === 'IMG' ? 'Picture' : el.tagName === 'VIDEO' ? 'Video' : /^H[1-6]$/.test(el.tagName) ? 'Heading'
   : el.matches('a.btn, button, .btn') ? 'Button' : el.tagName === 'A' ? 'Link' : el.matches('p, blockquote, figcaption, li, span, small, strong, em, label') ? 'Text'
     : el.matches('.work-card, .founders-card, .card') ? 'Card' : el.tagName === 'FIGURE' || el.matches('.frame') ? 'Picture frame' : 'Block');
 /** Only plain text (no links or pictures inside) can be rewritten. */
-const plainText = (el) => !el.matches('img, video') && [...el.children].every((c) => c.tagName === 'BR') && el.textContent.trim() !== '';
+const plainText = (el) => !isItem(el) && !el.matches('img, video') && [...el.children].every((c) => c.tagName === 'BR') && el.textContent.trim() !== '';
 
 /** Everything the studio needs to show the chosen element. */
 function describe(el) {
   const sec = sectionOf(el);
   const all = pathOf(el, sec, false); const one = pathOf(el, sec, true);
   let count = 1; try { count = sec.querySelectorAll(`:scope > ${all}`).length; } catch { /* odd path */ }
-  const record = !!el.closest(RECORDS);
+  const item = isItem(el) ? el.dataset.dsItem : null;
+  const record = !item && !!el.closest(RECORDS);
+  // a block: holds other things, so it can have its own background, arrangement and added content
+  const holds = item ? itemType(el) === 'box' : !el.matches('img, video, iframe, svg, input, textarea, select, button, a.btn') && [...el.children].some((c) => !['BR', 'B', 'I', 'EM', 'STRONG', 'SPAN', 'A', 'SMALL', 'DS-BG'].includes(c.tagName));
+  const parents = [];
+  for (let x = el.parentElement; x && x !== sec; x = x.parentElement) if (!x.matches('.dc-outer, .dc')) parents.unshift({ sel: pathOf(x, sec, true), kind: KIND(x) });
+  const px = (v) => Math.round(parseFloat(v) || 0);
   const cs = getComputedStyle(el); const r = el.getBoundingClientRect();
   return {
     sec: sec.dataset.ds, all, one, count, record, kind: KIND(el),
@@ -188,6 +230,8 @@ function describe(el) {
     text: el.textContent.trim().slice(0, 2000), src: el.getAttribute('src') || '', alt: el.getAttribute('alt') || '',
     style: { color: cs.color, bg: cs.backgroundColor, size: Math.round(parseFloat(cs.fontSize)), weight: +cs.fontWeight || 400, align: cs.textAlign, w: Math.round(r.width), h: Math.round(r.height) },
     phone: innerWidth <= 700,
+    item, holds, parents, card: !item && !!el.closest(CARD), canvas: !!el.closest('.ds-canvas'),
+    now: { mt: px(cs.marginTop), mr: px(cs.marginRight), mb: px(cs.marginBottom), ml: px(cs.marginLeft), pt: px(cs.paddingTop), pr: px(cs.paddingRight), pb: px(cs.paddingBottom), pl: px(cs.paddingLeft) },
   };
 }
 
@@ -197,6 +241,7 @@ export const picks = (t) => !!(state && pickable(t));
 function pickable(t) {
   if (!(t instanceof Element) || t.closest('.pe-box, .site-header, .site-footer, dialog, .ds-bg, [data-pe-editing]')) return null;
   const sec = sectionOf(t); if (!sec) return null;
+  const it = t.closest('ds-item'); if (it) return it;   // an added item is one thing (an empty block is itself)
   const el = t.closest(PICKABLE);
   return el && sec.contains(el) && el !== sec ? el : t === sec ? null : t;
 }
@@ -219,7 +264,12 @@ function onDown(e) {
   const el = pickable(e.target);
   if (!el) return;
   e.preventDefault(); e.stopPropagation();
+  if (state.block && state.sel && state.sel !== el && state.sel.contains(el)) {   // a whole block is chosen: drag it, or click to choose the item inside
+    state.drag = { mode: 'move', x: e.clientX, y: e.clientY, moved: false, id: e.pointerId, base: [cur('dx'), cur('dy')], inside: el, still: locked(state.sel), ...snapInfo(state.sel) };
+    return;
+  }
   if (el !== state.sel) {
+    state.block = false;
     state.sel = el; const d = describe(el);
     state.target = { sec: d.sec, sel: d.record && d.count > 1 ? d.all : d.one };
     state.post({ type: 'crdc-design-pick', item: d });
@@ -233,7 +283,7 @@ function onMove(e) {
   const dx = e.clientX - d.x; const dy = e.clientY - d.y;
   if (pts.size > 1) return cancelDrag();
   if (d.mode === 'move') {
-    if (!d.moved && Math.abs(dx) + Math.abs(dy) < (e.pointerType === 'touch' ? 10 : 4)) return;
+    if (d.still || (!d.moved && Math.abs(dx) + Math.abs(dy) < (e.pointerType === 'touch' ? 10 : 4))) return;
     d.moved = true;
     const g = guides(d, dx, dy, false);
     d.dx = dx + g.ax; d.dy = dy + g.ay;
@@ -243,10 +293,12 @@ function onMove(e) {
     const g = guides(d, dx, dy, true);
     d.nw = Math.max(10, Math.round(d.w + dx + g.ax)); d.nh = Math.max(10, Math.round(d.h + dy + g.ay));
     state.sel.style.width = `${d.nw}px`; state.sel.style.maxWidth = 'none';
-    if (state.sel.tagName === 'IMG' || state.sel.tagName === 'VIDEO') state.sel.style.height = `${d.nh}px`;
+    if (tall(state.sel)) state.sel.style.height = `${d.nh}px`;
   }
   place();
 }
+/** Resizing changes the height too: pictures, videos, shapes and the like (a block gets it as its smallest height). */
+const tall = (el) => el.tagName === 'IMG' || el.tagName === 'VIDEO' || (isItem(el) && !['heading', 'text', 'link', 'button'].includes(itemType(el)));
 /** The element's current move, as the design has it (read from its style). */
 function cur(axis) {
   const t = getComputedStyle(state.sel).translate;
@@ -258,18 +310,20 @@ function onUp(e) {
   const d = state.drag; if (!d || e.pointerId !== d.id) return;
   state.drag = null;
   clearGuides();
-  if (!d.moved) return;
+  if (!d.moved) { if (d.inside) choose(d.inside, false); return; }
   const el = state.sel;
   if (d.mode === 'move') state.post({ type: 'crdc-design-move', dx: Math.round(d.base[0] + d.dx), dy: Math.round(d.base[1] + d.dy) });
-  else state.post({ type: 'crdc-design-size', w: d.nw, h: el.tagName === 'IMG' || el.tagName === 'VIDEO' ? d.nh : undefined });
+  else state.post({ type: 'crdc-design-size', w: d.nw, h: tall(el) ? d.nh : undefined });
   // The studio sends the design back; until then keep what was dragged.
   setTimeout(() => { el.style.removeProperty('translate'); el.style.removeProperty('width'); el.style.removeProperty('max-width'); el.style.removeProperty('height'); place(); }, 600);
 }
 function onDbl(e) {
-  const el = state.sel;
+  let el = state.sel;
   if (!el || !el.contains(e.target)) return;
   const d = describe(el);
-  if (!d.canText) { state.post({ type: 'crdc-design-note', text: d.record ? 'This text comes from the records: edit it in its own record. Its look can be changed here.' : 'This item holds links or pictures: choose the text inside it to rewrite it.' }); return; }
+  if (d.item && wordsOf(el)) el = wordsOf(el);
+  else if (d.item) { state.post({ type: 'crdc-design-note', text: 'Change this item in the panel, under Content.' }); return; }
+  else if (!d.canText) { state.post({ type: 'crdc-design-note', text: d.record ? 'This text comes from the records: edit it in its own record. Its look can be changed here.' : 'This item holds links or pictures: choose the text inside it to rewrite it.' }); return; }
   e.preventDefault();
   state.editing = { el, before: el.textContent };
   el.dataset.peEditing = '';

@@ -223,11 +223,12 @@ Logic used by many pages.
 | **544** | [`js/idle.js`](../js/idle.js) | Sign-out after inactivity: warning, Stay signed in, ends when the browser closes, Remember me cookie | #1059 | 7.8 KB |
 | **545** | [`js/showcase.js`](../js/showcase.js) | Homepage slideshow of hand-picked student and artist collaborators' work (fade or slide, timing, swipe) | #601 #750 #1043 | 4 KB |
 | **546** | [`js/advance.js`](../js/advance.js) | Advance pop-ups on the homepage: timing, per-visit limit, repeat rules, accessible card | #601 #751 #1060 | 6 KB |
-| **547** | [`js/pageedit.js`](../js/pageedit.js) | Edit directly on the page (Design Studio preview): choose, drag, resize, double-click to rewrite; tells the studio | #535 #733 | 12 KB |
+| **547** | [`js/pageedit.js`](../js/pageedit.js) | Edit directly on the page (Design Studio preview): choose, drag, resize, double-click to rewrite, lock, guides, the blocks around an item; tells the studio | #535 #733 | 29 KB |
 | **548** | [`js/address.js`](../js/address.js) | Address forms: Indian PIN code look-up, choose on a map, current location (with permission), consent for saving the map location | #549 #1202 #1061 | 14 KB |
 | **549** | [`js/vendor/leaflet/`](../js/vendor/leaflet/) | Leaflet 1.9.4 map library, self-hosted (BSD-2; 3rd-party, do not edit); OpenStreetMap tiles | Used by #548 | 170 KB |
 | **550** | [`js/pages/artwork-redirect.js`](../js/pages/artwork-redirect.js) | Old artwork-details address → artwork.html (external file so no inline script is needed) | #126 | 1 KB |
 | **551** | [`js/sitepages.js`](../js/sitepages.js) | Every public page for the Design Studio's page panel (design ids, groups); in step with Design::SITE_PAGES | #733 #535 | 4 KB |
+| **552** | [`js/blocks.js`](../js/blocks.js) | Design Studio blocks on the page: background layers, borders, shadows, flex and grid, added content, embeds from four allowed sites | #535 #754 | 30 KB |
 
 ## 6 · JAVASCRIPT — PUBLIC PAGE CODE (600–699) — folder js/pages/
 
@@ -287,7 +288,7 @@ One file per group of public pages.
 | **730** | [`js/admin/collaborators.js`](../js/admin/collaborators.js) | Collaboration Management: profiles, story, photographs, rename & merge categories | #320 | 11.0 KB |
 | **731** | [`js/admin/students.js`](../js/admin/students.js) | Student Community: review work, moderate, students, modes, suspend | #321 | 14.2 KB |
 | **732** | [`js/admin/bills.js`](../js/admin/bills.js) | GST & Invoice: bills (type first, draft, issue, cancel, copy), HSN/SAC codes, CSV import | #322 | 33.2 KB |
-| **733** | [`js/admin/design.js`](../js/admin/design.js) | Homepage Design Studio: sections, layout, backgrounds, colours, AI assistant, draft/publish, versions | #323 | 48.2 KB |
+| **733** | [`js/admin/design.js`](../js/admin/design.js) | Design Studio of every page: section and element panels in ten groups, AI assistant, draft/publish, versions | #323 #753 #754 #552 | 90 KB |
 | **734** | [`js/admin/colorpicker.js`](../js/admin/colorpicker.js) | Full colour picker (HSB square, HEX/RGB/HSL, opacity, palettes, recent colours) | #733 | 11.5 KB |
 | **735** | [`js/admin/consultants.js`](../js/admin/consultants.js) | Consultants: profile, services they lead, staff account, daily limit, automatic assignment | #324 | 4.6 KB |
 | **736** | [`js/admin/structure.js`](../js/admin/structure.js) | Site structure: main headings, subheadings, menu, publish, reorder | #325 | 8 KB |
@@ -307,6 +308,8 @@ One file per group of public pages.
 | **750** | [`js/admin/showcase.js`](../js/admin/showcase.js) | Gallery → Homepage slideshows: pick, order, timing, transition, preview, publish | #326 #545 #1043 | 6 KB |
 | **751** | [`js/admin/advance.js`](../js/admin/advance.js) | Advance: pop-up posts (add, edit, order, dates, publish, preview) and their timing | #336 #546 #1060 | 6 KB |
 | **752** | [`js/admin/accounts.js`](../js/admin/accounts.js) | Accounts & GST returns: overview, expenses and purchase bills (documents, ITC review, CSV import), GSTR-2B upload and matching, sales register, GST summary and GSTR-1 file, income-tax records, exports, log | #337 #1062 | 47 KB |
+| **753** | [`js/admin/designfields.js`](../js/admin/designfields.js) | Design Studio form fields and the ten folding groups of its panels | #733 #754 | 6 KB |
+| **754** | [`js/admin/blocks.js`](../js/admin/blocks.js) | Design Studio panel: background layers, borders, arrangement, added content (add, edit, copy, order, remove) | #733 #753 #552 | 26 KB |
 
 ## 8 · PICTURES, LOGOS, FONTS, VIDEO (800–899) — folder assets/
 

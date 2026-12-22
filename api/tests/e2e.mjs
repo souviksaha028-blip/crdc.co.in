@@ -3310,4 +3310,50 @@ await step('Design Studio element tools: lock, overlap and layer kept as plain v
   ok(await boss.from('site_settings').delete().eq('key', 'design:contact'));
 });
 
+await step('Design Studio blocks: added content, background layers and box settings are plain checked values; embeds from four sites only; locks and media permission cover them; older designs keep their choices', async () => {
+  const key = 'design:contact'; const read = async () => ok(await anon.from('site_settings').select('value').eq('key', key).single()).value;
+  const put = async (value) => { ok(await boss.from('site_settings').upsert({ key, value })); return read(); };
+  const secs = [{ id: 'hero', type: 'builtin', key: 'hero' }, { id: 'listing', type: 'builtin', key: 'listing' }];
+  const d = await put({ v: 2, sections: [{ ...secs[0], style: {
+    box: { mt: 9999, pl: 40, bw: 3, border: '#112233', shadow: { x: 4, blur: 9999, color: 'red;}', inset: true, evil: 1 }, lay: 'table', overlap: true, z: 4, wp: 50, hide: true },
+    bg: { layers: [{ type: 'color', color: '#112233', opacity: 400, blend: 'multiply' }, { type: 'texture', texture: 'nope', scale: 1 }, { type: 'html', code: '<b>' }, { type: 'video', src: 'javascript:alert(1)' },
+      ...Array.from({ length: 9 }, () => ({ type: 'gradient', from: '#000000', to: '#ffffff', kind: 'radial' }))] } } }, secs[1]],
+  items: [
+    { id: 'iaaaa1', type: 'heading', sec: 'hero', in: 'div.wrap', text: '<b>Hi</b>', level: 'h1', at: 'start' },
+    { id: 'iaaaa1', type: 'text', sec: 'hero', text: 'same name twice' },
+    { id: 'iaaaa2', type: 'button', sec: 'listing', label: 'Go', href: 'javascript:alert(1)', style: 'evil', new_tab: true },
+    { id: 'iaaaa3', type: 'embed', sec: 'listing', src: 'https://evil.example/embed' }, { id: 'iaaaa4', type: 'embed', sec: 'listing', src: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' },
+    { id: 'iaaaa5', type: 'embed', sec: 'listing', src: 'https://www.youtube.com.evil.example/embed/dQw4w9WgXcQ' },
+    { id: 'iaaaa6', type: 'html', sec: 'hero', text: '<script>' }, { id: 'iaaaa7', type: 'box', sec: 'nowhere' }, { id: 'iaaaa8', type: 'box', sec: 'hero', in: 'div{}body' },
+    { id: 'iaaaa9', type: 'gallery', sec: 'listing', cols: 99, slides: [{ src: 'assets/images/works/ruin.jpg', alt: 'Ruin' }, { src: 'javascript:1' }], free: { x: 900, y: 5 } },
+  ],
+  edits: [{ sec: 'hero', sel: 'ds-item.it-iaaaa1', s: { pt: 20, lay: 'grid', cols: 40, hc: '#abcdef', self: 'center', bs: 'wavy' }, bg: { layers: [{ type: 'color', color: '#112233' }] }, m: { pt: 5, dy: 3 } }] });
+  const st0 = d.sections[0].style;
+  assert.deepEqual(st0.box, { mt: 500, pl: 40, bw: 3, border: '#112233', shadow: { x: 4, blur: 300, inset: true }, overlap: true, z: 4 }, 'a section: only its own box settings, within limits');
+  assert.equal(st0.bg.layers.length <= 8, true); assert.deepEqual(st0.bg.layers[0], { type: 'color', color: '#112233', opacity: 100, blend: 'multiply' });
+  assert.equal(st0.bg.layers[1].texture, 'grain'); assert.ok(!st0.bg.layers.some((l) => l.type === 'html')); assert.equal(st0.bg.layers.find((l) => l.type === 'video').src, undefined);
+  assert.deepEqual(d.items.map((x) => x.id), ['iaaaa1', 'iaaaa2', 'iaaaa3', 'iaaaa4', 'iaaaa5', 'iaaaa9'], 'unknown kinds, places and repeated names are dropped');
+  const item = (id) => d.items.find((x) => x.id === id);
+  assert.deepEqual(item('iaaaa1'), { id: 'iaaaa1', type: 'heading', sec: 'hero', in: 'div.wrap', at: 'start', text: '<b>Hi</b>', level: 'h2' }, 'wording is kept as plain text (the page writes it as text)');
+  assert.deepEqual([item('iaaaa2').href, item('iaaaa2').new_tab, item('iaaaa2').style], [undefined, undefined, 'solid'], 'no script links');
+  assert.deepEqual([item('iaaaa3').src, item('iaaaa5').src], [undefined, undefined], 'other websites cannot be embedded'); assert.match(item('iaaaa4').src, /youtube/);
+  assert.equal(item('iaaaa9').cols, 6); assert.equal(item('iaaaa9').slides.length, 1); assert.equal(item('iaaaa9').free.x, 150);
+  assert.deepEqual(d.edits[0].s, { pt: 20, lay: 'grid', cols: 12, hc: '#abcdef', self: 'center' }); assert.equal(d.edits[0].bg.layers.length, 1); assert.deepEqual(d.edits[0].m, { dy: 3 });
+  assert.deepEqual(await put(d), d, 'saving again changes nothing');
+  // staff: a new picture in an added item or a layer needs design.media; a locked section keeps what was added to it
+  ok(await manage(boss, { action: 'update', user_id: ninaId, category: 'design', actions: ['design.view', 'design.edit'] }));
+  const locked = await put({ ...d, sections: [{ ...d.sections[0], locked: true }, d.sections[1]] });
+  const save = (data) => drafts(nina, { action: 'save', kind: 'site_settings', op: 'update', target_id: key, data });
+  const words = copy(locked); words.items.find((x) => x.id === 'iaaaa2').label = 'Visit us'; ok(await save(words));
+  const pic = copy(locked); pic.items.find((x) => x.id === 'iaaaa9').slides.push({ src: 'assets/images/works/strata-of-becoming.jpg' }); await denied(save(pic), 'a picture in added content needs design.media');
+  const lay = copy(locked); lay.edits.push({ sec: 'listing', sel: 'section', s: {}, bg: { layers: [{ type: 'image', src: 'assets/images/works/strata-of-becoming.jpg' }] } }); await denied(save(lay), 'a picture in a background layer needs design.media');
+  const inLocked = copy(locked); inLocked.items.find((x) => x.id === 'iaaaa1').text = 'Changed'; await denied(save(inLocked), 'content added to a locked section is locked too');
+  ok(await manage(boss, { action: 'update', user_id: ninaId, category: 'design', actions: [] }));
+  // a design saved before: the background was counted among the section's <div>s
+  const old = await put({ v: 1, sections: [{ ...secs[0], style: { bg: { overlay: '#00000080' } } }, secs[1]],
+    edits: [{ sec: 'hero', sel: 'div.wrap:nth-of-type(2) > h1', s: { size: 40 } }, { sec: 'listing', sel: 'div.wrap:nth-of-type(2)', s: { radius: 4 } }] });
+  assert.equal(old.v, 2); assert.deepEqual(old.edits.map((e) => e.sel), ['div.wrap:nth-of-type(1) > h1', 'div.wrap:nth-of-type(2)']);
+  ok(await boss.from('site_settings').delete().eq('key', key));
+});
+
 console.log(`${passed} checks passed`);

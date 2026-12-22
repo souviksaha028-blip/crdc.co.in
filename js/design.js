@@ -19,6 +19,7 @@ import { $, $$, esc, url, thumb, icon, reveal, fmtDate } from './components.js';
 import { canvasHTML, canvasCss, canvasFonts, startSlides, stopSlides } from './canvas.js';
 import { fontStack, ensureFonts } from './typography.js';
 import { SITE_PAGES, isCustomId } from './sitepages.js';
+import { hasBg, bgRules, bgElement, boxDecl, wideDecl, arrangeRules, sectionBox, itemsOf, itemOfSel, itemRules, blockDrawer, resetBlocks, upgradeNames } from './blocks.js';
 
 /** The homepage's own sections, in their order in index.html (folio numbers follow the order shown). */
 export const BUILTIN = [
@@ -76,7 +77,7 @@ export const sectionLabel = (s, page = 'home') => s.label || (s.type === 'builti
 
 /** The homepage as it is today: every section in its original order, no changes. */
 export function defaultDesign(page = 'home') {
-  return { v: 1, theme: { colors: {} }, lock_theme: false, palettes: [],
+  return { v: 2, theme: { colors: {} }, lock_theme: false, palettes: [], edits: [], items: [],
     sections: builtinsOf(page).map(([k]) => ({ id: k, type: 'builtin', key: k, hidden: false, locked: false, content: {}, style: {} })) };
 }
 
@@ -110,28 +111,9 @@ function colorRules(scope, c = {}) {
   return r;
 }
 
-function bgRules(sel, bg = {}) {
-  const r = [];
-  const img = safeUrl(bg.image); const imgM = safeUrl(bg.image_mobile);
-  const filt = [num(bg.blur, 0, 30) ? `blur(${num(bg.blur, 0, 30)}px)` : '', num(bg.brightness, 20, 200) !== null && bg.brightness !== 100 ? `brightness(${bg.brightness}%)` : '',
-    num(bg.contrast, 20, 200) !== null && bg.contrast !== 100 ? `contrast(${bg.contrast}%)` : '', num(bg.saturate, 0, 200) !== null && bg.saturate !== 100 ? `saturate(${bg.saturate}%)` : ''].filter(Boolean).join(' ');
-  const blur = num(bg.blur, 0, 30) || 0;
-  if (img || imgM) {
-    r.push(`${sel} > .ds-bg > .ds-bg-img { background-image: url("${url(img || imgM)}"); background-position: ${pos(bg.pos) || 'center'}; background-size: ${['cover', 'contain', 'auto'].includes(bg.size) ? bg.size : 'cover'};${filt ? ` filter: ${filt};` : ''}${num(bg.opacity, 0, 100) !== null ? ` opacity: ${bg.opacity / 100};` : ''}${blur ? ` inset: -${blur * 2}px;` : ''}${bg.fixed ? ' background-attachment: fixed;' : ''} }`);
-    if (imgM || pos(bg.pos_mobile)) r.push(`@media (max-width: 700px) { ${sel} > .ds-bg > .ds-bg-img { ${imgM ? `background-image: url("${url(imgM)}");` : ''}${pos(bg.pos_mobile) ? ` background-position: ${pos(bg.pos_mobile)};` : ''} background-attachment: scroll; } }`);
-  }
-  const ov = col(bg.overlay); const g = bg.gradient && col(bg.gradient.from) && col(bg.gradient.to) ? bg.gradient : null;
-  if (ov || g) {
-    const layers = [g ? `linear-gradient(${num(g.angle, 0, 360) ?? 180}deg, ${col(g.from)}, ${col(g.to)})` : '', ov ? `linear-gradient(${ov}, ${ov})` : ''].filter(Boolean).join(', ');
-    r.push(`${sel} > .ds-bg > .ds-bg-ov { background-image: ${layers}; }`);
-  }
-  return r;
-}
-
-const hasBg = (bg = {}) => !!(safeUrl(bg.image) || safeUrl(bg.image_mobile) || col(bg.overlay) || (bg.gradient && col(bg.gradient.from) && col(bg.gradient.to)));
-
 /** All CSS for a design. */
 export function designCss(d, manifest = fontManifest) {
+  d = upgradeNames(d);
   const r = [];
   const t = d.theme || {};
   const c = t.colors || {};
@@ -149,6 +131,7 @@ export function designCss(d, manifest = fontManifest) {
     const sel = `#main [data-ds="${s.id}"]`;
     r.push(...colorRules(sel, st.colors));
     r.push(...bgRules(sel, st.bg));
+    if (st.box && typeof st.box === 'object') r.push(...sectionBox(sel, st.box));
     if (fontCss(st.heading_font, manifest)) r.push(`${sel} h1, ${sel} h2, ${sel} h3, ${sel} h4, ${sel} blockquote { font-family: ${fontCss(st.heading_font, manifest)}; }`);
     if (fontCss(st.body_font, manifest)) r.push(`${sel} { font-family: ${fontCss(st.body_font, manifest)}; }`);
     if (s.type === 'canvas') r.push(canvasCss(s.content || {}, sel, { manifest }));
@@ -169,7 +152,7 @@ export function designCss(d, manifest = fontManifest) {
     if (m.length) r.push(`@media (max-width: 700px) { ${sel} { ${m.join('; ')}; } }`);
     if (st.hide_desktop) r.push(`@media (min-width: 701px) { ${sel} { display: none !important; } }`);
   }
-  r.push(...editsCss(d, manifest));
+  r.push(...itemRules(d), ...editsCss(d, manifest));
   return r.join('\n');
 }
 
@@ -183,7 +166,6 @@ function editDecl(s = {}, manifest) {
   const n = (k, lo, hi) => num(s[k], lo, hi);
   if (col(s.color)) o.push(`color: ${col(s.color)}`);
   if (col(s.bg)) o.push(`background-color: ${col(s.bg)}`);
-  if (col(s.border)) o.push(`border: 1px solid ${col(s.border)}`);
   if (fontCss(s.font, manifest)) o.push(`font-family: ${fontCss(s.font, manifest)}`);
   if (n('size', 6, 240) !== null) o.push(`font-size: ${s.size}px`);
   if (n('weight', 100, 900) !== null) o.push(`font-weight: ${Math.round(s.weight / 100) * 100}`);
@@ -199,21 +181,40 @@ function editDecl(s = {}, manifest) {
   if (n('w', 10, 4000) !== null) o.push(`width: ${s.w}px`, 'max-width: none');
   if (n('h', 10, 4000) !== null) o.push(`height: ${s.h}px`, 'object-fit: cover');
   if (n('pad', 0, 200) !== null) o.push(`padding: ${s.pad}px`);
+  o.push(...boxDecl(s));   // border, shadow, margins and inner space of each side
   if (n('radius', 0, 500) !== null) o.push(`border-radius: ${s.radius}px`, 'overflow: hidden');
   if (n('opacity', 0, 100) !== null) o.push(`opacity: ${s.opacity / 100}`);
   return o;
 }
+const BUTTON_LOOK = ['color', 'bg', 'border', 'bw', 'bs', 'font', 'size', 'weight', 'italic', 'upper', 'underline', 'ls', 'lh', 'pad', 'pt', 'pr', 'pb', 'pl', 'radius', 'shadow'];
 function editsCss(d, manifest) {
   const r = [];
+  const items = new Map(itemsOf(d).map((it) => [it.id, it]));
   for (const e of Array.isArray(d.edits) ? d.edits : []) {
     if (!SAFE_ID.test(e.sec || '') || !safeSelector(e.sel)) continue;
     const sel = `#main [data-ds="${e.sec}"] > ${e.sel}`;
     // Moves and box sizes made on a computer stay on computers and tablets; phones have their own (e.m).
     const { dx, dy, w, h, ...rest } = e.s || {};
+    const item = items.get(itemOfSel(e.sel));
+    if (item?.type === 'button') {   // an added button: its look belongs to the button itself, its place to the item around it
+      const look = {}; for (const k of BUTTON_LOOK) if (k in rest) { look[k] = rest[k]; delete rest[k]; }
+      const bd = editDecl(look, manifest); if (bd.length) r.push(`${sel} > .btn { ${bd.join('; ')}; }`);
+    }
     const dd = editDecl(rest, manifest);
     if (dd.length) r.push(`${sel} { ${dd.join('; ')}; }`);
+    if (item) {   // the words inside an added item follow what is set on the item, not the section's own rules
+      const keep = [['color', 'color'], ['font', 'font-family'], ['size', 'font-size'], ['weight', 'font-weight'], ['italic', 'font-style'], ['ls', 'letter-spacing'], ['lh', 'line-height'], ['align', 'text-align']].filter(([k]) => k in rest).map(([, x]) => `${x}: inherit`);
+      if (keep.length) r.push(`${sel} > .ds-t { ${keep.join('; ')}; }`);
+    }
+    if (e.bg) r.push(...bgRules(sel, e.bg));
+    r.push(...arrangeRules(sel, e.s));
+    // a block's own colours and fonts for everything inside it
+    if (col(e.s?.hc)) r.push(`${sel} :is(h1, h2, h3, h4, h5, h6, blockquote) { color: ${col(e.s.hc)}; }`);
+    if (col(e.s?.tc)) r.push(`${sel} { color: ${col(e.s.tc)}; --muted: ${col(e.s.tc)}; } ${sel} :is(p, li, dd, dt, figcaption, .ds-it-text > .ds-t) { color: ${col(e.s.tc)}; }`);
+    if (fontCss(e.s?.hf, manifest)) r.push(`${sel} :is(h1, h2, h3, h4, h5, h6, blockquote) { font-family: ${fontCss(e.s.hf, manifest)}; }`);
+    if (fontCss(e.s?.tf, manifest)) r.push(`${sel}, ${sel} :is(p, li, dd, dt, figcaption, .ds-it-text > .ds-t) { font-family: ${fontCss(e.s.tf, manifest)}; }`);
     const layer = { overlap: e.s?.overlap, z: e.s?.z };   // the layer holds on every screen size
-    const place = editDecl({ dx, dy, w, h, ...layer }, manifest);
+    const place = [...editDecl({ dx, dy, w, h, ...layer }, manifest), ...wideDecl(e.s)];
     if (place.length) r.push(`@media (min-width: 701px) { ${sel} { ${place.join('; ')}; } }`);
     if (e.s?.hide) {
       const rule = `html:not(.ds-preview) ${sel} { display: none !important; } html.ds-preview ${sel} { opacity: .3; outline: 1px dashed #9a3e2d; }`;
@@ -230,12 +231,17 @@ function editsCss(d, manifest) {
 /** Wording and pictures replaced on the page (single elements outside the records). Kept up when the page redraws itself. */
 let edited = new Map();   // element -> { text, src, alt, mine }
 let watcher = null;
-function applyWords(d, main) {
+function applyWords(d, main, preview = false) {
+  const blocks = blockDrawer(main, d, { preview, safeSelector });   // added content and block backgrounds
+  const locks = preview ? (Array.isArray(d?.edits) ? d.edits : []).filter((e) => e.s?.lock && SAFE_ID.test(e.sec || '') && safeSelector(e.sel)) : [];
   const list = (Array.isArray(d?.edits) ? d.edits : []).filter((e) => e.one && (typeof e.text === 'string' || e.src) && SAFE_ID.test(e.sec || '') && safeSelector(e.sel));
   watcher?.disconnect();
-  if (!list.length) return;
+  if (!list.length && !blocks.any && !locks.length) return;
   const run = () => {
     watcher?.disconnect();
+    if (blocks.run()) startSlides(main, { auto: !preview });
+    // In the Design Studio: elements locked in place (the editor will not move or resize them).
+    for (const e of locks) try { $$(`[data-ds="${e.sec}"] > ${e.sel}`, main).forEach((el) => { el.dataset.peLocked = ''; }); } catch { /* odd selector */ }
     for (const e of list) {
       let el; try { el = main.querySelector(`[data-ds="${e.sec}"] > ${e.sel}`); } catch { continue; }
       if (!el || el.closest('[data-sec="listing"], [data-ds-feed]')) continue;
@@ -400,7 +406,7 @@ function snapshot(main) {
 export function usedFontKeys(d) {
   const k = [d.theme?.heading_font, d.theme?.body_font];
   for (const s of d.sections || []) { k.push(s.style?.heading_font, s.style?.body_font); if (s.type === 'canvas') k.push(...canvasFonts(s.content || {})); }
-  for (const e of Array.isArray(d.edits) ? d.edits : []) k.push(e.s?.font);
+  for (const e of Array.isArray(d.edits) ? d.edits : []) k.push(e.s?.font, e.s?.hf, e.s?.tf);
   return [...new Set(k.filter((x) => /^cf-[0-9a-f]{8}$/.test(x || '')))];
 }
 
@@ -409,6 +415,7 @@ export function resetDesign(main = $('#main')) {
   if (!saved) return;
   resetWords();
   stopSlides();
+  resetBlocks(main);
   $$('[data-ds-custom]', main).forEach((el) => el.remove());
   $$('.ds-bg', main).forEach((el) => el.remove());
   for (const el of saved.order) {
@@ -447,6 +454,7 @@ export function applyDesign(d, { main = $('#main'), preview = false, selected = 
   snapshot(main);
   resetDesign(main);
   if (!hasDesign(d)) return;
+  d = upgradeNames(d);
   const byKey = new Map(saved.order.filter((el) => el.dataset.sec).map((el) => [el.dataset.sec, el]));
   const placed = new Set();
   const feeds = [];
@@ -467,7 +475,7 @@ export function applyDesign(d, { main = $('#main'), preview = false, selected = 
     }
     el.dataset.ds = s.id;
     if (s.hidden && !(s.type === 'builtin' && NEVER_HIDDEN.includes(s.key) && el.dataset.sec === 'listing')) { el.dataset.dsHidden = ''; if (!preview) el.hidden = true; }
-    if (hasBg(s.style?.bg)) { el.classList.add('ds-has-bg'); el.insertAdjacentHTML('afterbegin', '<div class="ds-bg" aria-hidden="true"><div class="ds-bg-img"></div><div class="ds-bg-ov"></div></div>'); }
+    if (hasBg(s.style?.bg)) { el.classList.add('ds-has-bg'); el.prepend(bgElement(s.style.bg, { preview })); }
     if (selected && s.id === selected) el.dataset.dsSelected = '';
     placed.add(el);
     main.appendChild(el);
@@ -485,13 +493,8 @@ export function applyDesign(d, { main = $('#main'), preview = false, selected = 
   window.crdcHeaderRefresh?.();
   const style = document.createElement('style'); style.id = 'ds-style'; style.textContent = designCss(d);
   document.head.appendChild(style);
+  applyWords(d, main, preview);
   startSlides(main, { auto: !preview });
-  applyWords(d, main);
-  // In the Design Studio: elements locked in place (the editor will not move or resize them).
-  if (preview) for (const e of Array.isArray(d.edits) ? d.edits : []) {
-    if (!e.s?.lock || !SAFE_ID.test(e.sec || '') || !safeSelector(e.sel)) continue;
-    try { $$(`[data-ds="${e.sec}"] > ${e.sel}`, main).forEach((el) => { el.dataset.peLocked = ''; }); } catch { /* odd selector */ }
-  }
   // Uploaded fonts in the design: load their faces, then write the CSS again with them.
   const keys = usedFontKeys(d);
   if (keys.length && keys.some((k) => !fontManifest?.fonts?.some((f) => f.id === k))) {
@@ -508,6 +511,17 @@ export function applyDesign(d, { main = $('#main'), preview = false, selected = 
     }).catch((e) => { const box = $('[data-ds-feed]', el); if (box) box.innerHTML = preview ? `<p class="small muted">Could not load: ${esc(e.message)}</p>` : ''; });
   }
   reveal(main);
+}
+
+/** The stylesheet of designs. The homepage has it in its own code; every other page gets it only when it has a design. */
+let cssReady = null;
+function designCssFile() {
+  if ($('link[href*="css/design.css"]')) return cssReady || Promise.resolve();
+  cssReady = new Promise((done) => {
+    const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = url('css/design.css'); l.onload = l.onerror = () => done();
+    document.head.appendChild(l);
+  });
+  return cssReady;
 }
 
 /**
@@ -528,10 +542,11 @@ export function liveDesign(page = 'home', { after = () => {} } = {}) {
   const preview = new URLSearchParams(location.search).has('design-preview') && window.parent !== window;
   if (!preview) {
     import('./database.js').then(({ getSetting }) => getSetting(def.key))
-      .then((d) => { applyDesign(d); after(); }).catch((e) => console.warn('[crdc] design', e.message));
+      .then(async (d) => { if (hasDesign(d)) await designCssFile(); applyDesign(d); after(); }).catch((e) => console.warn('[crdc] design', e.message));
     return;
   }
   document.documentElement.classList.add('ds-preview');
+  designCssFile();
   let current = null;
   const post = (m) => window.parent.postMessage(m, location.origin);
   // Editing directly on the page: choose, drag, resize and rewrite elements (js/pageedit.js).
@@ -541,7 +556,7 @@ export function liveDesign(page = 'home', { after = () => {} } = {}) {
     current = e.data.design;
     applyDesign(current, { preview: true, selected: e.data.selected || null });
     after();
-    editing.then((m) => requestAnimationFrame(() => m.reselect(e.data.item || null)));
+    editing.then((m) => requestAnimationFrame(() => { m.reselect(e.data.item || null); if (e.data.choose) m.chooseItem(e.data.choose); }));
     if (e.data.scroll) document.querySelector(`[data-ds="${CSS.escape(e.data.selected || '')}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   });
   // Choosing a section (outside any element) selects it in the editor; links do not leave the preview.

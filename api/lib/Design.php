@@ -74,7 +74,8 @@ final class Design
     {
         $d = is_array($d) ? $d : [];
         $builtin = self::builtinOf($page);
-        $out = ['v' => 1, 'theme' => self::theme($d['theme'] ?? []), 'lock_theme' => self::bool($d['lock_theme'] ?? false), 'sections' => [], 'palettes' => []];
+        $d = self::upgradeNames($d);
+        $out = ['v' => 2, 'theme' => self::theme($d['theme'] ?? []), 'lock_theme' => self::bool($d['lock_theme'] ?? false), 'sections' => [], 'palettes' => []];
         $seen = [];
         $builtinSeen = [];
         foreach (is_array($d['sections'] ?? null) ? array_values($d['sections']) : [] as $s) {
@@ -93,8 +94,30 @@ final class Design
             $cols = array_values(array_filter(array_map([self::class, 'color'], array_slice(is_array($p['colors'] ?? null) ? array_values($p['colors']) : [], 0, 16))));
             if ($cols) $out['palettes'][] = ['name' => self::str($p['name'] ?? '', 60) ?? 'Palette', 'colors' => $cols];
         }
+        $out['items'] = self::items($d['items'] ?? [], $out['sections']);
         $out['edits'] = self::edits($d['edits'] ?? [], $out['sections'], $page);
         return $out;
+    }
+
+    /**
+     * Designs saved before Phase 4 of the Design Studio upgrade counted a section's background among its <div>s, so
+     * "div:nth-of-type(2)" meant the page's first one. It is no longer counted: those names go down by one (js/blocks.js too).
+     */
+    private static function upgradeNames(array $d): array
+    {
+        if (($d['v'] ?? 1) === 2 || !is_array($d['edits'] ?? null) || !is_array($d['sections'] ?? null)) return $d;
+        $withBg = [];
+        foreach ($d['sections'] as $s) {
+            $b = is_array($s) && is_array($s['style'] ?? null) && is_array($s['style']['bg'] ?? null) ? $s['style']['bg'] : [];
+            $g = is_array($b['gradient'] ?? null) ? $b['gradient'] : [];
+            if (self::url($b['image'] ?? null) || self::url($b['image_mobile'] ?? null) || self::color($b['overlay'] ?? null)
+                || (self::color($g['from'] ?? null) && self::color($g['to'] ?? null))) $withBg[(string) ($s['id'] ?? $s['key'] ?? '')] = true;
+        }
+        foreach ($d['edits'] as &$e) {
+            if (!is_array($e) || !is_string($e['sel'] ?? null) || !is_string($e['sec'] ?? null) || !isset($withBg[$e['sec']])) continue;
+            $e['sel'] = preg_replace_callback('/^(div(?:\.[a-z0-9_-]+)*):nth-of-type\((\d+)\)/i', fn($m) => (int) $m[2] > 1 ? $m[1] . ':nth-of-type(' . ((int) $m[2] - 1) . ')' : $m[0], $e['sel']);
+        }
+        return $d;
     }
 
     /** A design settings key ('design:home', 'design:artworks'…), or false. */
@@ -172,7 +195,19 @@ final class Design
         'pad' => ['num', 0, 200], 'radius' => ['num', 0, 500], 'opacity' => ['num', 0, 100], 'hide' => ['bool'],
         // Design Studio upgrade Phase 3: locked in place (the studio will not move or resize it), and its layer when it may overlap others
         'lock' => ['bool'], 'overlap' => ['bool'], 'z' => ['num', 0, 999],
+        // Phase 4: margins, inner space, border, shadow, sizes, how a block arranges its content, and its own colours and fonts
+        'mt' => ['num', -500, 500], 'mr' => ['num', -500, 500], 'mb' => ['num', -500, 500], 'ml' => ['num', -500, 500],
+        'pt' => ['num', 0, 500], 'pr' => ['num', 0, 500], 'pb' => ['num', 0, 500], 'pl' => ['num', 0, 500],
+        'bw' => ['num', 0, 60], 'bs' => ['pick', ['solid', 'dashed', 'dotted', 'double']], 'shadow' => ['shadow'],
+        'wp' => ['num', 5, 100], 'minw' => ['num', 0, 4000], 'maxw' => ['num', 10, 4000], 'minh' => ['num', 0, 4000], 'maxh' => ['num', 10, 4000],
+        'lay' => ['pick', ['flex', 'grid']], 'dir' => ['pick', ['row', 'column', 'row-reverse', 'column-reverse']], 'nowrap' => ['bool'],
+        'jc' => ['pick', ['start', 'center', 'end', 'space-between', 'space-around', 'space-evenly']], 'ai' => ['pick', ['stretch', 'start', 'center', 'end', 'baseline']],
+        'gap' => ['num', 0, 300], 'cols' => ['num', 1, 12], 'rows' => ['num', 1, 12], 'span' => ['num', 1, 12], 'self' => ['pick', ['left', 'center', 'right']],
+        'hc' => ['color'], 'tc' => ['color'], 'hf' => ['font'], 'tf' => ['font'],
     ];
+    /** What a whole section's box may hold (style.box). */
+    private const SECTION_BOX = ['mt', 'mr', 'mb', 'ml', 'pl', 'pr', 'border', 'bw', 'bs', 'radius', 'shadow', 'opacity', 'overlap', 'z', 'dx', 'dy',
+        'maxw', 'minh', 'maxh', 'lay', 'dir', 'nowrap', 'jc', 'ai', 'gap', 'cols', 'rows'];
     private const EDIT_PHONE = ['dx', 'dy', 'w', 'h', 'size', 'hide', 'align'];
 
     /**
@@ -197,6 +232,7 @@ final class Design
             $m = self::editStyle(is_array($e['m'] ?? null) ? $e['m'] : [], self::EDIT_PHONE);
             if ($st) $x['s'] = $st;
             if ($m) $x['m'] = $m;
+            if ($b = self::bg(is_array($e['bg'] ?? null) ? $e['bg'] : [])) $x['bg'] = $b;   // the block's own background
             if (!$ids[$sec] && self::bool($e['one'] ?? false)) {   // the records' own wording and pictures are never replaced
                 $x['one'] = true;
                 if (($t = self::str($e['text'] ?? null, 2000, true)) !== null) $x['text'] = $t;
@@ -229,10 +265,215 @@ final class Design
                 case 'bool': if (self::bool($v)) $o[$k] = true; elseif ($v === false && in_array($k, ['italic', 'upper', 'underline', 'hide'], true)) $o[$k] = false; break;
                 case 'pick': if (in_array($v, $rule[1], true)) $o[$k] = $v; break;
                 case 'weight': if (is_numeric($v) && (int) $v >= 100 && (int) $v <= 900) $o[$k] = (int) (round($v / 100) * 100); break;
+                case 'shadow': if ($h = self::shadow($v)) $o[$k] = $h; break;
                 case 'num': if (is_numeric($v) && is_finite((float) $v)) $o[$k] = round(max($rule[1], min($rule[2], (float) $v)), 2); break;
             }
         }
         return $o;
+    }
+
+    private static function shadow(mixed $v): array
+    {
+        $o = [];
+        if (!is_array($v)) return $o;
+        foreach (['x' => [-200, 200], 'y' => [-200, 200], 'blur' => [0, 300], 'spread' => [-100, 100]] as $k => [$lo, $hi]) {
+            if (isset($v[$k]) && is_numeric($v[$k])) $o[$k] = self::num($v[$k], $lo, $hi, 0);
+        }
+        if ($c = self::color($v['color'] ?? null)) $o['color'] = $c;
+        if (self::bool($v['inset'] ?? false)) $o['inset'] = true;
+        return $o;
+    }
+
+    // ------------------------------------------------- added content --
+    private const MAX_ITEMS = 300;
+    public const ITEM_TYPES = ['heading', 'text', 'image', 'gallery', 'slideshow', 'video', 'button', 'link', 'icon', 'shape', 'embed', 'box'];
+    private const ICONS = ['brush', 'palette', 'frame', 'camera', 'pencil', 'book', 'leaf', 'flower', 'star', 'heart', 'sun', 'moon', 'eye', 'pin', 'phone', 'mail',
+        'calendar', 'clock', 'check', 'arrow', 'quote', 'play', 'lotus', 'alpona', 'flourish'];
+    private const SHAPES = ['rect', 'circle', 'pill', 'arch', 'triangle', 'diamond', 'hexagon', 'star', 'line'];
+    private const RATIOS = ['16-9', '21-9', '4-3', '1-1', '4-5', '3-4', '9-16'];
+
+    /**
+     * Content added inside a section or block (Design Studio upgrade, Phase 4): plain text, checked addresses and numbers.
+     * 'in' names the block it was added to, like an edit does; its look and place are ordinary edits of
+     * "ds-item.it-<id>". Records are never changed: an item only stands beside them.
+     */
+    private static function items(mixed $list, array $sections): array
+    {
+        if (!is_array($list)) return [];
+        $secs = array_flip(array_column($sections, 'id'));
+        $out = [];
+        foreach (array_slice(array_values($list), 0, self::MAX_ITEMS) as $it) {
+            if (!is_array($it) || !in_array($it['type'] ?? '', self::ITEM_TYPES, true)) continue;
+            $id = is_string($it['id'] ?? null) ? $it['id'] : '';
+            $sec = is_string($it['sec'] ?? null) ? $it['sec'] : '';
+            $in = is_string($it['in'] ?? null) ? trim(preg_replace('/\s+/', ' ', $it['in'])) : '';
+            if (!preg_match('/^[a-z][a-z0-9]{3,15}$/', $id) || isset($out[$id]) || !isset($secs[$sec]) || ($in !== '' && !self::selector($in))) continue;
+            $x = ['id' => $id, 'type' => $it['type'], 'sec' => $sec];
+            if ($in !== '') $x['in'] = $in;
+            if (($it['at'] ?? '') === 'start') $x['at'] = 'start';
+            if (is_array($it['free'] ?? null)) $x['free'] = ['x' => self::num($it['free']['x'] ?? 10, -50, 150, 10), 'y' => self::num($it['free']['y'] ?? 10, -50, 150, 10)];
+            if (($v = self::str($it['name'] ?? null, 60)) !== null) $x['name'] = $v;
+            $out[$id] = $x + self::itemContent($it['type'], $it);
+        }
+        return array_values($out);
+    }
+
+    private static function itemContent(string $type, array $c): array
+    {
+        $o = [];
+        $text = function (string $k, int $max, bool $multi = false) use (&$o, $c) { if (($v = self::str($c[$k] ?? null, $max, $multi)) !== null) $o[$k] = $v; };
+        $flags = function (array $defaults) use (&$o, $c) { foreach ($defaults as $k => $def) $o[$k] = array_key_exists($k, $c) ? self::bool($c[$k]) : $def; };
+        $href = function () use (&$o, $c) { if ($v = self::href($c['href'] ?? null)) { $o['href'] = $v; if (self::bool($c['new_tab'] ?? false)) $o['new_tab'] = true; } };
+        $fit = function () use (&$o, $c) {
+            $o['fit'] = self::pick($c['fit'] ?? '', ['cover', 'contain'], 'cover');
+            if (in_array($c['ratio'] ?? '', self::RATIOS, true)) $o['ratio'] = $c['ratio'];
+        };
+        switch ($type) {
+            case 'heading': $text('text', 500, true); $o['level'] = self::pick($c['level'] ?? '', ['h2', 'h3', 'h4'], 'h2'); break;
+            case 'text': $text('text', 6000, true); break;
+            case 'image':
+                if ($v = self::url($c['src'] ?? null)) $o['src'] = $v;
+                $text('alt', 300); $text('caption', 300); $fit(); $href();
+                if ($v = self::position($c['pos'] ?? null)) $o['pos'] = $v;
+                break;
+            case 'gallery':
+                $o['slides'] = self::slides($c['slides'] ?? null, 40);
+                $o['cols'] = self::num($c['cols'] ?? 3, 1, 6, 3, true); $o['gap'] = self::num($c['gap'] ?? 12, 0, 80, 12, true); $fit();
+                break;
+            case 'slideshow':
+                $o['slides'] = self::slides($c['slides'] ?? null, 20);
+                $o['interval'] = self::num($c['interval'] ?? 5, 2, 20, 5, true); $o['transition'] = self::pick($c['transition'] ?? '', ['fade', 'slide'], 'fade');
+                $flags(['autoplay' => true, 'arrows' => true, 'dots' => true]); $fit();
+                break;
+            case 'video':
+                foreach (['src', 'poster'] as $k) if ($v = self::url($c[$k] ?? null)) $o[$k] = $v;
+                $text('title', 200); $flags(['autoplay' => false, 'loop' => false, 'muted' => false, 'controls' => true]); $fit();
+                break;
+            case 'button': $text('label', 80); $o['style'] = self::pick($c['style'] ?? '', ['solid', 'ghost', 'gold'], 'solid'); $href(); break;
+            case 'link': $text('label', 200); $href(); break;
+            case 'icon':
+                $o['icon'] = self::pick($c['icon'] ?? '', self::ICONS, 'brush'); $text('alt', 200); $href();
+                if (isset($c['stroke']) && is_numeric($c['stroke'])) $o['stroke'] = self::num($c['stroke'], 0.5, 4, 1.4);
+                break;
+            case 'shape': $o['shape'] = self::pick($c['shape'] ?? '', self::SHAPES, 'rect'); if ($v = self::color($c['fill'] ?? null)) $o['fill'] = $v; $href(); break;
+            case 'embed': if ($v = self::embed($c['src'] ?? null)) $o['src'] = $v; $text('alt', 200); if (in_array($c['ratio'] ?? '', self::RATIOS, true)) $o['ratio'] = $c['ratio']; break;
+        }
+        return $o;
+    }
+
+    /** Pictures of a slideshow or gallery. */
+    private static function slides(mixed $list, int $max): array
+    {
+        $o = [];
+        foreach (is_array($list) ? array_slice(array_values($list), 0, $max) : [] as $sl) {
+            if (!is_array($sl) || !($src = self::url($sl['src'] ?? null))) continue;
+            $one = ['src' => $src];
+            if (($v = self::str($sl['alt'] ?? null, 300)) !== null) $one['alt'] = $v;
+            $o[] = $one;
+        }
+        return $o;
+    }
+
+    /** Addresses that may be embedded: YouTube, Vimeo, Google Maps and Instagram only (the page draws them in a sealed frame). */
+    public static function embed(mixed $v): ?string
+    {
+        $s = self::url($v);
+        if ($s === null) return null;
+        foreach (['#^https://(www\.)?(youtube\.com/watch\?v=|youtu\.be/|youtube\.com/shorts/)[\w-]{6,20}#', '#^https://www\.youtube(-nocookie)?\.com/embed/[\w-]{6,20}#',
+            '#^https://(www\.)?vimeo\.com/\d{3,15}#', '#^https://player\.vimeo\.com/video/\d{3,15}#',
+            '#^https://www\.google\.(com|co\.in)/maps/embed\?pb=[\w!.%:+-]+$#', '#^https://(www|maps)\.google\.(com|co\.in)/maps/.*@-?\d{1,3}\.\d+,-?\d{1,3}\.\d+#',
+            '#^https://www\.instagram\.com/(p|reel)/[\w-]{5,20}#'] as $ok) if (preg_match($ok, $s)) return $s;
+        return null;
+    }
+
+    // --------------------------------------------------- backgrounds --
+    private const MAX_LAYERS = 8;
+    private const BLENDS = ['normal', 'multiply', 'screen', 'overlay', 'soft-light', 'darken', 'lighten', 'color', 'luminosity'];
+    private const TEXTURES = ['grain', 'paper', 'canvas', 'linen', 'lines', 'diagonal', 'grid', 'dots'];
+    private const REPEATS = ['no-repeat', 'repeat', 'repeat-x', 'repeat-y'];
+
+    /** The background of a section or a block: one main picture with gradient and overlay, and layers drawn on top of it. */
+    private static function bg(array $bg): array
+    {
+        $b = [];
+        foreach (['image', 'image_mobile'] as $k) if ($v = self::url($bg[$k] ?? null)) $b[$k] = $v;
+        foreach (['pos', 'pos_mobile'] as $k) if ($v = self::position($bg[$k] ?? null)) $b[$k] = $v;
+        self::picture($b, $bg);
+        if ($v = self::color($bg['overlay'] ?? null)) $b['overlay'] = $v;
+        if ($g = self::gradient($bg['gradient'] ?? null)) $b['gradient'] = $g;
+        $layers = [];
+        foreach (is_array($bg['layers'] ?? null) ? array_slice(array_values($bg['layers']), 0, self::MAX_LAYERS) : [] as $l) if (is_array($l) && ($x = self::layer($l))) $layers[] = $x;
+        if ($layers) $b['layers'] = $layers;
+        return $b;
+    }
+
+    /** How a background picture is fitted and corrected. */
+    private static function picture(array &$b, array $bg): void
+    {
+        if (isset($bg['size'])) $b['size'] = self::pick($bg['size'], ['cover', 'contain', 'auto', 'custom'], 'cover');
+        if (isset($bg['scale']) && is_numeric($bg['scale'])) $b['scale'] = self::num($bg['scale'], 5, 400, 100);
+        if (in_array($bg['repeat'] ?? '', self::REPEATS, true)) $b['repeat'] = $bg['repeat'];
+        foreach (['blur' => [0, 30], 'brightness' => [20, 200], 'contrast' => [20, 200], 'saturate' => [0, 200], 'opacity' => [0, 100]] as $k => [$lo, $hi]) {
+            if (isset($bg[$k]) && is_numeric($bg[$k])) $b[$k] = self::num($bg[$k], $lo, $hi, $lo);
+        }
+        if (self::bool($bg['fixed'] ?? false)) $b['fixed'] = true;
+    }
+
+    private static function gradient(mixed $g): ?array
+    {
+        if (!is_array($g) || !($from = self::color($g['from'] ?? null)) || !($to = self::color($g['to'] ?? null))) return null;
+        $o = ['from' => $from, 'to' => $to, 'angle' => self::num($g['angle'] ?? 180, 0, 360, 180, true)];
+        if ($m = self::color($g['mid'] ?? null)) $o['mid'] = $m;
+        if (($g['kind'] ?? '') === 'radial') { $o['kind'] = 'radial'; if ($p = self::position($g['pos'] ?? null)) $o['pos'] = $p; }
+        return $o;
+    }
+
+    /** One background layer. A layer that is not finished yet (no picture chosen) is kept, and drawn once it is. */
+    private static function layer(array $l): ?array
+    {
+        $o = ['type' => (string) ($l['type'] ?? '')];
+        switch ($o['type']) {
+            case 'color': $o['color'] = self::color($l['color'] ?? null) ?? '#00000000'; break;
+            case 'gradient': $g = self::gradient($l); if (!$g) return null; $o += $g; break;
+            case 'texture':
+                $o['texture'] = self::pick($l['texture'] ?? '', self::TEXTURES, 'grain');
+                if ($c = self::color($l['color'] ?? null)) $o['color'] = $c;
+                if (isset($l['scale']) && is_numeric($l['scale'])) $o['scale'] = self::num($l['scale'], 25, 400, 100);
+                break;
+            case 'image': case 'video':
+                foreach ($o['type'] === 'video' ? ['src', 'poster'] : ['src'] as $k) if ($v = self::url($l[$k] ?? null)) $o[$k] = $v;
+                self::picture($o, $l);
+                break;
+            case 'slideshow':
+                $o['slides'] = self::slides($l['slides'] ?? null, 12);
+                $o['interval'] = self::num($l['interval'] ?? 5, 2, 20, 5, true);
+                $o['transition'] = self::pick($l['transition'] ?? '', ['fade', 'slide'], 'fade');
+                self::picture($o, $l);
+                break;
+            default: return null;
+        }
+        if (in_array($o['type'], ['image', 'video', 'slideshow'], true) && ($p = self::position($l['pos'] ?? null))) $o['pos'] = $p;
+        if (isset($l['opacity']) && is_numeric($l['opacity'])) $o['opacity'] = self::num($l['opacity'], 0, 100, 100);
+        if (in_array($l['blend'] ?? '', self::BLENDS, true) && $l['blend'] !== 'normal') $o['blend'] = $l['blend'];
+        if (self::bool($l['hide'] ?? false)) $o['hide'] = true;
+        return $o;
+    }
+
+    /** Every picture and video address of a background. */
+    private static function bgMedia(mixed $bg): array
+    {
+        $out = [];
+        if (!is_array($bg)) return $out;
+        foreach (['image', 'image_mobile'] as $k) if (!empty($bg[$k])) $out[] = $bg[$k];
+        foreach ($bg['layers'] ?? [] as $l) $out = [...$out, ...self::contentMedia($l)];
+        return $out;
+    }
+    private static function contentMedia(array $c): array
+    {
+        $out = [];
+        foreach (['src', 'poster'] as $k) if (!empty($c[$k])) $out[] = $c[$k];
+        foreach ($c['slides'] ?? [] as $sl) if (!empty($sl['src'])) $out[] = $sl['src'];
+        return $out;
     }
 
     private static function heroText(array $c): array
@@ -292,21 +533,8 @@ final class Design
         if (in_array($s['surface'] ?? '', self::SURFACES, true)) $o['surface'] = $s['surface'];
         $cols = self::colors($s['colors'] ?? [], self::SECTION_COLORS);
         if ($cols) $o['colors'] = $cols;
-        $bg = is_array($s['bg'] ?? null) ? $s['bg'] : [];
-        $b = [];
-        foreach (['image', 'image_mobile'] as $k) if ($v = self::url($bg[$k] ?? null)) $b[$k] = $v;
-        foreach (['pos', 'pos_mobile'] as $k) if ($v = self::position($bg[$k] ?? null)) $b[$k] = $v;
-        if (isset($bg['size'])) $b['size'] = self::pick($bg['size'], ['cover', 'contain', 'auto'], 'cover');
-        foreach (['blur' => [0, 30], 'brightness' => [20, 200], 'contrast' => [20, 200], 'saturate' => [0, 200], 'opacity' => [0, 100]] as $k => [$lo, $hi]) {
-            if (isset($bg[$k]) && is_numeric($bg[$k])) $b[$k] = self::num($bg[$k], $lo, $hi, $lo);
-        }
-        if ($v = self::color($bg['overlay'] ?? null)) $b['overlay'] = $v;
-        $g = is_array($bg['gradient'] ?? null) ? $bg['gradient'] : null;
-        if ($g && ($from = self::color($g['from'] ?? null)) && ($to = self::color($g['to'] ?? null))) {
-            $b['gradient'] = ['from' => $from, 'to' => $to, 'angle' => self::num($g['angle'] ?? 180, 0, 360, 180, true)];
-        }
-        if (self::bool($bg['fixed'] ?? false)) $b['fixed'] = true;
-        if ($b) $o['bg'] = $b;
+        if ($b = self::bg(is_array($s['bg'] ?? null) ? $s['bg'] : [])) $o['bg'] = $b;
+        if ($x = self::editStyle(is_array($s['box'] ?? null) ? $s['box'] : [], self::SECTION_BOX)) $o['box'] = $x;
         foreach (['pad_top', 'pad_bottom', 'pad_top_m', 'pad_bottom_m'] as $k) if (isset($s[$k]) && is_numeric($s[$k])) $o[$k] = self::num($s[$k], 0, 20, 0);
         if (isset($s['min_height']) && is_numeric($s['min_height'])) $o['min_height'] = self::num($s['min_height'], 0, 100, 0, true);
         if (in_array($s['align'] ?? '', ['left', 'center', 'right'], true)) $o['align'] = $s['align'];
@@ -489,14 +717,7 @@ final class Design
                     if (($v = self::str($e['title'] ?? null, 200)) !== null) $x['title'] = $v;
                     break;
                 case 'slideshow':
-                    $slides = [];
-                    foreach (is_array($e['slides'] ?? null) ? array_slice(array_values($e['slides']), 0, 12) : [] as $sl) {
-                        if (!is_array($sl) || !($src = self::url($sl['src'] ?? null))) continue;
-                        $one = ['src' => $src];
-                        if (($v = self::str($sl['alt'] ?? null, 300)) !== null) $one['alt'] = $v;
-                        $slides[] = $one;
-                    }
-                    $x['slides'] = $slides;
+                    $x['slides'] = self::slides($e['slides'] ?? null, 12);
                     $x['interval'] = self::num($e['interval'] ?? 5, 2, 20, 5, true);
                     $x['transition'] = self::pick($e['transition'] ?? '', ['fade', 'slide'], 'fade');
                     $x['fit'] = self::pick($e['fit'] ?? '', ['cover', 'contain'], 'cover');
@@ -546,14 +767,15 @@ final class Design
     {
         $out = [];
         foreach ($d['sections'] ?? [] as $s) {
-            foreach (['image', 'image_mobile'] as $k) if (!empty($s['style']['bg'][$k])) $out[] = $s['style']['bg'][$k];
+            $out = [...$out, ...self::bgMedia($s['style']['bg'] ?? null)];
             foreach (['src', 'poster'] as $k) if (!empty($s['content'][$k])) $out[] = $s['content'][$k];
             foreach ($s['content']['elements'] ?? [] as $e) {
                 foreach (['src', 'poster'] as $k) if (!empty($e[$k])) $out[] = $e[$k];
                 foreach ($e['slides'] ?? [] as $sl) if (!empty($sl['src'])) $out[] = $sl['src'];
             }
         }
-        foreach ($d['edits'] ?? [] as $e) if (!empty($e['src'])) $out[] = $e['src'];
+        foreach ($d['edits'] ?? [] as $e) { if (!empty($e['src'])) $out[] = $e['src']; $out = [...$out, ...self::bgMedia($e['bg'] ?? null)]; }
+        foreach ($d['items'] ?? [] as $it) $out = [...$out, ...self::contentMedia($it)];
         $out = array_values(array_unique($out));
         sort($out);
         return $out;
@@ -590,7 +812,8 @@ final class Design
             if ($mine === null) throw new HttpError(403, "“{$name}” is locked by the administrator and cannot be removed", '42501');
             if (self::canon($mine) !== self::canon($s)) throw new HttpError(403, "“{$name}” is locked by the administrator and cannot be changed", '42501');
         }
-        $editsOf = function (array $d, string $id) { return array_values(array_filter($d['edits'], fn($e) => $e['sec'] === $id)); };
+        // what was changed on the page and what was added inside the section
+        $editsOf = function (array $d, string $id) { return array_values(array_filter([...$d['edits'], ...$d['items']], fn($e) => $e['sec'] === $id)); };
         foreach ($live['sections'] as $s) {
             if ($s['locked'] && self::canon($editsOf($data, $s['id'])) !== self::canon($editsOf($live, $s['id']))) {
                 $name = $s['label'] ?? ($s['type'] === 'builtin' ? $s['key'] : 'a section');
@@ -725,7 +948,7 @@ final class Design
             throw $e;
         }
         $design = self::keepWhatAiMayNotChange($current, self::clean($proposal));
-        $design = self::clean([...$design, "edits" => $current["edits"] ?? []]);   // edits made on the page stay as they are
+        $design = self::clean([...$design, "edits" => $current["edits"] ?? [], "items" => $current["items"] ?? []]);   // edits made on the page and added content stay as they are
         Db::run('UPDATE ai_jobs SET seconds = ? WHERE id = ?', [round(microtime(true) - $t0, 1), $jobId]);
         Activity::log(['action' => 'design.ai', 'section' => 'design', 'entity' => 'ai_jobs', 'entity_id' => $jobId, 'detail' => ['prompt' => mb_substr($prompt, 0, 300), 'model' => $model, 'provider' => $provider]]);
         return ['job_id' => $jobId, 'summary' => $summary, 'design' => $design, 'model' => $model, 'used' => self::used(), 'limit' => self::limit()];
@@ -752,6 +975,10 @@ final class Design
                 foreach (['src', 'poster'] as $k) if (isset($s['content'][$k]) && !isset($known[$s['content'][$k]])) unset($s['content'][$k]);
                 // A free-layout section is arranged by hand: the assistant may move, hide or restyle it, never change what is in it.
                 if ($s['type'] === 'canvas') $s['content'] = isset($cur[$s['id']]) ? $cur[$s['id']]['content'] : self::canvas([]);
+                // Background layers and the section's box (margins, border, shadow, arrangement) are set by hand: kept as they are.
+                unset($s['style']['bg']['layers'], $s['style']['box']);
+                if (isset($cur[$s['id']]['style']['bg']['layers'])) $s['style']['bg']['layers'] = $cur[$s['id']]['style']['bg']['layers'];
+                if (isset($cur[$s['id']]['style']['box'])) $s['style']['box'] = $cur[$s['id']]['style']['box'];
                 if (isset($s['style']['bg']) && !$s['style']['bg']) unset($s['style']['bg']);
             }
             $have[$s['id']] = true;
@@ -786,6 +1013,7 @@ A section: {"id", "type", "key" (builtin only), "label", "hidden": bool, "conten
  - type "canvas": a free-layout section arranged by hand in the studio. Keep its content exactly as it is; you may move, hide or restyle the section itself. Do not create new ones.
  - New sections need a new unique id: a letter followed by letters, digits, - or _ (e.g. "ai-intro-2").
 Section style (all optional): {"surface": marble|ivory|parchment|dark|lapis, "colors": {bg, heading, text, muted, accent, button_bg, button_text, button_hover_bg, button_hover_text, border, link_hover}, "bg": {image, image_mobile, pos, pos_mobile, size: cover|contain|auto, blur 0-30, brightness 20-200, contrast 20-200, saturate 0-200, opacity 0-100, overlay: colour, gradient: {from, to, angle}, fixed: bool}, "pad_top"/"pad_bottom"/"pad_top_m"/"pad_bottom_m": rem 0-20 (the _m values are for phones), "min_height": vh 0-100, "align": left|center|right, "width": narrow|normal|wide|full, "hide_mobile": bool, "hide_desktop": bool}
+   A section may also have "bg.layers" and "box", and the design may have "edits" and "items": they are set by hand in the studio and are always kept, so leave them out of your answer.
 
 Rules:
 - Keep every section id that you keep unchanged. Keep sections marked "locked": true exactly as they are and where they are.

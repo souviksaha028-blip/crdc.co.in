@@ -20,6 +20,10 @@ import { PAGES, NEVER_HIDDEN, builtinsOf, pageDef, FEEDS, TYPES, SURFACES, defau
 import { GROUPS, SITE_PAGES, isCustomId } from '../sitepages.js';
 import { openColorPicker, contrast } from './colorpicker.js';
 import { fontChoices } from '../typography.js';
+import { upgradeNames } from '../blocks.js';
+import { pictures } from '../pageedit.js';
+import { canMediaHere, field, input, area_, select, check, range, numF, colourBtn, mediaPick, panel, setOpen, box } from './designfields.js';
+import { backgroundFields, sides, borderFields, arrangeFields, limits, addContent, itemList, itemFields, itemPlace, itemName, removeItem, duplicateItem, copySectionParts, readEmbed, onBlockClick, onBlockSelect } from './blocks.js';
 
 /**
  * Which page is being designed (?page=…): the homepage, any other public page (js/sitepages.js), or a page created
@@ -53,7 +57,6 @@ const SECTION_COLORS = THEME_COLORS.slice(0, 11).map(([k, l]) => [k, k === 'bg' 
 /** Fonts to choose from: the built-in ones and the uploaded ones that are switched on (Fonts & typography). */
 let fontManifest = null;
 const FONTS = () => [['', 'As designed'], ...fontChoices(fontManifest).map((c) => [c.key, `${c.name}${c.builtin ? '' : ' (uploaded)'}`])];
-const POSITIONS = [['center', 'Centre'], ['top', 'Top'], ['bottom', 'Bottom'], ['left', 'Left'], ['right', 'Right'], ['top left', 'Top left'], ['top right', 'Top right'], ['bottom left', 'Bottom left'], ['bottom right', 'Bottom right']];
 const EXAMPLES = ['Create an elegant art museum homepage', 'Use dark navy, antique gold and warm ivory', 'Make the homepage feel calm and minimal, with more space between sections',
   'Put the Daily Journal and student work near the top', 'Give the opening a darker, more dramatic look'];
 
@@ -85,12 +88,11 @@ const local = (u) => (u && u.startsWith(location.origin + '/') ? u.slice(locatio
 const newId = (type) => `${type}-${Math.random().toString(36).slice(2, 8)}`;
 
 const S = {
-  live: null, work: null, rev: null, reviewing: null, selected: null, device: innerWidth <= 600 ? 'mobile' : innerWidth <= 900 ? 'tablet' : 'desktop', tab: 'sections', sub: 'content',
+  live: null, work: null, rev: null, reviewing: null, selected: null, device: innerWidth <= 600 ? 'mobile' : innerWidth <= 900 ? 'tablet' : 'desktop', tab: 'sections',
   undo: [], redo: [], removed: [], frameReady: false, proposal: null, showing: 'work', ai: null,
   pages: null, pageFilter: '',
 };
 const canEdit = () => ctx.isAdmin() || ctx.can('design.edit');
-const canMediaHere = () => ctx.isAdmin() || ctx.can('design.media');
 const canAi = () => ctx.isAdmin() || (ctx.can('design.ai') && ctx.can('design.edit'));
 /** May this person change this section (administrator: always; staff: not when locked)? */
 const editable = (s) => canEdit() && !S.reviewing && (ctx.isAdmin() || !s?.locked);
@@ -169,7 +171,7 @@ export async function render() {
   window.addEventListener('message', (e) => {
     if (e.origin !== location.origin || e.source !== frame.contentWindow) return;
     if (e.data?.type === 'crdc-design-ready') { S.frameReady = true; push(); }
-    if (e.data?.type === 'crdc-design-select') { S.selected = e.data.id; S.item = null; S.tab = 'edit'; draw(); push(); }
+    if (e.data?.type === 'crdc-design-select') { S.selected = e.data.id; S.item = null; S.tab = 'edit'; draw(); push(); $('[data-pane]').scrollTop = 0; }
     if (e.data?.type === 'crdc-design-scroll') { SC.top = e.data.top; SC.height = e.data.height; SC.view = e.data.view; if (!SC.drag) thumb(); return; }
     if (e.data?.type?.startsWith('crdc-design-') && e.data.type !== 'crdc-design-ready' && e.data.type !== 'crdc-design-select') onPage(e.data);
   });
@@ -184,7 +186,9 @@ export async function render() {
 function normal(d) {
   // The server writes an empty map as [] (PHP): make every map a real object again, or new keys would be lost.
   const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
-  const o = clone(d || {});
+  const o = upgradeNames(clone(d || {}));
+  o.v = 2;
+  o.items = Array.isArray(o.items) ? o.items : [];
   o.theme = obj(o.theme); o.theme.colors = obj(o.theme.colors); o.palettes = Array.isArray(o.palettes) ? o.palettes : []; o.lock_theme = !!o.lock_theme;
   o.edits = (Array.isArray(o.edits) ? o.edits : []).filter((e) => e && typeof e === 'object').map((e) => ({ ...e, s: obj(e.s), m: obj(e.m) }));
   o.sections = (o.sections || []).map((s) => {
@@ -192,6 +196,7 @@ function normal(d) {
     if (neverHidden(x)) x.hidden = false;
     if ('bg' in x.style) x.style.bg = obj(x.style.bg);
     if ('colors' in x.style) x.style.colors = obj(x.style.colors);
+    if ('box' in x.style) x.style.box = obj(x.style.box);
     return x;
   });
   // The page's own sections that are not in the design yet (new ones) are offered at the end.
@@ -206,11 +211,11 @@ function normal(d) {
 }
 
 // ------------------------------------------------------------- preview --
-function push(scroll = false) {
+function push(scroll = false, choose = null) {
   const f = $('[data-frame]');
   if (!S.frameReady || !f?.contentWindow) return;
   const d = S.showing === 'proposal' && S.proposal ? S.proposal.design : S.work;
-  f.contentWindow.postMessage({ type: 'crdc-design', design: d, selected: S.showing === 'proposal' ? null : S.selected, item: S.item && S.showing !== 'proposal' ? tgt() : null, scroll }, location.origin);
+  f.contentWindow.postMessage({ type: 'crdc-design', design: d, selected: S.showing === 'proposal' ? null : S.selected, item: S.item && S.showing !== 'proposal' ? tgt() : null, scroll, choose }, location.origin);
 }
 function fit() {
   const stage = $('[data-stage]'); const box = $('[data-devicebox]'); if (!stage || !box) return;
@@ -304,7 +309,7 @@ function sheet(next) {
 // ------------------------------------------------------------- changes --
 let timer = null;
 /** Record a change: preview at once, undo step after a pause, kept in this browser. */
-function changed({ redraw = false, scroll = false } = {}) {
+function changed({ redraw = false, scroll = false, choose = null } = {}) {
   prune();
   clearTimeout(timer);
   timer = setTimeout(() => {
@@ -314,7 +319,7 @@ function changed({ redraw = false, scroll = false } = {}) {
     state();
   }, 350);
   if (redraw) draw(); else state();
-  push(scroll);
+  push(scroll, choose);
 }
 function undo(dir) {
   const from = dir === 'undo' ? S.undo : S.redo; const to = dir === 'undo' ? S.redo : S.undo;
@@ -490,40 +495,57 @@ function sectionsPane() {
 }
 
 // ---------------------------------------------------------------- edit --
-const field = (label, inner, hint = '') => `<label class="ds-field"><span>${esc(label)}</span>${inner}${hint ? `<small class="muted">${esc(hint)}</small>` : ''}</label>`;
-const input = (k, v, attrs = '') => `<input data-k="${k}" value="${esc(v ?? '')}" ${attrs}>`;
-const area_ = (k, v, rows = 4) => `<textarea data-k="${k}" rows="${rows}">${esc(v ?? '')}</textarea>`;
-const select = (k, v, opts) => `<select data-k="${k}">${opts.map(([o, l]) => `<option value="${esc(o)}" ${String(v ?? '') === o ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
-const check = (k, v, label) => `<label class="check small"><input type="checkbox" data-k="${k}" data-bool ${v ? 'checked' : ''}> ${esc(label)}</label>`;
-function range(k, v, lo, hi, step, unit, label, def = '') {
-  const has = typeof v === 'number';
-  return `<div class="ds-range"><span>${esc(label)}</span><input type="range" min="${lo}" max="${hi}" step="${step}" value="${has ? v : def === '' ? lo : def}" data-k="${k}" data-num data-unit="${unit}">
-    <output>${has ? `${v}${unit}` : 'default'}</output>${has ? `<button type="button" class="link small" data-clear="${k}">default</button>` : ''}</div>`;
-}
-function colourBtn(k, v, label) {
-  return `<button type="button" class="cp-field" data-colour="${k}"><span class="cp-chip" style="--c:${esc(isColor(v) ? v : 'transparent')}"></span><span>${esc(label)}</span><code>${esc(v || 'default')}</code></button>`;
-}
-function mediaPick(k, v, label, kind = 'image') {
-  const ok = canMediaHere();
-  return `<div class="ds-media"><span>${esc(label)}</span>
-    ${v ? (kind === 'image' ? `<img src="${esc(url(v))}" alt="">` : `<code class="small">${esc(v)}</code>`) : '<span class="small muted">None</span>'}
-    ${ok ? `<div class="flex"><button type="button" class="btn small ghost" data-upload="${k}" data-kind="${kind}">${v ? 'Replace' : 'Upload'}${kind === 'image' ? ' & edit' : ''}</button>
-      ${v && kind === 'image' ? `<button type="button" class="btn small ghost" data-reedit="${k}">Edit in Creative Editor</button>` : ''}
-      ${v ? `<button type="button" class="link small" data-clear="${k}">Remove</button>` : ''}</div>
-      <input data-k="${k}" data-url value="${esc(v || '')}" placeholder="${kind === 'video' ? 'or paste a YouTube / Vimeo link or a file address' : 'or paste an image address'}">` : '<small class="muted">Changing pictures needs “Design Studio: pictures and videos”.</small>'}</div>`;
-}
-
 function editPane() {
   const s = sec();
   if (!s) return '<p class="muted">Choose a section in the list or the preview.</p>';
   const ro = !editable(s);
-  const subs = [['content', 'Content'], ['layout', 'Layout & spacing'], ['background', 'Background'], ['colours', 'Colours']];
+  const st = s.style || {}; const b = st.box || {}; const colors = st.colors || {};
+  const added = S.work.items.filter((x) => x.sec === s.id);
+  const canvas = s.type === 'canvas';
+  const parts = {
+    layout: layoutFields(s) + (canvas ? '' : arrangeFields('style.box', b)) + limits('style.box', b, true),
+    background: backgroundFields('style.bg', st.bg || {}, field('Surface', select('style.surface', st.surface || '', SURFACES)) + colourBtn('style.colors.bg', colors.bg, 'Background colour')),
+    content: contentFields(s) + (canvas || ro ? '' : addContent('Goes into this section.')) + (ro ? '' : itemList(added)),
+    type: `<div class="cp-fields">${SECTION_COLORS.filter(([k]) => k !== 'bg').map(([k, l]) => colourBtn(`style.colors.${k}`, colors[k], l)).join('')}</div>${contrastNotes(colors)}
+      ${field('Headings', select('style.heading_font', st.heading_font || '', FONTS()))}${field('Text', select('style.body_font', st.body_font || '', FONTS()))}
+      ${field('Alignment', select('style.align', st.align || '', [['', 'As designed'], ['left', 'Left'], ['center', 'Centre'], ['right', 'Right']]))}
+      <small class="muted">Empty colours and fonts keep the page’s own design. Upload fonts and set the whole website's type in <a href="${url('admin/fonts.html')}">Fonts &amp; typography</a>.</small>`,
+    media: sectionPictures(s),
+    border: borderFields('style.box', b),
+    opacity: range('style.box.opacity', b.opacity, 0, 100, 1, '%', 'Whole section', 100) + '<p class="small muted mb-0">The background picture and each layer have their own opacity in Background.</p>',
+    layers: sectionLayers(b),
+    responsive: box('Spacing on phones', `${range('style.pad_top_m', st.pad_top_m, 0, 20, 0.5, 'rem', 'Above', 4)}${range('style.pad_bottom_m', st.pad_bottom_m, 0, 20, 0.5, 'rem', 'Below', 4)}`)
+      + (neverHidden(s) ? '' : check('style.hide_mobile', st.hide_mobile, 'Hide on phones') + check('style.hide_desktop', st.hide_desktop, 'Hide on computers and tablets')),
+    advanced: field('Name in the section list', input('label', s.label, 'placeholder="Optional" maxlength="80"'))
+      + (ctx.isAdmin() && !S.reviewing ? `<label class="check small"><input type="checkbox" data-sec-lock ${s.locked ? 'checked' : ''}> Lock this section (staff cannot change it)</label>` : '')
+      + `<div class="flex wrap-gap">${s.type === 'builtin' ? '' : '<button type="button" class="btn small ghost" data-sec-dup>Duplicate section</button>'}<button type="button" class="btn small ghost" data-sec-reset>Back to its original look</button></div>
+        <p class="small muted mb-0">“Original look” clears this section’s layout, background, colours, borders and spacing. What you changed on single items, and what you added, stays.</p>`,
+  };
   return `<div class="ds-edit ${ro ? 'is-readonly' : ''}"><h2 class="h5 mb-0">${esc(sectionLabel(s))}</h2>
-    <p class="small muted">${s.type === 'builtin' ? esc(OWN) : esc(TYPES[s.type])}${s.locked ? ' · locked by the administrator' : ''}</p>
+    <p class="small muted">${s.type === 'builtin' ? esc(OWN) : esc(TYPES[s.type])}${s.locked ? ' · locked by the administrator' : ''}. Changes here apply only to this section.</p>
     ${ro && canEdit() && !S.reviewing ? '<p class="notice info small">The administrator locked this section. You can look, but not change it.</p>' : ''}
-    <div class="studio-subtabs">${subs.map(([k, l]) => `<button type="button" data-sub="${k}" aria-selected="${S.sub === k}">${l}</button>`).join('')}</div>
-    <fieldset ${ro ? 'disabled' : ''} class="ds-fields">${S.sub === 'content' ? contentFields(s) : S.sub === 'layout' ? layoutFields(s) : S.sub === 'background' ? bgFields(s) : colourFields(s.style?.colors || {}, SECTION_COLORS, 'style.colors')}</fieldset></div>`;
+    <fieldset ${ro ? 'disabled' : ''} class="ds-panel">${panel(parts)}</fieldset></div>`;
 }
+
+/** The pictures and videos the section shows now: click one to choose it on the page. */
+function sectionPictures(s) {
+  let list = []; try { list = pictures(s.id, $('[data-frame]').contentDocument); } catch { /* the page is still loading */ }
+  if (!list.length) return '<p class="small muted mb-0">No pictures or videos in this section yet. Add a picture, gallery, slideshow or video in Content, or put one behind everything in Background.</p>';
+  return `<p class="small muted mb-0">Choose a picture to replace it, resize it or change how it is cropped.</p><div class="ds-pics">${list.slice(0, 60).map((el, i) => {
+    const img = el.matches('img') ? el : el.querySelector('img'); const src = img?.currentSrc || img?.src || '';
+    return `<button type="button" data-pic="${i}" title="${esc(img?.alt || `Picture ${i + 1}`)}">${src ? `<img src="${esc(src)}" alt="${esc(img.alt || `Picture ${i + 1}`)}" loading="lazy">` : '<span>Video</span>'}</button>`;
+  }).join('')}</div>`;
+}
+/** A whole section over or under the sections next to it. */
+function sectionLayers(b) {
+  const z = b.z ?? 2;
+  return `${check('style.box.overlap', b.overlap, 'Enable overlap')}
+    ${b.overlap ? `<p class="small mb-0">Layer <strong data-layer-no>${z}</strong> · higher layers are drawn on top.</p>${layerButtons(z)}
+      ${box('Move over its neighbours (computers and tablets)', `<div class="ds-sides">${numF('style.box.dx', b.dx, 'Across', 'px', -3000, 3000)}${numF('style.box.dy', b.dy, 'Down', 'px', -3000, 3000)}</div><p class="small muted mb-0">Only this section moves. The others keep their places.</p>`)}`
+    : '<p class="small muted mb-0">Turn on to let this section lie over or under the sections next to it. To change the order of sections, drag them in Page → Sections.</p>'}`;
+}
+const layerButtons = (z) => `<div class="seg" role="group" aria-label="Layer"><button type="button" data-layer="up" title="Bring forward">Overlap up</button><button type="button" data-layer="down" title="Send backward" ${z <= 0 ? 'disabled' : ''}>Overlap down</button></div>
+      <div class="seg" role="group" aria-label="Layer order"><button type="button" data-layer="front">Bring to front</button><button type="button" data-layer="back" ${z <= 0 ? 'disabled' : ''}>Send to back</button></div>`;
 
 function buttonsFields(c) {
   const b = c.buttons || [];
@@ -535,7 +557,7 @@ function buttonsFields(c) {
 
 function contentFields(s) {
   const c = s.content || {};
-  const label = field('Name in this list', input('label', s.label, 'placeholder="Optional"'));
+  const label = '';
   const words = field('Small heading', input('content.eyebrow', c.eyebrow)) + field('Heading', input('content.title', c.title)) + field('Text', area_('content.text', c.text, 5), 'Plain text. A blank line starts a new paragraph.');
   switch (s.type) {
     case 'builtin':
@@ -570,7 +592,7 @@ function contentFields(s) {
         + words + field('Link text', input('content.link_label', c.link_label, 'placeholder="See all"'))
         + '<p class="small muted">Shows what is published on the website now, and updates by itself.</p>';
     }
-    case 'spacer': return `${label}<p class="small muted">Empty space. Set its height in Layout & spacing.</p>`;
+    case 'spacer': return `${label}<p class="small muted">Empty space. Set its height in Layout.</p>`;
     case 'canvas': {
       const n = (c.elements || []).length;
       return `${label}<p class="small">A free layout: ${n} element${n === 1 ? '' : 's'} placed by hand. Tablets: ${c.tablet === 'free' ? 'their own layout' : 'the computer layout, scaled'}. Phones: ${c.mobile === 'free' ? 'their own layout' : 'one column in reading order'}.</p>
@@ -582,42 +604,14 @@ function contentFields(s) {
 }
 
 function layoutFields(s) {
-  const st = s.style || {};
-  return field('Surface', select('style.surface', st.surface || '', SURFACES))
-    + `<div class="ds-group"><p class="eyebrow mb-0">Spacing on computers</p>${range('style.pad_top', st.pad_top, 0, 20, 0.5, 'rem', 'Above', 6)}${range('style.pad_bottom', st.pad_bottom, 0, 20, 0.5, 'rem', 'Below', 6)}</div>`
-    + `<div class="ds-group"><p class="eyebrow mb-0">Spacing on phones</p>${range('style.pad_top_m', st.pad_top_m, 0, 20, 0.5, 'rem', 'Above', 4)}${range('style.pad_bottom_m', st.pad_bottom_m, 0, 20, 0.5, 'rem', 'Below', 4)}</div>`
+  const st = s.style || {}; const b = st.box || {};
+  return box('Space inside', `${range('style.pad_top', st.pad_top, 0, 20, 0.5, 'rem', 'Above', 6)}${range('style.pad_bottom', st.pad_bottom, 0, 20, 0.5, 'rem', 'Below', 6)}
+      <div class="ds-sides">${numF('style.box.pl', b.pl, 'Left', 'px', 0, 500)}${numF('style.box.pr', b.pr, 'Right', 'px', 0, 500)}</div>`)
+    + sides('style.box', 'm', b, 'Space outside (px)')
     + range('style.min_height', st.min_height, 0, 100, 5, 'vh', 'Minimum height (% of the screen)', 0)
-    + field('Alignment', select('style.align', st.align || '', [['', 'As designed'], ['left', 'Left'], ['center', 'Centre'], ['right', 'Right']]))
-    + field('Width', select('style.width', st.width || '', [['', 'Normal'], ['narrow', 'Narrow'], ['wide', 'Wide'], ['full', 'Full width']]))
-    + check('style.hide_mobile', st.hide_mobile, 'Hide on phones') + check('style.hide_desktop', st.hide_desktop, 'Hide on computers and tablets')
-    + `<div class="ds-group"><p class="eyebrow mb-0">Fonts in this section</p>${field('Headings', select('style.heading_font', st.heading_font || '', FONTS()))}${field('Text', select('style.body_font', st.body_font || '', FONTS()))}
-      <small class="muted">Upload fonts and set the whole website's type in <a href="${url('admin/fonts.html')}">Fonts &amp; typography</a>.</small></div>`;
+    + (s.type === 'canvas' ? '' : field('Width of the content', select('style.width', st.width || '', [['', 'Normal'], ['narrow', 'Narrow'], ['wide', 'Wide'], ['full', 'Full width']])));
 }
 
-function bgFields(s) {
-  const b = s.style?.bg || {}; const g = b.gradient || null;
-  const posSel = (k, v) => select(k, POSITIONS.some(([p]) => p === v) || !v ? (v || '') : 'custom', [['', 'Centre (default)'], ...POSITIONS.slice(1), ['custom', 'Custom…']]);
-  const custom = (k, v) => (v && !POSITIONS.some(([p]) => p === v) ? `<div class="ds-xy" data-xy="${k}">X <input type="range" min="0" max="100" value="${parseInt(v, 10)}" data-x> Y <input type="range" min="0" max="100" value="${parseInt(v.split(' ')[1], 10)}" data-y></div>` : '');
-  return `${mediaPick('style.bg.image', b.image, 'Background picture (computers)')}
-    ${mediaPick('style.bg.image_mobile', b.image_mobile, 'Background picture for phones (optional)')}
-    <p class="small muted">Uploading opens the Creative Editor first, for cropping and corrections. The original file is always kept.</p>
-    ${field('Position', posSel('style.bg.pos', b.pos))}${custom('style.bg.pos', b.pos)}
-    ${field('Position on phones', posSel('style.bg.pos_mobile', b.pos_mobile))}${custom('style.bg.pos_mobile', b.pos_mobile)}
-    ${field('Fit', select('style.bg.size', b.size || 'cover', [['cover', 'Fill the section'], ['contain', 'Show the whole picture'], ['auto', 'Actual size']]))}
-    ${range('style.bg.blur', b.blur, 0, 30, 1, 'px', 'Blur', 0)}${range('style.bg.brightness', b.brightness, 20, 200, 5, '%', 'Brightness', 100)}
-    ${range('style.bg.contrast', b.contrast, 20, 200, 5, '%', 'Contrast', 100)}${range('style.bg.saturate', b.saturate, 0, 200, 5, '%', 'Colour intensity', 100)}
-    ${range('style.bg.opacity', b.opacity, 0, 100, 5, '%', 'Picture opacity', 100)}
-    ${check('style.bg.fixed', b.fixed, 'Picture stays still while the page scrolls (computers)')}
-    <div class="ds-group"><p class="eyebrow mb-0">Overlay</p>${colourBtn('style.bg.overlay', b.overlay, 'Overlay colour (use opacity to let the picture through)')}</div>
-    <div class="ds-group"><p class="eyebrow mb-0">Gradient overlay</p>
-      ${g ? `${colourBtn('style.bg.gradient.from', g.from, 'From')}${colourBtn('style.bg.gradient.to', g.to, 'To')}${range('style.bg.gradient.angle', g.angle ?? 180, 0, 360, 5, '°', 'Direction', 180)}
-        <div class="ds-grad" style="background:linear-gradient(${g.angle ?? 180}deg, ${esc(g.from)}, ${esc(g.to)})"></div><button type="button" class="link small" data-clear="style.bg.gradient">Remove gradient</button>`
-        : '<button type="button" class="btn small ghost" data-gradient>+ Add a gradient</button>'}</div>`;
-}
-
-function colourFields(c, list, base) {
-  return `<p class="small muted">Empty colours keep the page’s own design.</p><div class="cp-fields">${list.map(([k, l]) => colourBtn(`${base}.${k}`, c[k], l)).join('')}</div>${contrastNotes(c)}`;
-}
 function contrastNotes(c) {
   const notes = [];
   if (c.bg && c.text) { const r = contrast(c.bg, c.text); if (r && r < 4.5) notes.push(`Body text on the background: contrast ${r.toFixed(1)}:1 (aim for 4.5:1 or more).`); }
@@ -680,15 +674,22 @@ function wire() {
       if (t.closest('[data-redo]')) return undo('redo');
       if (t.closest('[data-history]')) return historyPanel('site_settings', KEY, { title: `${P.name} design: version history`, onRestored: () => location.reload() });
       if (t.closest('[data-drop-local]')) { localStorage.removeItem(LOCAL); location.reload(); return; }
-      const sub = t.closest('[data-sub]'); if (sub) { S.sub = sub.dataset.sub; return draw(); }
       const full = t.closest('[data-full]');
       if (full) { const on = !$('.studio').classList.contains('is-full'); $('.studio').classList.toggle('is-full', on); document.body.classList.toggle('studio-full', on); full.setAttribute('aria-pressed', String(on)); full.textContent = on ? 'Exit full screen' : 'Full screen'; return setTimeout(fit, 50); }
       const scope = t.closest('[data-scope]'); if (scope) { S.allLike = scope.dataset.scope === 'all'; draw(); return push(); }
-      const lyr = t.closest('[data-layer]'); if (lyr) { if (itemEditable()) layer(lyr.dataset.layer); return; }
+      const lyr = t.closest('[data-layer]'); if (lyr) { if (S.tab === 'edit' ? editable(sec()) : itemEditable()) layer(lyr.dataset.layer); return; }
+      const par = t.closest('[data-parent]'); if (par) { toPage({ sec: S.item.sec, sel: S.item.parents[+par.dataset.parent].sel }); return; }
+      const pic = t.closest('[data-pic]'); if (pic) { toPage({ sec: S.selected, img: +pic.dataset.pic }); return; }
+      if (t.closest('[data-to-section]')) { S.tab = 'edit'; draw(); return push(); }
+      if (t.closest('[data-item-dup]')) { if (curItem() && itemEditable()) changed({ choose: duplicateItem(S.work, S.item.item) }); return; }
+      if (t.closest('[data-item-del]')) { if (curItem() && itemEditable()) dropItem(S.item.item); return; }
+      if (t.closest('[data-sec-dup]')) return duplicateSection(sec());
+      if (t.closest('[data-sec-reset]')) { if (editable(sec()) && await confirmDialog('Go back to this section’s original look?', 'Its layout, background, colours, borders and spacing are cleared. You can undo this.', 'Clear')) { sec().style = {}; changed({ redraw: true }); } return; }
+      if (t.closest('[data-lay], [data-lay-add], [data-slide], [data-shadow], [data-gradient], [data-icon], [data-add-item], [data-item-act]')) { if (blockEditable() && await onBlockClick(t, blockApi)) return; }
       if (t.closest('[data-item-hide]')) { if (itemEditable()) { const e = curEdit(true); e[devKey()].hide = true; changed({ redraw: true }); } return; }
       if (t.closest('[data-item-home]')) { const e = curEdit(); if (e) { delete e[devKey()].dx; delete e[devKey()].dy; } return changed({ redraw: true }); }
       if (t.closest('[data-item-reset]')) { const e = curEdit(); if (e) S.work.edits.splice(S.work.edits.indexOf(e), 1); return changed({ redraw: true }); }
-      const selb = t.closest('[data-select]'); if (selb) { S.selected = selb.dataset.select; S.tab = 'edit'; draw(); return push(true); }
+      const selb = t.closest('[data-select]'); if (selb) { S.selected = selb.dataset.select; S.item = null; S.tab = 'edit'; draw(); return push(true); }
       const row = t.closest('[data-row]');
       if (row) {
         const i = S.work.sections.findIndex((s) => s.id === row.dataset.row); const s = S.work.sections[i];
@@ -696,7 +697,7 @@ function wire() {
         if (mv) { const j = i + +mv.dataset.move; if (j < 0 || j >= S.work.sections.length) return; S.work.sections.splice(j, 0, S.work.sections.splice(i, 1)[0]); S.selected = s.id; return changed({ redraw: true, scroll: true }); }
         if (t.closest('[data-hide]')) { if (neverHidden(s)) return; s.hidden = !s.hidden; return changed({ redraw: true }); }
         if (t.closest('[data-lock]')) { s.locked = !s.locked; return changed({ redraw: true }); }
-        if (t.closest('[data-dup]')) { const c = clone(s); c.id = newId(s.type); c.locked = false; c.label = `${sectionLabel(s)} (copy)`; S.work.sections.splice(i + 1, 0, c); S.selected = c.id; return changed({ redraw: true, scroll: true }); }
+        if (t.closest('[data-dup]')) return duplicateSection(s);
         if (t.closest('[data-del]')) {
           if (!(await confirmDialog('Remove this section?', 'You can restore it from “Removed in this session”, or with Undo.', 'Remove'))) return;
           S.removed.push(S.work.sections.splice(i, 1)[0]); if (S.selected === s.id) S.selected = S.work.sections[Math.max(0, i - 1)]?.id; return changed({ redraw: true });
@@ -714,13 +715,12 @@ function wire() {
         const s = { id: newId(type), type, hidden: false, locked: false, content, style: type === 'spacer' ? { min_height: 10 } : {} };
         const at = S.work.sections.findIndex((x) => x.id === S.selected);
         S.work.sections.splice(at < 0 ? S.work.sections.length : at + 1, 0, s);
-        S.selected = s.id; S.tab = 'edit'; S.sub = 'content';
+        S.selected = s.id; S.item = null; S.tab = 'edit'; setOpen('content', true);
         return changed({ redraw: true, scroll: true });
       }
       const rs = t.closest('[data-restore]'); if (rs) { const s = S.removed.splice(+rs.dataset.restore, 1)[0]; S.work.sections.push(s); S.selected = s.id; return changed({ redraw: true, scroll: true }); }
       // ----- section editor
       const clr = t.closest('[data-clear]'); if (clr) { set(target(clr.dataset.clear), path(clr.dataset.clear), undefined); return changed({ redraw: true }); }
-      if (t.closest('[data-gradient]')) { set(sec(), 'style.bg.gradient', { from: '#0d153000', to: '#0d1530cc', angle: 180 }); return changed({ redraw: true }); }
       if (t.closest('[data-btn-add]')) { const c = sec().content; c.buttons = [...(c.buttons || []), { label: 'Read more', href: 'pages/about/about.html', style: 'solid' }]; return changed({ redraw: true }); }
       const brm = t.closest('[data-btn-rm]'); if (brm) { sec().content.buttons.splice(+brm.dataset.btnRm, 1); return changed({ redraw: true }); }
       if (t.closest('[data-canvas-open]')) {
@@ -770,30 +770,35 @@ function wire() {
     if (el.matches('[data-ai-prompt]')) { S.aiPrompt = el.value; return; }
     if (el.matches('[data-page-filter]')) { S.pageFilter = el.value; draw(); const f = $('[data-page-filter]'); f.focus(); f.setSelectionRange(f.value.length, f.value.length); return; }
     const xy = el.closest('[data-xy]');
-    if (xy) { set(sec(), path(xy.dataset.xy), `${$('[data-x]', xy).value}% ${$('[data-y]', xy).value}%`); return changed(); }
+    if (xy) { set(target(xy.dataset.xy), path(xy.dataset.xy), `${$('[data-x]', xy).value}% ${$('[data-y]', xy).value}%`); return changed(); }
     if (el.dataset.tk) {
       const v = el.dataset.tk === 'scale' ? +el.value : el.value || undefined;
       if (v === undefined) delete S.work.theme[el.dataset.tk]; else S.work.theme[el.dataset.tk] = v;
       if (el.type === 'range') el.nextElementSibling.textContent = `${Math.round(v * 100)}%`;
       return changed();
     }
+    if (onBlockSelect(el, blockApi)) return;
     const k = el.dataset.k; if (!k) return;
     let v;
-    if (el.dataset.bool !== undefined) v = el.checked || undefined;
+    if (el.dataset.bool === 'on') v = el.checked;
+    else if (el.dataset.bool !== undefined) v = el.checked || undefined;
     else if (el.dataset.num !== undefined) { v = el.value === '' ? undefined : +el.value; const o = el.nextElementSibling; if (o?.tagName === 'OUTPUT') o.textContent = `${v ?? ''}${el.dataset.unit || ''}`; }
     else if (el.dataset.url !== undefined) { v = el.value.trim() || undefined; if (v && !safeUrl(v)) { el.setCustomValidity('Use an https:// address or a path inside the website'); el.reportValidity(); return; } el.setCustomValidity(''); v = local(v); }
+    else if (el.dataset.embed !== undefined) { const r = readEmbed(el.value); el.setCustomValidity(r.error || ''); if (r.error) { el.reportValidity(); return; } v = r.v; if (v && v !== el.value) el.value = v; }
     else v = el.value === '' ? undefined : el.value;
     if (k === 'edit.s.weight' && v !== undefined) v = +v;
     if (k.endsWith('.pos') || k.endsWith('.pos_mobile')) { if (v === 'custom') v = '50% 50%'; set(target(k), path(k), v); return changed({ redraw: true }); }
     set(target(k), path(k), v);
     if (k === 'content.source') { delete sec().content.ref; return changed({ redraw: true }); }
-    if (el.tagName === 'SELECT' || el.type === 'checkbox') return changed({ redraw: k === 'style.surface' ? false : el.type !== 'checkbox' || ['edit.s.lock', 'edit.s.overlap'].includes(k) });
+    if (el.tagName === 'SELECT' || el.type === 'checkbox') return changed({ redraw: k === 'style.surface' ? false : el.type !== 'checkbox' || ['edit.s.lock', 'edit.s.overlap', 'style.box.overlap', 'item.new_tab'].includes(k) });
     changed();
   });
   root.addEventListener('change', (e) => {
+    if (e.target.matches('[data-sec-lock]')) { sec().locked = e.target.checked; changed({ redraw: true }); return; }
     if (e.target.matches('[data-lock-theme]')) { S.work.lock_theme = e.target.checked; changed(); }
     if (e.target.dataset.num !== undefined) draw();   // show the "default" link and units
   });
+  root.addEventListener('toggle', (e) => { const g = e.target.closest?.('[data-acc]'); if (g && e.target === g) setOpen(g.dataset.acc, g.open); }, true);
   document.addEventListener('keydown', (e) => {
     if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== 'z' || e.target.closest('input, textarea')) return;
     e.preventDefault(); undo(e.shiftKey ? 'redo' : 'undo');
@@ -821,7 +826,7 @@ function wire() {
 }
 
 /** The object a data-k path belongs to ("theme.…" on the design, everything else on the chosen section). */
-const target = (k) => (k.startsWith('edit.') ? { edit: curEdit(true) } : k.startsWith('theme.') || k.startsWith('palettes') ? S.work : sec());
+const target = (k) => (k.startsWith('edit.') ? { edit: curEdit(true) } : k.startsWith('item.') ? { item: curItem() } : k.startsWith('theme.') || k.startsWith('palettes') ? S.work : sec());
 const path = (k) => k;
 
 async function fillRefs() {
@@ -847,25 +852,62 @@ function curEdit(create = false) {
   if (!e && create) { e = { sec: t.sec, sel: t.sel, s: {}, m: {} }; if (t.one) e.one = true; S.work.edits.push(e); }
   return e;
 }
+/** The added item that is chosen, or null. */
+const curItem = () => (S.item?.item ? S.work.items.find((x) => x.id === S.item.item) || null : null);
+/** Ask the page to choose something: { sec, sel } a block, { sec, img } a picture, { item } an added item. */
+const toPage = (m) => $('[data-frame]')?.contentWindow?.postMessage({ type: 'crdc-design-choose', ...m }, location.origin);
+function dropItem(id) {
+  removeItem(S.work, id); if (S.item?.item === id) { S.item = null; S.tab = 'edit'; }
+  changed({ redraw: true }); toast('Removed. Undo brings it back.');
+}
+function duplicateSection(s) {
+  if (!editable(s) || s.type === 'builtin') return;
+  const c = clone(s); c.id = newId(s.type); c.locked = false; c.label = `${sectionLabel(s)} (copy)`.slice(0, 80);
+  S.work.sections.splice(S.work.sections.indexOf(s) + 1, 0, c); copySectionParts(S.work, s.id, c.id);
+  S.selected = c.id; changed({ redraw: true, scroll: true });
+}
+/** What js/admin/blocks.js needs from the studio. */
+const blockEditable = () => (S.tab === 'item' ? itemEditable() : editable(sec()));
+const blockApi = {
+  work: () => S.work, item: curItem, draw: () => draw(), changed: (o) => changed(o), choose: (id) => toPage({ item: id }), remove: (id) => dropItem(id),
+  value: (k) => (k.startsWith('edit.') && !curEdit() ? undefined : get(target(k), k)), put: (k, v) => set(target(k), k, v),
+  /** Where new content goes: the chosen block, the block around the chosen item, or the section. */
+  host: () => {
+    const it = S.item;
+    if (S.tab !== 'item' || !it) return { sec: S.selected };
+    if (it.card) { toast('This card is drawn from a record, so nothing can be added inside it. Choose a block around it.'); return null; }
+    const sel = it.holds ? it.one : it.parents.at(-1)?.sel;
+    return { sec: it.sec, ...(sel ? { in: sel } : {}) };
+  },
+  pickPictures: async () => {
+    const { pickAndUpload } = await import('../editor/media.js');
+    return (await pickAndUpload('image/*', { multiple: true, section: 'design' })).map((r) => ({ src: local(r.url), ...(r.alt ? { alt: r.alt } : {}) }));
+  },
+};
 /** Phones get their own place, size and visibility. */
 const devKey = () => (S.device === 'mobile' ? 'm' : 's');
 const itemEditable = () => S.item && editable(S.work.sections.find((x) => x.id === S.item.sec));
 function prune() {
-  S.work.edits = (S.work.edits || []).filter((e) => Object.keys(e.s || {}).length || Object.keys(e.m || {}).length || typeof e.text === 'string' || e.src);
+  for (const o of [...(S.work.edits || []).map((e) => e.s), ...S.work.sections.map((s) => s.style?.box)]) if (o?.shadow && !Object.keys(o.shadow).length) delete o.shadow;
+  for (const e of S.work.edits || []) if (e.bg && !Object.keys(e.bg).length) delete e.bg;
+  S.work.edits = (S.work.edits || []).filter((e) => e.bg || Object.keys(e.s || {}).length || Object.keys(e.m || {}).length || typeof e.text === 'string' || e.src);
 }
 /** A message from the page in the preview: an element was chosen, dragged, resized or rewritten. */
 function onPage(m) {
   if (m.type === 'crdc-design-pick') {
-    S.item = m.item; S.allLike = !!(m.item?.record && m.item.count > 1);
+    S.item = m.item; S.allLike = false;   // a change belongs to the chosen item alone, unless "All like it" is chosen
     if (m.item) { S.selected = m.item.sec; S.tab = 'item'; }
     draw(); $('[data-pane]').scrollTop = 0; return;
   }
   if (m.type === 'crdc-design-note') return toast(m.text);
   if (!S.item) return;
   if (!itemEditable()) { toast(canEdit() ? 'The administrator locked this section.' : 'You can look, but changing the design needs permission.'); return push(); }
+  const it = curItem();
+  if (it && m.type === 'crdc-design-text') { it['label' in it || ['button', 'link'].includes(it.type) ? 'label' : 'text'] = m.text; return changed({ redraw: true }); }
+  if (it && m.type === 'crdc-design-hide') return dropItem(it.id);
   const e = curEdit(true); const k = devKey();
   if (m.type === 'crdc-design-move') { e[k].dx = m.dx; e[k].dy = m.dy; if (!m.dx) delete e[k].dx; if (!m.dy) delete e[k].dy; }
-  if (m.type === 'crdc-design-size') { e[k].w = m.w; if (m.h) e[k].h = m.h; }
+  if (m.type === 'crdc-design-size') { e[k].w = m.w; if (m.h) { if (it?.type === 'box' && k === 's') e.s.minh = m.h; else e[k].h = m.h; } }
   if (m.type === 'crdc-design-text') { if (S.allLike && S.item.count > 1) return toast('Choose “Only this one” to rewrite a single text.'); e.text = m.text; e.one = true; }
   if (m.type === 'crdc-design-hide') e[k].hide = true;
   changed({ redraw: S.tab === 'item' });
@@ -881,61 +923,73 @@ function itemPane() {
   const k = (x) => `edit.${phone ? 'm' : 's'}.${x}`;
   const v = (x) => (phone ? e.m : e.s)?.[x];
   const single = it.count === 1 || !S.allLike;
+  const added = curItem();
   const scope = it.count > 1 ? `<div class="seg mt-05" role="group" aria-label="Which items"><button type="button" data-scope="one" aria-pressed="${!S.allLike}">Only this one</button><button type="button" data-scope="all" aria-pressed="${S.allLike}">All ${it.count} like it</button></div>
     ${it.record && !S.allLike ? '<p class="small muted">Records change over time: “only this one” follows its place in the list.</p>' : ''}` : '';
-  const words = single && it.canText ? field('Text', area_('edit.text', e.text ?? it.text, 3), 'Or double-click the text on the page. Plain text.') : it.record ? '<p class="small muted">The wording and pictures come from the records; their look can be changed here.</p>' : '';
+  // Section › Block › Block: the blocks around it, to choose a whole block
+  const trail = `<nav class="ds-trail" aria-label="Inside"><span class="small muted">Inside</span> <button type="button" data-to-section>${esc(s ? sectionLabel(s) : 'Section')}</button>${it.parents.map((x, i) => `<span aria-hidden="true">›</span><button type="button" data-parent="${i}" title="Choose this whole block">${esc(x.kind)}</button>`).join('')}<span aria-hidden="true">›</span><strong>${esc(it.kind)}</strong></nav>`;
+  const words = added ? itemFields(added) : single && it.canText ? field('Text', area_('edit.text', e.text ?? it.text, 3), 'Or double-click the text on the page. Plain text.') : it.record ? '<p class="small muted mb-0">The wording and pictures come from the records; their look can be changed here.</p>' : '';
   const pic = single && it.canPic ? mediaPick('edit.src', e.src || '', 'Picture') + field('Description for screen readers', input('edit.alt', e.alt ?? it.alt)) : '';
   const weights = [['', 'As designed'], ...[100, 200, 300, 400, 500, 600, 700, 800, 900].map((w) => [String(w), String(w)])];
-  const look = phone ? `<p class="notice info small">Phone layout: place, size and visibility here apply to phones only. Colours and fonts are shared with computers.</p>`
-    : `<div class="ds-group"><p class="eyebrow mb-0">Colours</p><div class="cp-fields">${colourBtn('edit.s.color', e.s.color, 'Text colour')}${colourBtn('edit.s.bg', e.s.bg, 'Background')}${colourBtn('edit.s.border', e.s.border, 'Border line')}</div></div>
-      <div class="ds-group"><p class="eyebrow mb-0">Font</p>${field('Font', select('edit.s.font', e.s.font || '', FONTS()))}
-        ${field('Weight', select('edit.s.weight', e.s.weight ? String(e.s.weight) : '', weights))}
-        ${check('edit.s.italic', e.s.italic, 'Italic')}${check('edit.s.upper', e.s.upper, 'Capitals')}${check('edit.s.underline', e.s.underline, 'Underline')}
-        ${range('edit.s.ls', e.s.ls, -0.1, 0.5, 0.01, 'em', 'Letter spacing', 0)}${range('edit.s.lh', e.s.lh, 0.8, 3, 0.05, '', 'Line height', 1.4)}</div>
-      <div class="ds-group"><p class="eyebrow mb-0">Box</p>${range('edit.s.pad', e.s.pad, 0, 120, 1, 'px', 'Inner space', 0)}${range('edit.s.radius', e.s.radius, 0, 200, 1, 'px', 'Rounded corners', 0)}</div>`;
-  return `<div class="ds-edit ${ro ? 'is-readonly' : ''}"><h2 class="h5 mb-0">${esc(it.kind)}</h2>
-    <p class="small muted">In “${esc(sectionLabel(s || { type: 'text', id: it.sec }))}”${it.count > 1 ? ` · ${it.count} like it on the page` : ''}</p>${scope}
-    ${ro && canEdit() ? '<p class="notice info small">The administrator locked this section.</p>' : ''}
-    <fieldset ${ro ? 'disabled' : ''} class="ds-fields">
-    <div class="ds-lockrow">${check('edit.s.lock', e.s.lock, 'Lock this item')} <span class="small muted">${e.s.lock ? '🔒 Locked: it cannot be moved, resized or hidden until you unlock it.' : 'A locked item stays exactly where it is while you work on the others.'}</span></div>
-    ${words}${pic}
-    <fieldset class="ds-group ds-fields" ${e.s.lock ? 'disabled' : ''}><p class="eyebrow mb-0">Position & size${phone ? ' on phones' : ''}</p>
+  const kids = it.holds && !it.canvas ? S.work.items.filter((x) => x.sec === it.sec && (x.in || '') === it.one) : [];
+  const sized = range(k('size'), v('size'), 6, 120, 1, 'px', 'Text size', it.style.size)
+    + field('Alignment', select(k('align'), v('align') || '', [['', 'As designed'], ['left', 'Left'], ['center', 'Centre'], ['right', 'Right'], ['justify', 'Justified']]));
+  const place = `<fieldset class="ds-group ds-fields" ${e.s.lock ? 'disabled' : ''}><p class="eyebrow mb-0">Position & size${phone ? ' on phones' : ''}</p>
       <div class="ds-xywh">${numF(k('dx'), v('dx'), 'X', 'px across from its place', -3000, 3000)}${numF(k('dy'), v('dy'), 'Y', 'px down from its place', -3000, 3000)}
         ${numF(k('w'), v('w'), 'Width', `px (now ${it.style.w})`, 10, 4000)}${numF(k('h'), v('h'), 'Height', `px (now ${it.style.h})`, 10, 4000)}</div>
       <p class="small muted">${v('dx') || v('dy') ? `Moved ${v('dx') || 0} px across, ${v('dy') || 0} px down. <button type="button" class="link small" data-item-home>Back to its place</button>` : 'Drag it on the page, use the arrow keys, or type the numbers. Only this item moves: the others keep their places.'}</p>
-      ${range(k('size'), v('size'), 6, 120, 1, 'px', 'Text size', it.style.size)}
-      ${field('Alignment', select(k('align'), v('align') || '', [['', 'As designed'], ['left', 'Left'], ['center', 'Centre'], ['right', 'Right'], ['justify', 'Justified']]))}
-      ${check(k('hide'), v('hide'), phone ? 'Hide on phones (delete from phones)' : 'Hide it (delete it from the page; untick to bring it back)')}</fieldset>
-    ${layerFields(e)}
-    ${look}
+      ${phone ? '' : `${range('edit.s.wp', e.s.wp, 5, 100, 1, '%', 'Width as a share of its block', 100)}${field('Place across its block', select('edit.s.self', e.s.self || '', [['', 'As designed'], ['left', 'Left'], ['center', 'Centre'], ['right', 'Right']]))}`}</fieldset>`;
+  const hide = added && !phone ? '' : check(k('hide'), v('hide'), phone ? 'Hide on phones (delete from phones)' : 'Hide it (delete it from the page; untick to bring it back)');
+  const parts = {
+    layout: place + (phone ? '' : (added ? itemPlace(added) : '') + sides('edit.s', 'p', e.s, 'Space inside (px)', it.now) + sides('edit.s', 'm', e.s, 'Space outside (px)', it.now)
+      + (it.holds && !it.canvas ? arrangeFields('edit.s', e.s) : '') + limits('edit.s', e.s)),
+    background: phone ? '' : it.holds ? backgroundFields('edit.bg', e.bg || {}, colourBtn('edit.s.bg', e.s.bg, 'Background colour'))
+      : `${colourBtn('edit.s.bg', e.s.bg, 'Background colour')}<p class="small muted mb-0">Pictures, gradients, textures and videos can be put behind a block: choose the block around this in “Inside” above.</p>`,
+    content: words + (ro || it.canvas ? '' : it.card ? '<p class="small muted mb-0">Drawn from a record: content can be added to the block around it.</p>'
+      : addContent(it.holds ? 'Goes into this block.' : 'Goes into the block around this item.') + itemList(kids)),
+    type: phone ? sized : `${it.holds ? `<div class="cp-fields">${colourBtn('edit.s.hc', e.s.hc, 'Headings in this block')}${colourBtn('edit.s.tc', e.s.tc, 'Text in this block')}</div>${field('Heading font', select('edit.s.hf', e.s.hf || '', FONTS()))}${field('Text font', select('edit.s.tf', e.s.tf || '', FONTS()))}`
+      : `<div class="cp-fields">${colourBtn('edit.s.color', e.s.color, added?.type === 'icon' ? 'Icon colour' : 'Text colour')}</div>${field('Font', select('edit.s.font', e.s.font || '', FONTS()))}`}
+      ${sized}${field('Weight', select('edit.s.weight', e.s.weight ? String(e.s.weight) : '', weights))}
+      ${check('edit.s.italic', e.s.italic, 'Italic')}${check('edit.s.upper', e.s.upper, 'Capitals')}${check('edit.s.underline', e.s.underline, 'Underline')}
+      ${range('edit.s.ls', e.s.ls, -0.1, 0.5, 0.01, 'em', 'Letter spacing', 0)}${range('edit.s.lh', e.s.lh, 0.8, 3, 0.05, '', 'Line height', 1.4)}`,
+    media: pic,
+    border: phone ? '' : borderFields('edit.s', e.s),
+    opacity: phone ? '' : range('edit.s.opacity', e.s.opacity, 0, 100, 1, '%', 'Opacity', 100),
+    layers: phone ? '' : layerFields(e),
+    responsive: `${phone ? '' : '<p class="small muted mb-0">Choose “Mobile” above the page to give this item its own place, size and text size on phones.</p>'}${phone ? hide : check('edit.m.hide', e.m?.hide, 'Hide on phones')}`,
+    advanced: phone ? '' : hide + (curEdit(false) ? '<div><button type="button" class="btn small ghost" data-item-reset>Undo all changes to this item</button></div>' : ''),
+  };
+  const drop = ro || e.s.lock ? '' : added ? '<button type="button" class="btn small ghost" data-item-dup>Duplicate</button><button type="button" class="btn small ghost danger" data-item-del>Delete</button>' : '<button type="button" class="btn small ghost danger" data-item-hide>Delete from the page</button>';
+  return `<div class="ds-edit ${ro ? 'is-readonly' : ''}"><h2 class="h5 mb-0">${esc(added ? itemName(added) : it.kind)}</h2>
+    ${trail}${it.count > 1 ? `<p class="small muted mb-0">${it.count} like it in this section</p>` : ''}${scope}
+    ${ro && canEdit() ? '<p class="notice info small">The administrator locked this section.</p>' : ''}
+    ${phone ? '<p class="notice info small">Phone layout: place, size and visibility here apply to phones only. Everything else is shared with computers.</p>' : ''}
+    <fieldset ${ro ? 'disabled' : ''} class="ds-panel">
+    <div class="ds-lockrow">${check('edit.s.lock', e.s.lock, 'Lock this item')} <span class="small muted">${e.s.lock ? '🔒 Locked: it cannot be moved, resized or hidden until you unlock it.' : 'A locked item stays exactly where it is while you work on the others.'}</span></div>
+    ${panel(parts)}
     </fieldset>
-    <div class="flex wrap-gap mt-1">${!ro && !e.s.lock ? '<button type="button" class="btn small ghost danger" data-item-hide>Delete from the page</button>' : ''}
-      ${!ro && curEdit(false) ? '<button type="button" class="btn small ghost" data-item-reset>Undo all changes to this item</button>' : ''}</div>
-    <p class="small muted">To repeat an item, add a Free layout or Text section: everything in those can be duplicated. The page’s own items come from its records and settings, so they are hidden rather than truly deleted, and can always be brought back.</p></div>`;
+    <div class="flex wrap-gap mt-1">${drop}</div>
+    ${added ? '' : '<p class="small muted">The page’s own items come from its records and settings, so they are hidden rather than truly deleted, and can always be brought back. Content you add can be duplicated and deleted.</p>'}</div>`;
 }
 
-/** A number box (empty = as the page has it). */
-const numF = (k, v, label, hint, lo, hi) => `<label class="ds-num"><span>${esc(label)}</span><input type="number" inputmode="numeric" data-k="${k}" data-num min="${lo}" max="${hi}" step="1" value="${v ?? ''}" placeholder="—"><small class="muted">${esc(hint)}</small></label>`;
 /** Overlap and layers: off by default; when on, the item has its own layer number. */
 function layerFields(e) {
   const on = !!e.s.overlap;
   const z = e.s.z ?? 2;
-  return `<div class="ds-group"><p class="eyebrow mb-0">Overlap & layers</p>
-    ${check('edit.s.overlap', on, 'Enable overlap')}
-    ${on ? `<p class="small">Layer <strong data-layer-no>${z}</strong> · higher layers are drawn on top. Only this item changes.</p>
-      <div class="seg" role="group" aria-label="Layer"><button type="button" data-layer="up">Overlap up</button><button type="button" data-layer="down" ${z <= 0 ? 'disabled' : ''}>Overlap down</button></div>
-      <div class="seg mt-05" role="group" aria-label="Layer order"><button type="button" data-layer="front">Bring to front</button><button type="button" data-layer="back" ${z <= 0 ? 'disabled' : ''}>Send to back</button></div>`
-    : '<p class="small muted">Turn on to let this item sit over or under the items around it, and choose its layer.</p>'}
-    ${range('edit.s.opacity', e.s.opacity, 0, 100, 1, '%', 'Opacity', 100)}</div>`;
+  return `${check('edit.s.overlap', on, 'Enable overlap')}
+    ${on ? `<p class="small mb-0">Layer <strong data-layer-no>${z}</strong> · higher layers are drawn on top. Only this item changes.</p>${layerButtons(z)}`
+    : '<p class="small muted mb-0">Turn on to let this item sit over or under the items around it, and choose its layer.</p>'}`;
 }
 /** Overlap up / down, to front / to back: only the chosen item's layer changes. */
 function layer(how) {
-  const e = curEdit(true); if (!e) return;
-  e.s.overlap = true;
-  const z = e.s.z ?? 2;
-  const inSec = S.work.edits.filter((x) => x !== e && x.sec === e.sec && x.s?.overlap).map((x) => x.s.z ?? 2);
+  const whole = S.tab === 'edit' ? sec() : null;   // a section among the sections, or an element among its section's elements
+  if (whole) { whole.style ||= {}; whole.style.box ||= {}; }
+  const e = whole ? null : curEdit(true); const o = whole ? whole.style.box : e?.s; if (!o) return;
+  o.overlap = true;
+  const z = o.z ?? 2;
+  const inSec = whole ? S.work.sections.filter((x) => x !== whole && x.style?.box?.overlap).map((x) => x.style.box.z ?? 2) : S.work.edits.filter((x) => x !== e && x.sec === e.sec && x.s?.overlap).map((x) => x.s.z ?? 2);
   const top = Math.max(2, ...inSec);
-  e.s.z = how === 'up' ? Math.min(999, z + 1) : how === 'down' ? Math.max(0, z - 1) : how === 'front' ? Math.min(999, top + 1) : 0;
+  o.z = how === 'up' ? Math.min(999, z + 1) : how === 'down' ? Math.max(0, z - 1) : how === 'front' ? Math.min(999, top + 1) : 0;
   changed({ redraw: true });
 }
 
@@ -962,7 +1016,8 @@ async function upload(k, kind) {
   const r = res[0]; if (!r) return;
   set(target(k), k, local(r.url));
   if (kind === 'image' && k === 'content.src' && r.alt && !sec().content.alt) sec().content.alt = r.alt;
-  if (kind === 'video' && r.poster && !sec().content.poster) sec().content.poster = local(r.poster);
+  if (kind === 'video' && r.poster && k.endsWith('src')) { const at = k.slice(0, -3); const o = target(k); if (!get(o, `${at}poster`)) set(o, `${at}poster`, local(r.poster)); }
+  if (kind === 'image' && k === 'item.src' && r.alt && !curItem().alt) curItem().alt = r.alt;
   changed({ redraw: true });
 }
 async function reedit(k) {

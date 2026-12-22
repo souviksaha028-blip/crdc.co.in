@@ -123,7 +123,7 @@ em, .italic { font-family: var(--f-serif); font-style: italic; font-size: 1.08em
 .prose figcaption, figcaption { font: italic 400 1rem/1.5 var(--f-serif); color: var(--muted); margin-top: .7rem; }
 .prose blockquote, blockquote.pull { margin: 2.2rem 0; padding: .2rem 0 .2rem 1.6rem; border-left: 2px solid var(--gold); font: italic 400 var(--step-1)/1.45 var(--f-serif); }
 .prose ul, .prose ol { padding-left: 1.2em; }
-.prose a { color: var(--accent); }
+.prose a:where(:not(.btn)) { color: var(--accent); }
 .dropcap::first-letter { float: left; font: 400 4.6em/.8 var(--f-matra); margin: .08em .12em 0 0; color: var(--accent); }
 .num { font-family: var(--f-matra); font-variant-numeric: lining-nums; }
 

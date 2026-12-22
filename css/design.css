@@ -7,6 +7,37 @@
 .ds-bg-img, .ds-bg-ov { position: absolute; inset: 0; background-repeat: no-repeat; }
 .ds-has-bg.opening .opening-media { z-index: -2; }
 
+/* Background layers (js/blocks.js): colour, gradient, picture, texture, video, slideshow. They fill the block and never leave it. */
+.ds-bg { display: block; border-radius: inherit; }
+.ds-lay { position: absolute; inset: 0; overflow: hidden; }
+.ds-lay > video, .ds-lay .dc-el, .ds-lay .dc-el img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border: 0; }
+.ds-lay.is-embed { container-type: size; }
+.ds-lay.is-embed > iframe { position: absolute; left: 50%; top: 50%; width: max(100cqw, 177.78cqh); height: max(100cqh, 56.25cqw); transform: translate(-50%, -50%); border: 0; }
+/* A block with its own background: the background stays behind its content and inside its edges. */
+.ds-blk { isolation: isolate; }
+.ds-rel { position: relative; }
+
+/* Content added inside a section or block (js/blocks.js) */
+ds-item { display: block; position: relative; box-sizing: border-box; margin: 1.2rem 0; max-width: 100%; }
+ds-item > .ds-t { margin: 0; max-width: none; white-space: pre-line; overflow-wrap: break-word; }
+.ds-it-image img { display: block; width: 100%; height: 100%; }
+.ds-it-image > a { display: block; height: 100%; }
+.ds-it-image .ds-cap { margin-top: .5rem; }
+.ds-gal { display: grid; }
+.ds-gal img { display: block; width: 100%; height: 100%; min-width: 0; }
+.ds-it-slideshow, .ds-it-video, .ds-it-embed { overflow: hidden; }
+.ds-it-slideshow > .dc-el, .ds-it-video > .dc-el { position: absolute; inset: 0; }
+.ds-it-embed > iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+.ds-it-slideshow > .ds-empty, .ds-it-video > .ds-empty, .ds-it-embed > .ds-empty { position: absolute; inset: 0; min-height: 0; }
+.ds-it-icon { color: var(--accent, #b0935a); }
+.ds-it-icon svg { display: block; width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; }
+.ds-it-icon > a { color: inherit; display: block; height: 100%; }
+.ds-it-shape > a, .ds-shape { display: block; width: 100%; height: 100%; }
+.ds-link { text-decoration: underline; text-underline-offset: .2em; }
+.ds-it-box { min-height: 3rem; padding: 1rem; }
+.ds-preview .ds-it-box { outline: 1px dashed rgba(47, 111, 223, .45); outline-offset: -1px; }
+.ds-preview .ds-it-embed > iframe, .ds-preview .ds-it-video iframe { pointer-events: none; }
+
 /* Added sections */
 .ds-custom .ds-text { max-width: 62ch; }
 .ds-custom .ds-text h2 { max-width: 20ch; }

@@ -515,6 +515,47 @@ fieldset.ds-group[disabled] { opacity: .55; }
 .ds-num input { width: 100%; padding: .35rem .45rem; }
 .ds-num small { font-size: .7rem; }
 .ds-field input, .ds-field select, .ds-field textarea { width: 100%; }
+/* Design Studio Phase 4: the section / element panel in ten folding groups */
+.ds-edit > h2.h5 { font-size: 1.5rem; line-height: 1.2; overflow-wrap: anywhere; }
+.ds-panel { border: 0; padding: 0; margin: .6rem 0 0; min-width: 0; }
+.ds-acc { border-bottom: 1px solid var(--line); }
+.ds-acc > summary { display: flex; align-items: center; gap: .6rem; min-height: 44px; padding: .35rem .2rem; cursor: pointer; font: 600 .84rem/1.2 var(--f-sans); list-style: none; }
+.ds-acc > summary::-webkit-details-marker { display: none; }
+.ds-acc > summary::after { content: "+"; margin-left: auto; font-size: 1.1rem; font-weight: 400; color: var(--muted); }
+.ds-acc[open] > summary::after { content: "−"; }
+.ds-acc-n { flex: 0 0 1.5rem; height: 1.5rem; display: grid; place-items: center; border-radius: 50%; background: rgba(176, 147, 90, .16); font-size: .72rem; font-variant-numeric: tabular-nums; }
+.ds-acc[open] .ds-acc-n { background: var(--ink); color: var(--ivory); }
+.ds-acc-in { display: grid; gap: .75rem; padding: .3rem 0 1rem; min-width: 0; }
+.ds-acc-in > * { min-width: 0; }
+.ds-sides { display: grid; grid-template-columns: repeat(auto-fit, minmax(4.2rem, 1fr)); gap: .4rem; }
+.ds-trail { display: flex; flex-wrap: wrap; align-items: center; gap: .15rem .3rem; margin: .4rem 0; font-size: .82rem; }
+.ds-trail button { border: 1px solid var(--line); background: #fff; border-radius: 4px; padding: .3rem .5rem; min-height: 30px; cursor: pointer; font: inherit; color: inherit; }
+.ds-trail button:hover { border-color: #2f6fdf; }
+.ds-add { display: grid; grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr)); gap: .3rem; }
+.ds-add .btn { white-space: normal; justify-content: flex-start; text-align: left; padding: .55rem .6rem; }
+.ds-layers { list-style: none; margin: 0; padding: 0; display: grid; gap: .3rem; }
+.ds-layer { border: 1px solid var(--line); background: var(--marble); }
+.ds-layer.is-on { border-color: #2f6fdf; background: #fff; }
+.ds-layer.is-hidden .ds-name { opacity: .5; }
+.ds-layer-row { display: flex; align-items: center; gap: .05rem; padding: .15rem .3rem; }
+.ds-layer-row .ds-name { flex: 1; }
+.ds-layer-row .icon-btn, .ds-slide .icon-btn { width: 30px; height: 34px; font-size: .9rem; border-radius: 4px; }
+.ds-layer-row .icon-btn:disabled, .ds-slide .icon-btn:disabled { opacity: .25; }
+.ds-layer > .ds-acc-in { padding: .6rem; border-top: 1px solid var(--line); }
+.ds-slides { display: grid; gap: .35rem; }
+.ds-slide { display: grid; grid-template-columns: 48px minmax(0, 1fr) auto; align-items: center; gap: .4rem; }
+.ds-slide img { width: 48px; height: 40px; object-fit: cover; }
+.ds-slide input { min-width: 0; padding: .4rem; font-size: .8rem; }
+.ds-pics { display: grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); gap: .35rem; }
+.ds-pics button { border: 1px solid var(--line); background: #eee; padding: 0; height: 64px; cursor: pointer; overflow: hidden; font-size: .75rem; }
+.ds-pics button:hover { border-color: #2f6fdf; }
+.ds-pics img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ds-icons { display: grid; grid-template-columns: repeat(auto-fill, minmax(42px, 1fr)); gap: .3rem; }
+.ds-icons button { height: 42px; border: 1px solid var(--line); background: #fff; border-radius: 4px; padding: .5rem; cursor: pointer; color: inherit; }
+.ds-icons button[aria-pressed="true"] { border-color: #2f6fdf; box-shadow: inset 0 0 0 1px #2f6fdf; }
+.ds-icons svg { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+.ds-more > summary { cursor: pointer; font-size: .82rem; padding: .3rem 0; }
+.ds-more[open] { display: grid; gap: .5rem; }
 .ds-group { display: grid; gap: .5rem; padding: .7rem; border: 1px solid var(--line); }
 .ds-range { display: grid; grid-template-columns: 8.5rem minmax(0, 1fr) 4.2rem auto; align-items: center; gap: .5rem; font-size: .82rem; }
 .ds-range output { font-variant-numeric: tabular-nums; color: var(--muted); }
