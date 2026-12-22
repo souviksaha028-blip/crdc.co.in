@@ -55,6 +55,7 @@ function rowHTML(r, list, i, sub) {
       ${r.public_href && r.status === 'published' ? `<a href="${url(r.public_href)}" target="_blank">View ↗</a>` : ''}
       ${canEdit && r.kind !== 'page' && r.kind !== 'link' && !sub ? `<button class="link" data-add="${r.id}">Add sub-category</button>` : ''}
       ${mayChange(r) ? `<button class="link" data-edit="${r.id}">Edit</button>` : ''}
+      ${isAdmin ? `<button class="link" data-publish="${r.id}">${r.status === 'draft' ? 'Publish' : 'Unpublish'}</button>` : ''}
       ${!r.builtin && mayChange(r) ? `<button class="link danger" data-del="${r.id}">Delete</button>` : ''}
     </div></div>`;
 }
@@ -70,6 +71,7 @@ function draw() {
         <header><div><h3>${esc(t.title)} ${badges(t)}</h3><div class="small muted">${t.folder ? esc(FOLDER_NOTE[t.folder] || '') + ' Main folder.' : 'Main heading.'}</div></div>
           <div class="flex small">${manageHref(t) ? `<a href="${url('admin/' + manageHref(t))}">Manage content</a>` : ''}${t.public_href && t.status === 'published' && t.kind !== 'heading' ? `<a href="${url(t.public_href)}" target="_blank">View ↗</a>` : ''}${isAdmin ? `<button class="link" data-up="${t.id}" ${i === 0 ? 'disabled' : ''}>Move up</button><button class="link" data-down="${t.id}" ${i === list.length - 1 ? 'disabled' : ''}>Move down</button>` : ''}
             ${mayChange(t) ? `<button class="link" data-edit="${t.id}">Edit</button>` : ''}
+            ${isAdmin ? `<button class="link" data-publish="${t.id}">${t.status === 'draft' ? 'Publish' : 'Unpublish'}</button>` : ''}
             ${canEdit && (t.kind === 'heading' || t.kind === 'posts') ? `<button class="btn small ghost" data-add="${t.id}">Add sub-category</button>` : ''}
             ${!t.builtin && mayChange(t) ? `<button class="link danger" data-del="${t.id}">Delete</button>` : ''}</div></header>
         ${sub.length ? sub.map((r, j) => rowHTML(r, sub, j, false) + kids(r.id).map((g, k, all) => rowHTML(g, all, k, true)).join('')).join('') : t.kind === 'heading' ? '<p class="small muted" style="padding:.8rem 1rem">No sub-categories yet.</p>' : ''}
@@ -102,7 +104,7 @@ function edit(r, parent = null) {
   panel({
     title: r ? `Edit — ${r.title}` : parent ? `New sub-category in ${parent.title}` : 'New main heading',
     body: `<datalist id="structure-pages">${PAGES.map((p) => `<option value="${p}">`).join('')}</datalist>
-      ${!isAdmin ? '<p class="notice info small">Saved as a draft. The administrator publishes it.</p>' : ''}${formHTML(f, rec)}`,
+      ${!isAdmin ? '<p class="notice info small">Saved as a draft. The administrator publishes it.</p>' : ''}${r?.builtin ? '<p class="notice info small">Built-in heading: it cannot be deleted. Set Status to Draft to hide it from visitors, or untick the menu option.</p>' : ''}${formHTML(f, rec)}`,
     onSave: async (d) => {
       const v = readForm($('[data-scope]', d), f, rec);
       const row = { id: r?.id, title: v.title, slug: v.slug, kind: v.kind, href: v.href || null, nav_note: v.nav_note, description: v.description,
@@ -135,6 +137,15 @@ export async function render() {
       const ed = t.closest('[data-edit]'); if (ed && area().contains(ed)) return edit(rows.find((x) => x.id === ed.dataset.edit));
       const up = t.closest('[data-up]'); if (up) return await move(up.dataset.up, -1);
       const dn = t.closest('[data-down]'); if (dn) return await move(dn.dataset.down, 1);
+      const pb = t.closest('[data-publish]');
+      if (pb && area().contains(pb)) {
+        const r = rows.find((x) => x.id === pb.dataset.publish); if (!r) return;
+        const status = r.status === 'draft' ? 'published' : 'draft';
+        await invoke('structure', { action: 'save', row: { id: r.id, title: r.title, slug: r.slug, kind: r.kind, href: r.href || null, nav_note: r.nav_note, description: r.description,
+          in_nav: !!+r.in_nav, status, seo_title: r.seo_title, seo_description: r.seo_description, parent_id: r.parent_id || null } });
+        toast(status === 'published' ? `“${r.title}” is now visible to visitors.` : `“${r.title}” is hidden from visitors (draft).`, 'success'); await load(); draw();
+        return;
+      }
       const del = t.closest('[data-del]');
       if (del) {
         const r = rows.find((x) => x.id === del.dataset.del);

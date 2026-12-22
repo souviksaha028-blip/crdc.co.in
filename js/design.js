@@ -391,6 +391,7 @@ export function resetDesign(main = $('#main')) {
   $$('.ds-bg', main).forEach((el) => el.remove());
   for (const el of saved.order) {
     el.className = saved.classes.get(el) ?? el.className;
+    delete el.dataset.heroSize; delete el.dataset.heroFit; delete el.dataset.heroFocus;
     if (el.hasAttribute('data-ds-hidden')) { el.hidden = false; el.removeAttribute('data-ds-hidden'); }
     el.removeAttribute('data-ds'); el.removeAttribute('data-ds-selected');
     main.appendChild(el);
@@ -406,6 +407,12 @@ function heroWords(el, c) {
     const box = $(sel, el);
     if (box && typeof c[k] === 'string') box.textContent = c[k];
   }
+  // background picture: height, fill or whole picture, part kept in view
+  const pick = (v, ok) => (ok.includes(v) ? v : null);
+  const set = (k, v) => { if (v) el.dataset[k] = v; else delete el.dataset[k]; };
+  set('heroSize', pick(c.size, ['tall', 'full']));
+  set('heroFit', pick(c.fit, ['whole']));
+  set('heroFocus', pick(c.focus, ['top', 'center', 'bottom']));
 }
 
 /**

@@ -52,6 +52,8 @@
 
 /* Phones */
 .st-credit { margin: -.4rem 0 1.6rem; font-size: .86rem; letter-spacing: .02em; color: var(--muted, #6b6459); max-width: 60ch; }
+/* The opening picture: keep the people's faces in view (Design Studio can change this) */
+body[data-page="chitrankan-studio"] .page-hero .hero-img img { object-position: center 32%; }
 /* In motion: one wide clip over a row of four tall ones */
 .st-films { display: grid; grid-template-columns: repeat(4, 1fr); gap: clamp(.8rem, 1.8vw, 1.4rem); }
 .st-film { margin: 0; }

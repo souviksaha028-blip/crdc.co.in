@@ -205,6 +205,10 @@ final class Design
     {
         $o = [];
         foreach (['eyebrow' => 120, 'title' => 300, 'text' => 1000] as $k => $max) if (($v = self::str($c[$k] ?? null, $max, $k === 'text')) !== null) $o[$k] = $v;
+        // the background picture: how tall the heading is, whether the picture is cropped to fill it, which part stays in view
+        foreach (['size' => ['normal', 'tall', 'full'], 'fit' => ['cover', 'whole'], 'focus' => ['top', 'center', 'bottom']] as $k => $ok) {
+            if (isset($c[$k]) && in_array($c[$k], $ok, true)) $o[$k] = $c[$k];
+        }
         return $o;
     }
 

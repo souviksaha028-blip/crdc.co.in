@@ -329,8 +329,13 @@ function contentFields(s) {
         return `${label}<p class="small">The heading at the top of the page. Leave a box empty to keep the wording shown in grey.</p>`
           + field('Small heading', input('content.eyebrow', c.eyebrow, `placeholder="${esc(d.eyebrow || '')}" maxlength="120"`))
           + field('Heading', input('content.title', c.title, `placeholder="${esc(d.title || '')}" maxlength="300"`))
-          + field('Text', area_('content.text', c.text, 3).replace('<textarea', `<textarea placeholder="${esc(d.text || '')}" maxlength="1000"`), 'Plain text.');
+          + field('Text', area_('content.text', c.text, 3).replace('<textarea', `<textarea placeholder="${esc(d.text || '')}" maxlength="1000"`), 'Plain text.')
+          + `<p class="eyebrow mb-0 mt-1">Background picture</p>`
+          + field('Height', select('content.size', c.size || 'normal', [['normal', 'Normal'], ['tall', 'Taller'], ['full', 'Full screen']]))
+          + field('Picture', select('content.fit', c.fit || 'cover', [['cover', 'Fill the space (edges may be cut)'], ['whole', 'Show the whole picture']]))
+          + field('Keep in view', select('content.focus', c.focus || '', [['', 'As the page sets it'], ['top', 'Top (faces, heads)'], ['center', 'Middle'], ['bottom', 'Bottom']]), 'Which part of the picture stays visible when the edges are cut.');
       }
+      if (!HOME && PAGE === 'studio') return `${label}<p class="small">One part of the Chitrankan Studio page, with the studio photographs. Here you set its place, spacing, background, colours and fonts.</p>`;
       if (!HOME) return `${label}<p class="small">The ${PAGE === 'artworks' ? 'Founders’ Artwork categories, series and works' : 'gallery pictures and their filters'}, drawn from the records. Here you set its place, spacing, background, colours and fonts. What it shows is edited in ${PAGE === 'artworks' ? `<a href="${url('admin/artworks.html')}">Artwork Management</a>` : `<a href="${url('admin/gallery.html')}">Gallery</a>`}.</p>`;
       return `${label}<p class="small">This is one of the homepage’s own sections. Its wording and pictures are edited in ${ctx.isAdmin() || ctx.can('web_home.edit') ? `<a href="${url('admin/settings.html')}">Settings → Homepage</a>` : 'Settings → Homepage'}; here you set its place, spacing, background and colours.</p>`;
     case 'text':
