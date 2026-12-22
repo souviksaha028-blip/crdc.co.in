@@ -10,9 +10,11 @@
      - employees and collaborators save a draft and submit it; only the
        administrator approves and publishes. Sections the administrator locks
        (and a locked theme) cannot be changed by them; the server checks this.
-   Unsaved work is kept in this browser, so a reload loses nothing.
+   Work is saved while it is done: in this browser at once, and as the person's
+   own draft on the website a moment later (functions/v1/studio), so it is there
+   after a reload and on their other devices. Visitors never see a draft.
    ========================================================================== */
-import { $, $$, esc, url, toast, showError, confirmDialog, dialog } from '../components.js';
+import { $, $$, esc, url, fmtDateTime, toast, showError, confirmDialog, dialog } from '../components.js';
 import { getSetting, saveSetting, invoke, listArtworkCategories, listArtworkSeries } from '../database.js';
 import { ctx, area, setActions } from './shell.js';
 import { drafts, review, usesDrafts, openDraft, draftBar, draftButtons, wireDraft, historyPanel, statusPill, logVisit } from './review.js';
@@ -20,9 +22,10 @@ import { PAGES, NEVER_HIDDEN, builtinsOf, pageDef, FEEDS, TYPES, SURFACES, defau
 import { GROUPS, SITE_PAGES, isCustomId } from '../sitepages.js';
 import { openColorPicker, contrast } from './colorpicker.js';
 import { fontChoices } from '../typography.js';
-import { upgradeNames, boxPerScreen } from '../blocks.js';
+import { upgradeNames, boxPerScreen, ITEM_TYPES } from '../blocks.js';
 import { screensOf, screenAt, bandOf, followedBy, unitAt, BANDS, MAX_SCREENS } from '../screens.js';
-import { pictures } from '../pageedit.js';
+import { pictures, find as findOnPage, contentPath } from '../pageedit.js';
+import { putClip, getClip, packItem, packSection, pasteBlock, pasteSection, snapshot, lookOf, wearLook } from './blockkit.js';
 import { setFollow, canMediaHere, field, input, area_, select, check, range, numF, colourBtn, mediaPick, panel, setOpen, box } from './designfields.js';
 import { backgroundFields, sides, borderFields, arrangeFields, limits, addContent, itemList, itemFields, itemPlace, itemName, removeItem, duplicateItem, copySectionParts, readEmbed, onBlockClick, onBlockSelect } from './blocks.js';
 
@@ -117,8 +120,10 @@ export async function render() {
   } else choosePage(pageDef(ASKED) ? ASKED : 'home');
   logVisit(HOME ? 'admin/design.html' : `admin/design.html?page=${PAGE}`, 'design');
   if (!HOME) { document.title = `Edit Page Design: ${P.name} — CRDC`; const h = $('[data-admin-title]'); if (h) h.textContent = `Edit Page Design: ${P.name}`; }
-  const [live, fonts] = await Promise.all([getSetting(KEY).catch(() => ({})), getSetting('fonts').catch(() => ({}))]);
+  const [live, fonts, mine, list] = await Promise.all([getSetting(KEY).catch(() => ({})), getSetting('fonts').catch(() => ({})),
+    canEdit() ? studio('draft_get', { page: PAGE }).catch(() => null) : null, canEdit() ? studio('draft_list').catch(() => null) : null]);
   fontManifest = fonts;
+  S.drafts = new Set((list?.drafts || []).map((x) => x.design));
   S.live = normal(live?.sections?.length ? live : defaultDesign(PAGE));
   S.work = clone(S.live);
 
@@ -135,13 +140,9 @@ export async function render() {
     S.rev = await openDraft('site_settings', KEY).catch(() => null);
     if (S.rev?.data) S.work = normal(S.rev.data);
   }
-  if (!S.reviewing) {
-    try {
-      const keep = JSON.parse(localStorage.getItem(LOCAL) || 'null');
-      if (keep?.work && keep.user === ctx.profile?.id && !same(keep.work, S.work)) { S.work = normal(keep.work); S.restoredLocal = true; }
-    } catch { /* nothing kept */ }
-  }
+  if (!S.reviewing) loadWork(mine);
   S.selected = S.work.sections[0]?.id || null;
+  const back = restorePlace();
 
   setActions('');
   area().innerHTML = `<div class="studio" data-media-section="design" data-sheet="half">
@@ -178,9 +179,10 @@ export async function render() {
   const frame = $('[data-frame]');
   window.addEventListener('message', (e) => {
     if (e.origin !== location.origin || e.source !== frame.contentWindow) return;
-    if (e.data?.type === 'crdc-design-ready') { S.frameReady = true; push(); }
+    if (e.data?.type === 'crdc-design-ready') { S.frameReady = true; push(); if (back?.item || back?.top) { setTimeout(() => { if (back.item) toPage(back.item); setTimeout(() => { if (back.top) scrollPage(back.top); back.item = back.top = null; }, 350); }, 350); } }
     if (e.data?.type === 'crdc-design-select') { S.selected = e.data.id; S.item = null; S.tab = 'edit'; draw(); push(); $('[data-pane]').scrollTop = 0; }
-    if (e.data?.type === 'crdc-design-scroll') { SC.top = e.data.top; SC.height = e.data.height; SC.view = e.data.view; if (!SC.drag) thumb(); return; }
+    if (e.data?.type === 'crdc-design-scroll') { SC.top = e.data.top; SC.height = e.data.height; SC.view = e.data.view; if (!SC.drag) thumb(); keepPlace(); return; }
+    if (e.data?.type === 'crdc-design-key') { shortcut(e.data.key, e.data.shift); return; }
     if (e.data?.type?.startsWith('crdc-design-') && e.data.type !== 'crdc-design-ready' && e.data.type !== 'crdc-design-select') onPage(e.data);
   });
   new ResizeObserver(fit).observe($('[data-stage]'));
@@ -466,7 +468,7 @@ function scrollbar() {
 // --------------------------------------------------------------- levels --
 /** Three separate levels of settings: the whole page, one section, one element. */
 const LEVELS = [['page', 'Page'], ['section', 'Section'], ['element', 'Element']];
-const PAGE_TABS = () => [['pages', 'Pages'], ['sections', 'Sections'], ['theme', 'Colours & fonts'], ...(HOME ? [['ai', 'AI assistant']] : [])];
+const PAGE_TABS = () => [['pages', 'Pages'], ['sections', 'Sections'], ['templates', 'Templates'], ['theme', 'Colours & fonts'], ...(HOME ? [['ai', 'AI assistant']] : [])];
 const levelOf = (tab) => (tab === 'edit' ? 'section' : tab === 'item' ? 'element' : 'page');
 let lastPageTab = 'sections';
 function levels() {
@@ -491,8 +493,93 @@ function sheet(next) {
 
 // ------------------------------------------------------------- changes --
 let timer = null;
-/** Unpublished work stays in this browser. */
-function keepLocal() { try { localStorage.setItem(LOCAL, JSON.stringify({ user: ctx.profile?.id, work: S.work, at: Date.now() })); } catch { /* full */ } }
+/*
+ * Where work is kept: at once in this browser, and a moment later as the person's draft on the website. Every saved
+ * draft has a number. A save names the number it started from, so a draft changed on another device is never overwritten
+ * without asking (S.conflict).
+ */
+const studio = (action, body = {}) => invoke('studio', { action, ...body });
+const SV = { ver: null, base: null, at: null, timer: null, busy: null, state: '', stale: false };
+const savesDrafts = () => canEdit() && !S.reviewing && !(usesDrafts() && S.rev?.status === 'pending');
+const clock = (d) => { const t = new Date(d); return t.toDateString() === new Date().toDateString() ? t.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : fmtDateTime(d); };
+function keepLocal(synced = false) { try { localStorage.setItem(LOCAL, JSON.stringify({ user: ctx.profile?.id, work: S.work, at: Date.now(), ver: SV.ver, base: SV.base, synced })); } catch { /* full */ } }
+function forgetLocal() { try { localStorage.removeItem(LOCAL); sessionStorage.removeItem(`${LOCAL}:undo`); } catch { /* private mode */ } S.restored = null; S.other = null; }
+/** Which work to go on with: the draft on the website, or what this browser has and could not save yet. */
+function loadWork(mine) {
+  const d = mine?.draft || null; let keep = null;
+  try { keep = JSON.parse(localStorage.getItem(LOCAL) || 'null'); } catch { /* nothing kept */ }
+  if (keep && (!keep.work || keep.user !== ctx.profile?.id)) keep = null;
+  SV.base = mine?.live_hash || null; SV.ver = d?.version ?? null; SV.at = d?.saved_at || null; SV.stale = !!d?.stale; if (d) SV.state = 'saved';
+  if (new URLSearchParams(location.search).get('revision')) return;
+  const unsaved = keep && !keep.synced;
+  if (d && !(keep && keep.ver === d.version)) {
+    const start = clone(S.work); S.work = normal(d.data);
+    if (unsaved && !same(normal(keep.work), S.work)) S.other = { work: keep.work, at: keep.at };
+    if (!same(start, S.work)) S.restored = d.saved_at;
+  } else if (keep && (d || unsaved || !mine)) {   // this browser has the newest work
+    const w = normal(keep.work); if (!d && keep.base) SV.base = keep.base;
+    if (!same(w, S.work)) { S.work = w; S.restored = unsaved ? keep.at : d?.saved_at || keep.at; if (unsaved || !d) queueSave(1500); }
+  }
+  else if (keep) forgetLocal();   // published or thrown away on another device
+  try {
+    const u = JSON.parse(sessionStorage.getItem(`${LOCAL}:undo`) || 'null');
+    if (u?.undo?.length && same(normal(JSON.parse(u.undo.at(-1))), S.work)) { S.undo = u.undo; S.redo = u.redo || []; }
+  } catch { /* no history kept */ }
+}
+function keepUndo() { for (const n of [30, 8]) try { sessionStorage.setItem(`${LOCAL}:undo`, JSON.stringify({ undo: S.undo.slice(-n), redo: S.redo.slice(-n) })); return; } catch { /* full: fewer steps */ } }
+function queueSave(ms = 2500) { if (!savesDrafts() || S.conflict) return; if (SV.state !== 'saving') SV.state = 'waiting'; clearTimeout(SV.timer); SV.timer = setTimeout(() => saveDraft(), ms); }
+/** Save the draft on the website now. Returns true when it is there (or there is nothing to save). */
+async function saveDraft({ force = false } = {}) {
+  clearTimeout(SV.timer); if (!savesDrafts()) return true;
+  if (SV.busy) await SV.busy;
+  if (S.conflict && !force) return false;
+  if (!dirty() && SV.ver === null) { SV.state = ''; forgetLocal(); state(); return true; }
+  const work = clone(S.work); const nothing = !dirty();
+  SV.state = 'saving'; state();
+  SV.busy = (async () => {
+    try {
+      const r = nothing ? await studio('draft_drop', { page: PAGE }) : await studio('draft_save', { page: PAGE, data: work, version: SV.ver, base_hash: SV.base, force });
+      if (r.conflict) { S.conflict = { draft: r.draft }; SV.state = 'conflict'; banner(); return false; }
+      if (nothing) { SV.ver = null; SV.at = null; SV.state = ''; SV.base = r.live_hash; S.drafts?.delete(PAGE); if (same(work, S.work)) forgetLocal(); return true; }
+      const was = SV.stale; SV.ver = r.version; SV.at = r.saved_at; SV.stale = r.stale; S.drafts?.add(PAGE); S.conflict = null;
+      if (same(work, S.work)) { SV.state = 'saved'; keepLocal(true); } else { SV.state = 'waiting'; keepLocal(); queueSave(); }
+      if (was !== r.stale || force) banner();
+      return true;
+    } catch (err) {
+      SV.state = 'error'; SV.error = err.message; clearTimeout(SV.timer); SV.timer = setTimeout(() => saveDraft(), 15000); return false;   // tried again by itself
+    } finally { state(); }
+  })();
+  const ok = await SV.busy; SV.busy = null; return ok;
+}
+/** After publishing, submitting or throwing it away: the draft is gone. */
+async function dropDraft() {
+  clearTimeout(SV.timer); if (SV.busy) await SV.busy; clearTimeout(SV.timer);
+  try { SV.base = (await studio('draft_drop', { page: PAGE })).live_hash; } catch { /* it stays until the next visit */ }
+  SV.ver = null; SV.at = null; SV.state = ''; SV.stale = false; S.conflict = null; S.drafts?.delete(PAGE); forgetLocal();
+}
+/** Save first, then leave for another page of the studio. */
+async function leave(href) { if (dirty() && savesDrafts()) await saveDraft(); SV.leaving = SV.state !== 'error' && SV.state !== 'conflict'; location.href = href; }
+/** Where the person was (section, item, width, place on the page), for after a reload. */
+let placeTimer = null;
+function keepPlace() {
+  clearTimeout(placeTimer);
+  placeTimer = setTimeout(() => { try { localStorage.setItem(`${LOCAL}:place`, JSON.stringify({ user: ctx.profile?.id, sec: S.selected, tab: S.tab, width: S.width, item: S.item ? { sec: S.item.sec, sel: S.item.one } : null, top: SC.top, at: Date.now() })); } catch { /* full */ } }, 400);
+}
+function restorePlace() {
+  try {
+    const p = JSON.parse(localStorage.getItem(`${LOCAL}:place`) || 'null'); if (!p || p.user !== ctx.profile?.id || Date.now() - p.at > 864e5) return null;
+    if (S.work.sections.some((x) => x.id === p.sec)) S.selected = p.sec;
+    if (['pages', 'sections', 'theme', 'templates', 'edit', 'item'].includes(p.tab)) S.tab = p.tab; if (p.width >= WIDTHS[0] && p.width <= WIDTHS[1]) S.width = p.width;
+    return { item: p.item, top: p.top };
+  } catch { return null; }
+}
+/** The whole website with the drafts of this person (js/draftpreview.js), in its own tab. */
+async function previewSite() {
+  const w = window.open('', 'crdc-preview');   // opened at once: a browser refuses windows that open later
+  if (!w) { toast('The browser blocked the preview tab. Allow pop-ups for this website, then try again.'); return; }
+  if (!S.reviewing && dirty() && savesDrafts() && !(await saveDraft())) { w.close(); toast(S.conflict ? 'First choose which draft to keep.' : `The draft could not be saved, so there is nothing new to preview: ${SV.error}`); return; }
+  const f = url(P.file); w.location.href = `${f}${f.includes('?') ? '&' : '?'}draft-preview=${S.reviewing ? S.reviewing.id : 1}`;
+}
 /** Record a change: preview at once, undo step after a pause, kept in this browser. */
 function changed({ redraw = false, scroll = false, choose = null } = {}) {
   prune();
@@ -500,7 +587,7 @@ function changed({ redraw = false, scroll = false, choose = null } = {}) {
   timer = setTimeout(() => {
     const snap = JSON.stringify(S.work);
     if (S.undo.at(-1) !== snap) { S.undo.push(snap); if (S.undo.length > 60) S.undo.shift(); S.redo = []; }
-    keepLocal();
+    keepLocal(); keepUndo(); queueSave();
     state();
   }, 350);
   if (redraw) draw(); else state();
@@ -512,13 +599,19 @@ function undo(dir) {
   if (dir === 'redo' && !from.length) return;
   if (dir === 'undo') { to.push(from.pop()); S.work = JSON.parse(from.at(-1)); } else { const x = from.pop(); to.push(x); S.work = JSON.parse(x); }
   if (!S.work.sections.some((s) => s.id === S.selected)) S.selected = S.work.sections[0]?.id;
-  keepLocal(); draw(); fit(); push();
+  keepLocal(); keepUndo(); queueSave(); draw(); fit(); push();
 }
 const dirty = () => !same(S.work, S.rev?.data ? normal(S.rev.data) : S.live);
 
 function state() {
   const el = $('[data-state]'); if (!el) return;
-  el.textContent = S.reviewing ? 'Reviewing a submitted design' : dirty() ? (ctx.isAdmin() ? 'Unpublished changes (kept in this browser)' : 'Unsaved changes (kept in this browser)') : ctx.isAdmin() ? `Same as the live ${pageName}` : S.rev ? 'Same as your saved draft' : `Same as the live ${pageName}`;
+  const changedNow = dirty();
+  el.textContent = S.reviewing ? 'Reviewing a submitted design'
+    : SV.state === 'conflict' ? 'Not saved: this draft was changed on another device'
+      : SV.state === 'error' ? 'Not saved on the website yet (kept in this browser). Trying again…'
+        : SV.state === 'saving' ? 'Saving the draft…' : SV.state === 'waiting' && changedNow ? 'Saving soon…'
+          : changedNow ? (SV.at ? `Draft saved ${clock(SV.at)} · not published` : 'Not published') : S.rev && !ctx.isAdmin() ? 'Same as your saved draft' : `Same as the live ${pageName}`;
+  el.classList.toggle('is-bad', SV.state === 'conflict' || SV.state === 'error');
   $('[data-undo]').disabled = S.undo.length < 2; $('[data-redo]').disabled = !S.redo.length;
 }
 
@@ -529,8 +622,8 @@ function draw() {
   $$('[data-device]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.device === device())));
   screenBar(); setFollow({ value: followed, from: followName() });
   const pane = $('[data-pane]');
-  pane.innerHTML = S.tab === 'pages' ? pagesPane() : S.tab === 'sections' ? sectionsPane() : S.tab === 'item' ? itemPane() : S.tab === 'edit' ? editPane() : S.tab === 'theme' ? themePane() : aiPane();
-  banner(); actions(); state();
+  pane.innerHTML = S.tab === 'pages' ? pagesPane() : S.tab === 'sections' ? sectionsPane() : S.tab === 'item' ? itemPane() : S.tab === 'edit' ? editPane() : S.tab === 'theme' ? themePane() : S.tab === 'templates' ? templatesPane() : aiPane();
+  banner(); actions(); state(); keepPlace();
   if (!S.undo.length) S.undo.push(JSON.stringify(S.work));
 }
 
@@ -544,7 +637,7 @@ function pagesPane() {
   const q = S.pageFilter.trim().toLowerCase();
   const hit = (name, extra = '') => !q || `${name} ${extra}`.toLowerCase().includes(q);
   const row = (id, name, file, extra = '', tools = '') => `<li class="ds-page ${id === PAGE ? 'is-current' : ''}" ${id === PAGE ? 'aria-current="page"' : ''}>
-      <a href="${studioUrl(id)}" class="ds-page-link" data-open-page="${esc(id)}"><span>${esc(name)}</span><small class="muted">${esc(file)}</small>${extra}</a>
+      <a href="${studioUrl(id)}" class="ds-page-link" data-open-page="${esc(id)}"><span>${esc(name)}</span><small class="muted">${esc(file)}</small>${extra}${S.drafts?.has(id) ? ' <span class="badge info">Your draft</span>' : ''}</a>
       ${tools ? `<span class="ds-page-tools">${tools}</span>` : ''}</li>`;
   const copyBtn = (id, name) => (admin ? `<button type="button" class="btn small ghost" data-page-copy="${esc(id)}" data-name="${esc(name)}" title="Make a new page with this page's design">Duplicate</button>` : '');
   const groups = GROUPS.filter(([g]) => g !== 'custom').map(([g, label]) => {
@@ -634,26 +727,31 @@ function banner() {
     parts.push(`<div class="draft-bar is-${esc(S.reviewing.status)}">${statusPill(S.reviewing.status)} <span class="small">Submitted by ${esc(S.reviewing.author_name || 'a staff member')}. You are looking at their design; correct it here if needed, then approve and publish, or ask for corrections.</span>
       ${S.reviewing.author_comment ? `<p class="draft-feedback"><strong>Note:</strong> ${esc(S.reviewing.author_comment)}</p>` : ''}</div>`);
   } else if (usesDrafts()) parts.push(draftBar(S.rev));
-  if (S.restoredLocal) parts.push('<p class="notice info small">Your unsaved changes from earlier were kept in this browser and are shown. <button type="button" class="link" data-drop-local>Discard them</button></p>');
+  if (S.conflict) parts.push(`<div class="notice warn small" role="alert"><p>${S.conflict.draft ? `This draft was also changed somewhere else, ${esc(clock(S.conflict.draft.saved_at))} (another device or tab). Nothing has been overwritten.` : 'This draft was published or thrown away somewhere else (another device or tab), while changes were made here.'} Which one do you want to keep?</p>
+    <div class="flex wrap-gap"><button type="button" class="btn small" data-keep-mine>Keep what I see here</button><button type="button" class="btn small ghost" data-take-other>${S.conflict.draft ? 'Use the other one' : 'Use the published page'}</button></div></div>`);
+  if (S.other) parts.push(`<p class="notice warn small">This browser also has changes from ${esc(clock(S.other.at))} that were never saved to your draft. <button type="button" class="link" data-use-local>Use those instead</button> <button type="button" class="link" data-forget-local>Throw them away</button></p>`);
+  if (S.restored && !S.conflict) parts.push(`<p class="notice info small">You are continuing your draft from ${esc(clock(S.restored))}. Visitors still see the published page. <button type="button" class="link" data-drop-local>Throw the draft away</button></p>`);
+  if (SV.stale && !S.reviewing) parts.push('<p class="notice warn small">This page was published again after you started this draft. Publishing your draft replaces that newer version (it stays in the version history).</p>');
   if (!canEdit()) parts.push(`<p class="notice info small">You can look at the ${esc(pageName)} design. Changing it needs “Design Studio: edit” from the administrator.</p>`);
   b.innerHTML = parts.join('');
 }
 
+const PREVIEW_BTN = '<button type="button" class="btn small ghost" data-preview-site title="See the whole website with your changes, before anyone else does">Preview website ↗</button>';
 function actions() {
   const box = $('[data-main-actions]');
   if (S.reviewing) {
-    box.innerHTML = `<button type="button" class="btn small ghost" data-rv-changes>Ask for corrections</button><button type="button" class="btn small gold" data-rv-approve>Approve & publish</button>`;
+    box.innerHTML = `${PREVIEW_BTN}<button type="button" class="btn small ghost" data-rv-changes>Ask for corrections</button><button type="button" class="btn small gold" data-rv-approve>Approve & publish</button>`;
   } else if (!canEdit()) box.innerHTML = '';
-  else if (ctx.isAdmin()) box.innerHTML = `<button type="button" class="btn small ghost" data-reset>Back to live</button><button type="button" class="btn small gold" data-publish>Publish</button>`;
-  else box.innerHTML = `<div class="flex draft-actions" data-draftbox>${S.rev?.status === 'pending' ? '' : '<button type="button" class="btn small ghost" data-save-draft>Save draft</button>'}${draftButtons(S.rev)}</div>`;
+  else if (ctx.isAdmin()) box.innerHTML = `<button type="button" class="btn small ghost" data-save-now title="Save the draft now (Ctrl+S). It is also saved by itself while you work.">Save draft</button>${PREVIEW_BTN}<button type="button" class="btn small ghost" data-reset>Back to live</button><button type="button" class="btn small gold" data-publish>Publish</button>`;
+  else box.innerHTML = `<div class="flex draft-actions" data-draftbox>${PREVIEW_BTN}${S.rev?.status === 'pending' ? '' : '<button type="button" class="btn small ghost" data-save-draft>Save draft</button>'}${draftButtons(S.rev)}</div>`;
   if (usesDrafts() && !S.reviewing && canEdit()) {
     const save = wireDraft($('[data-draftbox]'), {
       getRev: () => S.rev, setRev: (r) => { S.rev = r; },
       collect: async () => S.work, base: { kind: 'site_settings', op: 'update', target_id: KEY },
-      done: async () => { S.rev = await openDraft('site_settings', KEY).catch(() => null); localStorage.removeItem(LOCAL); S.restoredLocal = false; draw(); },
+      done: async () => { S.rev = await openDraft('site_settings', KEY).catch(() => null); await dropDraft(); draw(); },
     });
     $('[data-save-draft]')?.addEventListener('click', async () => {
-      try { await save(); localStorage.removeItem(LOCAL); S.restoredLocal = false; toast('Draft saved. The website does not change until the administrator approves it.', 'success'); draw(); } catch (err) { showError(err); }
+      try { await save(); await dropDraft(); toast('Draft saved. The website does not change until the administrator approves it.', 'success'); draw(); } catch (err) { showError(err); }
     });
   }
 }
@@ -692,7 +790,7 @@ function editPane() {
   const parts = {
     layout: layoutFields(s) + (canvas ? '' : arrangeFields(B, o, other ? followedBox() : {})) + limits(B, o, true),
     background: backgroundFields('style.bg', st.bg || {}, field('Surface', select('style.surface', st.surface || '', SURFACES)) + colourBtn('style.colors.bg', colors.bg, 'Background colour')),
-    content: contentFields(s) + (canvas || ro ? '' : addContent('Goes into this section.')) + (ro ? '' : itemList(added)),
+    content: contentFields(s) + (canvas || ro ? '' : addContent('Goes into this section.') + templateAdd()) + (ro ? '' : itemList(added)),
     type: `<div class="cp-fields">${SECTION_COLORS.filter(([k]) => k !== 'bg').map(([k, l]) => colourBtn(`style.colors.${k}`, colors[k], l)).join('')}</div>${contrastNotes(colors)}
       ${field('Headings', select('style.heading_font', st.heading_font || '', FONTS()))}${field('Text', select('style.body_font', st.body_font || '', FONTS()))}
       ${field('Alignment', select(secKey('align'), get(s, secKey('align')) || '', [['', 'As designed'], ['left', 'Left'], ['center', 'Centre'], ['right', 'Right']]))}
@@ -709,6 +807,7 @@ function editPane() {
   };
   return `<div class="ds-edit ${ro ? 'is-readonly' : ''}"><h2 class="h5 mb-0">${esc(sectionLabel(s))}</h2>
     <p class="small muted">${s.type === 'builtin' ? esc(OWN) : esc(TYPES[s.type])}${s.locked ? ' · locked by the administrator' : ''}. Changes here apply only to this section.</p>
+    ${kitRow()}
     ${screenNote()}
     ${ro && canEdit() && !S.reviewing ? '<p class="notice info small">The administrator locked this section. You can look, but not change it.</p>' : ''}
     <fieldset ${ro ? 'disabled' : ''} class="ds-panel">${panel(parts, ownGroups())}</fieldset></div>`;
@@ -871,7 +970,15 @@ function wire() {
       if (t.closest('[data-undo]')) return undo('undo');
       if (t.closest('[data-redo]')) return undo('redo');
       if (t.closest('[data-history]')) return historyPanel('site_settings', KEY, { title: `${P.name} design: version history`, onRestored: () => location.reload() });
-      if (t.closest('[data-drop-local]')) { localStorage.removeItem(LOCAL); location.reload(); return; }
+      if (t.closest('[data-drop-local]')) { if (await confirmDialog('Throw this draft away?', `The ${pageName} goes back to ${S.rev?.data ? 'the draft you saved for approval' : 'the published design'}. This cannot be undone.`, 'Throw away')) { await dropDraft(); SV.leaving = true; location.reload(); } return; }
+      if (t.closest('[data-save-now]')) return saveNow();
+      if (t.closest('[data-preview-site]')) return previewSite();
+      if (t.closest('[data-keep-mine]')) { if (await saveDraft({ force: true })) toast('Kept. The draft on the website is now what you see here.', 'success'); return; }
+      if (t.closest('[data-take-other]')) { const d = S.conflict.draft; S.conflict = null; SV.ver = d?.version ?? null; SV.at = d?.saved_at || null; if (!d) { forgetLocal(); SV.leaving = true; location.reload(); return; } S.work = normal(d.data); SV.state = 'saved'; S.undo.push(JSON.stringify(S.work)); keepLocal(true); S.item = null; draw(); return push(); }
+      if (t.closest('[data-use-local]')) { S.work = normal(S.other.work); S.other = null; return changed({ redraw: true }); }
+      if (t.closest('[data-forget-local]')) { S.other = null; keepLocal(true); return banner(); }
+      const go = t.closest('a[data-open-page], a.studio-exit'); if (go && !e.ctrlKey && !e.metaKey && !e.shiftKey) { e.preventDefault(); return leave(go.href); }
+      if (await onKitClick(t)) return;
       const full = t.closest('[data-full]');
       if (full) { const on = !$('.studio').classList.contains('is-full'); $('.studio').classList.toggle('is-full', on); document.body.classList.toggle('studio-full', on); full.setAttribute('aria-pressed', String(on)); full.textContent = on ? 'Exit full screen' : 'Full screen'; return setTimeout(fit, 50); }
       const scope = t.closest('[data-scope]'); if (scope) { S.allLike = scope.dataset.scope === 'all'; draw(); return push(); }
@@ -879,7 +986,6 @@ function wire() {
       const par = t.closest('[data-parent]'); if (par) { toPage({ sec: S.item.sec, sel: S.item.parents[+par.dataset.parent].sel }); return; }
       const pic = t.closest('[data-pic]'); if (pic) { toPage({ sec: S.selected, img: +pic.dataset.pic }); return; }
       if (t.closest('[data-to-section]')) { S.tab = 'edit'; draw(); return push(); }
-      if (t.closest('[data-item-dup]')) { if (curItem() && itemEditable()) changed({ choose: duplicateItem(S.work, S.item.item) }); return; }
       if (t.closest('[data-item-del]')) { if (curItem() && itemEditable()) dropItem(S.item.item); return; }
       if (t.closest('[data-sec-dup]')) return duplicateSection(sec());
       if (t.closest('[data-sec-reset]')) { if (editable(sec()) && await confirmDialog('Go back to this section’s original look?', 'Its layout, background, colours, borders and spacing are cleared. You can undo this.', 'Clear')) { sec().style = {}; changed({ redraw: true }); } return; }
@@ -945,8 +1051,8 @@ function wire() {
       if (t.closest('[data-publish]')) return publish();
       if (t.closest('[data-reset]')) {
         if (!dirty()) return toast('Nothing to undo: this is the live design.');
-        if (!(await confirmDialog(`Go back to the live ${pageName} design?`, 'Your unpublished changes are thrown away.', 'Go back'))) return;
-        S.work = clone(S.live); localStorage.removeItem(LOCAL); S.restoredLocal = false; return changed({ redraw: true });
+        if (!(await confirmDialog(`Go back to the live ${pageName} design?`, 'Your draft is thrown away. Undo brings the changes back while this page stays open.', 'Go back'))) return;
+        S.work = clone(S.live); await dropDraft(); return changed({ redraw: true });
       }
       if (t.closest('[data-rv-approve]')) {
         if (!(await confirmDialog('Approve and publish this design?', `The ${pageName} changes for every visitor. The current design stays in the version history.`, 'Approve & publish'))) return;
@@ -1005,10 +1111,13 @@ function wire() {
   });
   root.addEventListener('toggle', (e) => { const g = e.target.closest?.('[data-acc]'); if (g && e.target === g) setOpen(g.dataset.acc, g.open); }, true);
   document.addEventListener('keydown', (e) => {
-    if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== 'z' || e.target.closest('input, textarea')) return;
-    e.preventDefault(); undo(e.shiftKey ? 'redo' : 'undo');
+    if (!(e.ctrlKey || e.metaKey) || e.altKey || document.querySelector('dialog[open], .dce')) return;
+    const k = e.key.toLowerCase(); if (k !== 's' && (e.target.closest('input, textarea, select, [contenteditable]') || (['c', 'x'].includes(k) && String(getSelection())))) return;   // the browser's own copy and undo in a field
+    if (['z', 'y', 's', 'c', 'x', 'v', 'd'].includes(k)) { e.preventDefault(); shortcut(k, e.shiftKey); }
   });
-  window.addEventListener('beforeunload', (e) => { if (dirty() && !S.reviewing && canEdit()) { e.preventDefault(); e.returnValue = ''; } });
+  window.addEventListener('beforeunload', (e) => { if (!SV.leaving && dirty() && !S.reviewing && canEdit() && SV.state !== 'saved') { keepLocal(); e.preventDefault(); e.returnValue = ''; } });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && dirty() && ['waiting', 'error'].includes(SV.state)) saveDraft(); });   // another app on a phone: save now
+  window.addEventListener('online', () => { if (SV.state === 'error') saveDraft(); });
 
   // Drag and drop in the section list
   let dragId = null;
@@ -1072,6 +1181,113 @@ function duplicateSection(s) {
   const c = clone(s); c.id = newId(s.type); c.locked = false; c.label = `${sectionLabel(s)} (copy)`.slice(0, 80);
   S.work.sections.splice(S.work.sections.indexOf(s) + 1, 0, c); copySectionParts(S.work, s.id, c.id);
   S.selected = c.id; changed({ redraw: true, scroll: true });
+}
+// ------------------------------------- copy, cut, paste, templates --
+async function saveNow() {
+  if (usesDrafts()) { $('[data-save-draft]')?.click(); return; }
+  if (!dirty()) { toast(`Nothing to save: this is the live ${pageName}.`); return; }
+  if (await saveDraft()) toast('Draft saved. Visitors do not see it until you publish.', 'success'); else if (!S.conflict) toast(`Not saved: ${SV.error}. Your work is kept in this browser.`);
+}
+function shortcut(k, shift) {
+  if (k === 'z') return undo(shift ? 'redo' : 'undo');
+  if (k === 'y') return undo('redo');
+  if (k === 's') return saveNow();
+  const act = { c: 'copy', x: 'cut', v: 'paste', d: 'dup' }[k]; if (act) kit(act);
+}
+/** What is chosen, as a pack that can travel. */
+function packChosen() {
+  if (S.tab === 'item' && S.item) {
+    if (curItem()) return packItem(S.work, S.item.item);
+    const el = findOnPage({ sec: S.item.sec, sel: S.item.one }, $('[data-frame]').contentDocument); if (!el) return null;
+    return snapshot(S.work, el, S.item.kind);
+  }
+  const s = sec(); return s && s.type !== 'builtin' ? packSection(S.work, s, sectionLabel(s)) : null;
+}
+const NO_PACK = () => (S.tab === 'item' ? 'There is nothing in this item that can be copied (forms and maps belong to their page).' : 'The page’s own sections cannot be copied whole. Choose a block inside it and copy that, or copy the section’s look.');
+const LOST = ' Settings for a screen size that overlaps one of this page were left out.';
+const basePath = (id) => contentPath(id, $('[data-frame]').contentDocument);
+function paste(p, { keepPlace = false } = {}) {
+  if (p.kind === 'section') {
+    if (!canEdit() || S.reviewing) return;
+    const r = pasteSection(S.work, p, S.selected); if (r.error) return toast(r.error);
+    S.selected = r.id; S.item = null; S.tab = 'edit'; changed({ redraw: true, scroll: true }); toast(`“${p.name}” was added after the section you had chosen.${r.lost ? LOST : ''}`, 'success'); return;
+  }
+  if (!blockEditable()) return toast('This section cannot be changed. Choose another place first.');
+  const host = blockApi.host(); if (!host) return;
+  if (sec()?.type === 'canvas') return toast('A free-layout section has its own editor. Choose another section to paste into.');
+  const r = pasteBlock(S.work, p, host, { keepPlace, base: basePath(host.sec) }); if (r.error) return toast(r.error);
+  changed({ choose: r.id }); toast(`“${p.name}” was added here.${r.lost ? LOST : ''}`, 'success');
+}
+async function kit(act) {
+  const item = S.tab === 'item' && S.item; const can = blockEditable() && (item || S.tab === 'edit' || S.tab === 'sections');
+  if (act === 'paste') { const c = getClip(); if (!c) return toast('Nothing has been copied yet. Choose a block or a section, then Copy.'); if (c.kind === 'look') return kit('wear'); return paste(c); }
+  if (act === 'look') { const e = item ? curEdit() : sec()?.style; if (!e || !Object.keys(e).length) return toast('It has no look of its own yet: nothing was changed on it.'); putClip({ ...lookOf(S.work, e, item ? 'item' : 'section'), name: 'look' }); toast('Look copied. Choose another item or section, also on another page, then “Paste look”.', 'success'); return draw(); }
+  if (act === 'wear') {
+    const c = getClip(); if (c?.kind !== 'look') return toast('No look has been copied yet.'); if (!can) return;
+    if (c.of !== (item ? 'item' : 'section')) return toast(c.of === 'item' ? 'This look belongs to an item: choose an item or a block.' : 'This look belongs to a section: choose a section.');
+    const r = wearLook(S.work, c, item ? curEdit(true) : (sec().style ||= {})); changed({ redraw: true }); toast(`Look pasted.${r.lost ? LOST : ''}`, 'success'); return;
+  }
+  const p = packChosen(); if (!p) return toast(NO_PACK());
+  if (act === 'copy' || act === 'cut') {
+    if (act === 'cut' && (!can || (item ? !curItem() || curEdit()?.s.lock : sec().type === 'builtin'))) return toast('The page’s own items cannot be cut. Copy it, then hide the original.');
+    try { putClip(p); } catch { return toast('This block is too large to copy in this browser. Save it as a template instead.'); }
+    if (act === 'cut') { if (item) { removeItem(S.work, S.item.item); S.item = null; S.tab = 'edit'; } else cutSection(sec()); changed({ redraw: true }); } else draw();
+    toast(`${act === 'cut' ? 'Cut' : 'Copied'}. Choose a section or block, on this page or another one, then Paste.${p.limited ? ' It was very large: only its first 40 parts were copied.' : ''}`, 'success'); return;
+  }
+  if (act === 'dup') {
+    if (!can) return; if (!item) return duplicateSection(sec());
+    if (curItem()) return changed({ choose: duplicateItem(S.work, S.item.item) });
+    const par = S.item.parents.at(-1)?.sel; const r = pasteBlock(S.work, p, { sec: S.item.sec, ...(par ? { in: par } : {}) }, { base: basePath(S.item.sec) }); if (r.error) return toast(r.error);
+    changed({ choose: r.id }); toast('A copy was added at the end of the block around it. It has its own words and pictures, and no longer follows the page’s records.', 'success'); return;
+  }
+  if (act === 'template') {
+    if (!canEdit()) return;
+    const name = await askName('Save as a template', p.name, 'It is kept with its content, background and settings for every screen, and can be used on any page. Everyone who designs can use it.', 'Save'); if (!name) return;
+    await studio('template_save', { name, kind: p.kind, data: p.data }); S.templates = null; toast(`“${name}” is saved. You find it under Page, Templates, and in “Add content”.`, 'success'); draw();
+  }
+}
+function cutSection(s) { S.work.sections.splice(S.work.sections.indexOf(s), 1); S.work.items = S.work.items.filter((x) => x.sec !== s.id); S.work.edits = S.work.edits.filter((x) => x.sec !== s.id); S.selected = S.work.sections[0]?.id; }
+const askName = (title, value, text, ok) => dialog({ title, body: `<p class="small">${esc(text)}</p><div class="field"><label for="tn">Name</label><input id="tn" data-tn maxlength="80" value="${esc(value)}"></div>`,
+  actions: [{ label: 'Cancel', value: null, ghost: true }, { label: ok, validate: (d) => !!$('[data-tn]', d).value.trim() || ($('[data-tn]', d).focus(), false), collect: (d) => $('[data-tn]', d).value.trim() }] });
+/** The row of buttons in the section and element panels. */
+function kitRow() {
+  const c = getClip(); const item = S.tab === 'item'; const can = blockEditable(); const own = item ? !!curItem() : sec()?.type !== 'builtin'; const look = c?.kind === 'look';
+  const b = (a, l, t, cls = '') => `<button type="button" class="btn small ghost ${cls}" data-kit="${a}" title="${t}">${l}</button>`;
+  return `<div class="ds-kit" role="group" aria-label="Copy and paste">${item || own ? b('copy', 'Copy', 'Copy (Ctrl+C), also for another page') : ''}${own && can ? b('cut', 'Cut', 'Cut (Ctrl+X)') : ''}
+    ${can && c && !look ? b('paste', `Paste “${esc(c.name.slice(0, 18))}”`, c.kind === 'section' ? 'Add the copied section after this one (Ctrl+V)' : 'Add the copied block here (Ctrl+V)', 'is-ready') : ''}
+    ${can && (item || own) ? b('dup', 'Duplicate', 'Duplicate (Ctrl+D)') : ''}${canEdit() && !S.reviewing && (item || own) ? b('template', 'Save as template', 'Keep it for any page') : ''}
+    ${b('look', 'Copy look', 'Only its colours, sizes, spaces and background')}${can && look && c.of === (item ? 'item' : 'section') ? b('wear', 'Paste look', 'Give it the copied look', 'is-ready') : ''}</div>`;
+}
+// ---- templates
+async function loadTemplates() { try { S.templates = await studio('templates'); } catch (err) { S.templates = { templates: [], deleted: [], error: err.message }; } draw(); }
+const WHAT = (x) => (x.kind === 'section' ? `Section · ${TYPES[x.section] || 'Section'}` : `Block · ${[...new Set(x.types)].filter((t) => t !== 'box').map((t) => ITEM_NAMES[t] || t).slice(0, 4).join(', ') || 'Empty block'}`);
+const ITEM_NAMES = Object.fromEntries(Object.entries(ITEM_TYPES).map(([k, v]) => [k, v.replace(/ \(.*/, '')]));
+function templatesPane() {
+  if (!S.templates) { loadTemplates(); return '<p class="muted">Loading…</p>'; }
+  const { templates: l, deleted, error } = S.templates; const can = canEdit() && !S.reviewing;
+  const s = sec(); const into = s ? sectionLabel(s) : '';
+  return `<p class="small muted">Blocks and sections you saved for use on any page. A template is a copy: changing a page never changes the template, and deleting a template never changes a page.</p>
+    ${error ? `<p class="notice warn small">${esc(error)}</p>` : ''}
+    ${l.length ? `<p class="small">A block goes into ${S.item && S.item.sec === S.selected ? `the block you chose in “${esc(into)}”` : `“${esc(into)}”`}, a section goes after it. To put it somewhere else, click there first.</p>
+    <ol class="ds-layers">${l.map((x) => `<li class="ds-layer ds-tpl"><div><strong>${esc(x.name)}</strong><span class="small muted">${esc(WHAT(x))}</span></div>
+      <div class="flex wrap-gap">${can ? `<button type="button" class="btn small" data-tpl-use="${x.id}">Add to this page</button>` : ''}${can && x.may_change ? `<button type="button" class="link small" data-tpl-name="${x.id}">Rename</button><button type="button" class="link small" data-tpl-del="${x.id}">Delete</button>` : ''}</div></li>`).join('')}</ol>`
+    : '<p class="notice info small">No templates yet. Choose a block or a section on the page, then “Save as template”.</p>'}
+    ${deleted?.length ? `<details class="ds-more"><summary>Deleted templates (${deleted.length})</summary><ul class="plain-list">${deleted.map((x) => `<li class="flex between"><span>${esc(x.name)}</span><button type="button" class="link small" data-tpl-back="${x.id}">Restore</button></li>`).join('')}</ul></details>` : ''}`;
+}
+/** Templates of blocks, offered with the other content that can be added. */
+function templateAdd() {
+  if (!S.templates) { loadTemplates(); return ''; }
+  const l = S.templates.templates.filter((x) => x.kind === 'block'); if (!l.length) return '';
+  return box('From your templates', `<div class="ds-add">${l.slice(0, 12).map((x) => `<button type="button" class="btn small ghost" data-tpl-use="${x.id}">+ ${esc(x.name)}</button>`).join('')}</div>`);
+}
+async function onKitClick(t) {
+  const k = t.closest('[data-kit]'); if (k) { await kit(k.dataset.kit); return true; }
+  const use = t.closest('[data-tpl-use]'); if (use) { const x = (await studio('template_get', { id: use.dataset.tplUse })).template; if (S.tab === 'templates' && x.kind === 'block') S.tab = S.item && S.item.sec === S.selected ? 'item' : 'edit'; paste(x); return true; }
+  const by = (id) => S.templates.templates.find((x) => x.id === id);
+  const nm = t.closest('[data-tpl-name]'); if (nm) { const x = by(nm.dataset.tplName); const v = await askName(`Rename “${x.name}”`, x.name, 'Pages that already use it do not change.', 'Rename'); if (v) { await studio('template_rename', { id: x.id, name: v }); await loadTemplates(); } return true; }
+  const dl = t.closest('[data-tpl-del]'); if (dl) { const x = by(dl.dataset.tplDel); if (await confirmDialog(`Delete the template “${x.name}”?`, 'Pages that use it do not change. You can restore it from “Deleted templates”.', 'Delete')) { await studio('template_delete', { id: x.id }); await loadTemplates(); } return true; }
+  const bk = t.closest('[data-tpl-back]'); if (bk) { await studio('template_restore', { id: bk.dataset.tplBack }); await loadTemplates(); return true; }
+  return false;
 }
 /** What js/admin/blocks.js needs from the studio. */
 const blockEditable = () => (S.tab === 'item' ? itemEditable() : editable(sec()));
@@ -1163,7 +1379,7 @@ function itemPane() {
     background: it.holds ? backgroundFields('edit.bg', e.bg || {}, colourBtn(k('bg'), v('bg'), 'Background colour'))
       : `${colourBtn(k('bg'), v('bg'), 'Background colour')}<p class="small muted mb-0">Pictures, gradients, textures and videos can be put behind a block: choose the block around this in “Inside” above.</p>`,
     content: words + (ro || it.canvas ? '' : it.card ? '<p class="small muted mb-0">Drawn from a record: content can be added to the block around it.</p>'
-      : addContent(it.holds ? 'Goes into this block.' : 'Goes into the block around this item.') + itemList(kids)),
+      : addContent(it.holds ? 'Goes into this block.' : 'Goes into the block around this item.') + templateAdd() + itemList(kids)),
     type: `${it.holds ? `<div class="cp-fields">${colourBtn('edit.s.hc', e.s.hc, 'Headings in this block')}${colourBtn('edit.s.tc', e.s.tc, 'Text in this block')}</div>${field('Heading font', select('edit.s.hf', e.s.hf || '', FONTS()))}${field('Text font', select('edit.s.tf', e.s.tf || '', FONTS()))}`
       : `<div class="cp-fields">${colourBtn(k('color'), v('color'), added?.type === 'icon' ? 'Icon colour' : 'Text colour')}</div>${field('Font', select(k('font'), v('font') || '', FONTS()))}`}
       ${sized}${field('Weight', select(k('weight'), v('weight') ? String(v('weight')) : '', weights))}
@@ -1176,9 +1392,9 @@ function itemPane() {
     responsive: responsiveFields(),
     advanced: curEdit(false) ? '<div><button type="button" class="btn small ghost" data-item-reset>Undo all changes to this item, on every screen</button></div>' : '',
   };
-  const drop = ro || e.s.lock ? '' : other ? `<button type="button" class="btn small ghost danger" data-item-hide>Hide on ${esc(screenName(devKey()))}</button>` : added ? '<button type="button" class="btn small ghost" data-item-dup>Duplicate</button><button type="button" class="btn small ghost danger" data-item-del>Delete</button>' : '<button type="button" class="btn small ghost danger" data-item-hide>Delete from the page</button>';
+  const drop = ro || e.s.lock ? '' : other ? `<button type="button" class="btn small ghost danger" data-item-hide>Hide on ${esc(screenName(devKey()))}</button>` : added ? '<button type="button" class="btn small ghost danger" data-item-del>Delete</button>' : '<button type="button" class="btn small ghost danger" data-item-hide>Delete from the page</button>';
   return `<div class="ds-edit ${ro ? 'is-readonly' : ''}"><h2 class="h5 mb-0">${esc(added ? itemName(added) : it.kind)}</h2>
-    ${trail}${it.count > 1 ? `<p class="small muted mb-0">${it.count} like it in this section</p>` : ''}${scope}
+    ${trail}${kitRow()}${it.count > 1 ? `<p class="small muted mb-0">${it.count} like it in this section</p>` : ''}${scope}
     ${ro && canEdit() ? '<p class="notice info small">The administrator locked this section.</p>' : ''}
     ${screenNote()}
     <fieldset ${ro ? 'disabled' : ''} class="ds-panel">
@@ -1186,7 +1402,7 @@ function itemPane() {
     ${panel(parts, ownGroups())}
     </fieldset>
     <div class="flex wrap-gap mt-1">${drop}</div>
-    ${added ? '' : '<p class="small muted">The page’s own items come from its records and settings, so they are hidden rather than truly deleted, and can always be brought back. Content you add can be duplicated and deleted.</p>'}</div>`;
+    ${added ? '' : '<p class="small muted">The page’s own items come from its records and settings, so they are hidden rather than truly deleted, and can always be brought back. A copy of one becomes your own content, with its own words and pictures.</p>'}</div>`;
 }
 
 /** Overlap and layers: off by default; when on, the item has its own layer number. */
@@ -1248,9 +1464,10 @@ async function reedit(k) {
 async function publish() {
   if (!dirty()) return toast('Nothing to publish: this is already the live design.');
   if (!(await confirmDialog(`Publish this ${pageName} design?`, 'Every visitor sees it at once. The current design stays in the version history, so you can restore it.', 'Publish'))) return;
+  clearTimeout(SV.timer); if (SV.busy) await SV.busy;
   await saveSetting(KEY, S.work);
   S.live = clone(S.work);
-  localStorage.removeItem(LOCAL); S.restoredLocal = false;
+  await dropDraft();
   toast(`Published. The ${pageName} now shows this design.`, 'success');
   draw();
 }

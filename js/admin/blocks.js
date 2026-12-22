@@ -108,7 +108,7 @@ const DEFAULTS = {
   link: { label: 'Read more', href: 'about.html' }, icon: { icon: 'lotus' }, shape: { shape: 'rect', fill: '#b0935a' }, embed: {}, box: {},
 };
 const NEEDS_MEDIA = ['image', 'gallery', 'slideshow', 'video'];
-const newItemId = () => `i${Array.from(crypto.getRandomValues(new Uint8Array(7)), (n) => (n % 36).toString(36)).join('')}`;
+export const newItemId = () => `i${Array.from(crypto.getRandomValues(new Uint8Array(7)), (n) => (n % 36).toString(36)).join('')}`;
 
 let addAt = 'end';   // where the next item goes: end, start, free
 /** The buttons that add content. where: words for the block the item goes into. */

@@ -230,6 +230,7 @@ Logic used by many pages.
 | **551** | [`js/sitepages.js`](../js/sitepages.js) | Every public page for the Design Studio's page panel (design ids, groups); in step with Design::SITE_PAGES | #733 #535 | 4 KB |
 | **552** | [`js/blocks.js`](../js/blocks.js) | Design Studio blocks on the page: background layers, borders, shadows, flex and grid, added content, embeds from four allowed sites | #535 #754 | 30 KB |
 | **553** | [`js/screens.js`](../js/screens.js) | Design Studio screens: what computers, tablets, phones and added width ranges have of their own, what they follow, where things are hidden, sizes that follow the screen | #535 #552 #733 | 8 KB |
+| **554** | [`js/draftpreview.js`](../js/draftpreview.js) | Preview Website: this tab shows the designer's own unpublished drafts, with a bar to go back or close; visitors never see them | #535 #615 #1066 | 4 KB |
 
 ## 6 · JAVASCRIPT — PUBLIC PAGE CODE (600–699) — folder js/pages/
 
@@ -289,7 +290,7 @@ One file per group of public pages.
 | **730** | [`js/admin/collaborators.js`](../js/admin/collaborators.js) | Collaboration Management: profiles, story, photographs, rename & merge categories | #320 | 11.0 KB |
 | **731** | [`js/admin/students.js`](../js/admin/students.js) | Student Community: review work, moderate, students, modes, suspend | #321 | 14.2 KB |
 | **732** | [`js/admin/bills.js`](../js/admin/bills.js) | GST & Invoice: bills (type first, draft, issue, cancel, copy), HSN/SAC codes, CSV import | #322 | 33.2 KB |
-| **733** | [`js/admin/design.js`](../js/admin/design.js) | Design Studio of every page: section and element panels in ten groups, preview in any width with own settings per screen, AI assistant, draft/publish, versions | #323 #753 #754 #552 #553 | 110 KB |
+| **733** | [`js/admin/design.js`](../js/admin/design.js) | Design Studio of every page: section and element panels in ten groups, preview in any width with own settings per screen, copy/paste, templates, autosaved drafts, AI assistant, publish, versions | #323 #753 #754 #755 #552 #553 #1066 | 133 KB |
 | **734** | [`js/admin/colorpicker.js`](../js/admin/colorpicker.js) | Full colour picker (HSB square, HEX/RGB/HSL, opacity, palettes, recent colours) | #733 | 11.5 KB |
 | **735** | [`js/admin/consultants.js`](../js/admin/consultants.js) | Consultants: profile, services they lead, staff account, daily limit, automatic assignment | #324 | 4.6 KB |
 | **736** | [`js/admin/structure.js`](../js/admin/structure.js) | Site structure: main headings, subheadings, menu, publish, reorder | #325 | 8 KB |
@@ -311,6 +312,7 @@ One file per group of public pages.
 | **752** | [`js/admin/accounts.js`](../js/admin/accounts.js) | Accounts & GST returns: overview, expenses and purchase bills (documents, ITC review, CSV import), GSTR-2B upload and matching, sales register, GST summary and GSTR-1 file, income-tax records, exports, log | #337 #1062 | 47 KB |
 | **753** | [`js/admin/designfields.js`](../js/admin/designfields.js) | Design Studio form fields and the ten folding groups of its panels | #733 #754 | 6 KB |
 | **754** | [`js/admin/blocks.js`](../js/admin/blocks.js) | Design Studio panel: background layers, borders, arrangement, added content (add, edit, copy, order, remove) | #733 #753 #552 | 26 KB |
+| **755** | [`js/admin/blockkit.js`](../js/admin/blockkit.js) | Design Studio: copy, cut, paste and templates of blocks and sections, copying a look, a copy of the page's own blocks | #733 #754 #1066 | 16 KB |
 
 ## 8 · PICTURES, LOGOS, FONTS, VIDEO (800–899) — folder assets/
 
@@ -461,6 +463,7 @@ Runs on Supabase, not on the website host. Change only if you know SQL/Deno.
 | **972** | [`database/mysql/advance.sql`](../database/mysql/advance.sql) | Advance homepage pop-up posts (title, text, picture, link, priority, dates) | #1060 | 1.5 KB |
 | **973** | [`database/mysql/finance.sql`](../database/mysql/finance.sql) | Accounts & GST returns: expenses, GSTR-2B lines, income-tax records, return status | #1062 | 7 KB |
 | **974** | [`database/mysql/pages.sql`](../database/mysql/pages.sql) | Pages created in the Design Studio: site_pages (draft, published, deleted) | #1065 | 1 KB |
+| **975** | [`database/mysql/designtools.sql`](../database/mysql/designtools.sql) | Design Studio: each person's working drafts (autosave) and saved templates | #1066 | 2 KB |
 
 ## 10 · TOOLS, GUIDES, SITE FILES (930–999)
 
@@ -558,6 +561,7 @@ Runs on Hostinger beside the pages and replaces Supabase. Secrets are never in t
 | **1063** | [`api/lib/Security.php`](../api/lib/Security.php) | API: security event log (failed sign-ins masked, lock-outs with admin alert, password/passkey changes, blocked page content reports via functions/v1/csp-report) | #1029 #1005 | 7 KB |
 | **1064** | [`api/restore-check.php`](../api/restore-check.php) | Backup restore test (command line only): loads the newest backup into a scratch database, compares every table with live (rows + checksum), then empties the scratch database | #1034 | 6 KB |
 | **1065** | [`api/lib/Pages.php`](../api/lib/Pages.php) | API: pages created in the Design Studio (functions/v1/pages: create, rename, publish, duplicate, delete, restore) | #974 #551 | 9 KB |
+| **1066** | [`api/lib/Studio.php`](../api/lib/Studio.php) | API: Design Studio working drafts and block templates (functions/v1/studio) | #975 #733 #755 | 11 KB |
 
 ## Uploading changes to GitHub
 

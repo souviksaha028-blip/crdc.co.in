@@ -6,15 +6,15 @@
    This page shows one of them: its name and short description in the heading,
    and every section added to it in the Design Studio. A page that is not
    published (or was deleted) shows "not found" to visitors; inside the Design
-   Studio's preview it is shown so it can be designed before it is published.
+   Studio's preview (or its Preview website) it is shown so it can be designed before it is published.
    ========================================================================== */
 import { $, esc, url, qs } from '../components.js';
 import { invoke } from '../database.js';
-import { liveDesign } from '../design.js';
+import { liveDesign, draftTab } from '../design.js';
 
 export async function render() {
   const slug = (qs('p') || '').toLowerCase();
-  const preview = new URLSearchParams(location.search).has('design-preview') && window.parent !== window;
+  const preview = (new URLSearchParams(location.search).has('design-preview') && window.parent !== window) || draftTab();
   const main = $('#main');
   let page = null;
   if (/^[a-z0-9][a-z0-9-]{0,59}$/.test(slug)) page = (await invoke('pages', { action: 'get', slug, preview }).catch(() => null))?.page || null;

@@ -3377,4 +3377,54 @@ await step('Design Studio blocks: added content, background layers and box setti
   ok(await boss.from('site_settings').delete().eq('key', key));
 });
 
+await step('Design Studio drafts: private to each person, never visible to visitors, two devices cannot overwrite each other unseen, cleaned like a published design', async () => {
+  const studio = (c, body) => c.functions.invoke('studio', { body }); const key = 'design:contact';
+  const design = (size) => ({ v: 2, sections: [{ id: 'hero', type: 'builtin', key: 'hero' }, { id: 'listing', type: 'builtin', key: 'listing' }], edits: [{ sec: 'hero', sel: 'div.wrap > h1', one: true, s: { size, evil: 'x' } }] });
+  await denied(studio(anon, { action: 'draft_get', page: 'contact' }), 'signed out'); await denied(studio(alice, { action: 'draft_get', page: 'contact' }), 'a visitor account');
+  ok(await manage(boss, { action: 'update', user_id: ninaId, category: 'design', actions: ['design.view'] }));
+  assert.equal(ok(await studio(nina, { action: 'draft_get', page: 'contact' })).draft, null); await denied(studio(nina, { action: 'draft_save', page: 'contact', data: design(40), version: null }), 'viewing is not editing');
+  ok(await manage(boss, { action: 'update', user_id: ninaId, category: 'design', actions: ['design.view', 'design.edit'] }));
+  await denied(studio(boss, { action: 'draft_get', page: 'no-such-page' })); await denied(studio(boss, { action: 'draft_save', page: 'contact', version: null }), 'nothing to save');
+  const before = ok(await studio(boss, { action: 'draft_get', page: 'contact' }));
+  const one = ok(await studio(boss, { action: 'draft_save', page: 'contact', data: design(40), version: null, base_hash: before.live_hash })); assert.deepEqual([one.version, one.stale], [1, false]);
+  assert.equal((await anon.from('site_settings').select('value').eq('key', key).maybeSingle()).data, null, 'the website has not changed');
+  for (const t of ['design_drafts', 'design_templates']) for (const c of [anon, alice, nina]) { const r = await c.from(t).select('*'); assert.ok(r.error || r.data.length === 0, `${t} is not readable from outside`); }
+  const got = ok(await studio(boss, { action: 'draft_get', page: 'contact' })).draft; assert.deepEqual(got.data.edits[0].s, { size: 40 }, 'checked values only');
+  assert.equal(ok(await studio(nina, { action: 'draft_get', page: 'contact' })).draft, null, 'nobody sees the draft of another person');
+  assert.equal(ok(await studio(nina, { action: 'draft_save', page: 'contact', data: design(20), version: null })).version, 1);
+  // a second device
+  assert.equal(ok(await studio(boss, { action: 'draft_save', page: 'contact', data: design(41), version: 1 })).version, 2);
+  const late = ok(await studio(boss, { action: 'draft_save', page: 'contact', data: design(42), version: 1 })); assert.equal(late.conflict, true); assert.equal(late.draft.data.edits[0].s.size, 41, 'nothing is overwritten');
+  assert.equal(ok(await studio(boss, { action: 'draft_save', page: 'contact', data: design(43), version: null })).conflict, true);
+  assert.equal(ok(await studio(boss, { action: 'draft_save', page: 'contact', data: design(42), version: 1, force: true })).version, 3, 'unless the person chooses to');
+  assert.deepEqual(ok(await studio(boss, { action: 'draft_list' })).drafts.map((x) => x.design), ['contact']);
+  // published in the meantime
+  ok(await boss.from('site_settings').upsert({ key, value: design(60) })); assert.equal(ok(await studio(boss, { action: 'draft_get', page: 'contact' })).draft.stale, true);
+  assert.equal(ok(await studio(boss, { action: 'draft_get', page: 'contact' })).draft.data.edits[0].s.size, 42, 'publishing never touches a draft');
+  ok(await studio(boss, { action: 'draft_drop', page: 'contact' })); assert.equal(ok(await studio(boss, { action: 'draft_get', page: 'contact' })).draft, null);
+  assert.equal(ok(await studio(boss, { action: 'draft_save', page: 'contact', data: design(44), version: 3 })).conflict, true, 'thrown away elsewhere: asked first');
+  assert.equal(ok(await studio(nina, { action: 'draft_get', page: 'contact' })).draft.data.edits[0].s.size, 20, 'the other person keeps theirs');
+  ok(await studio(nina, { action: 'draft_drop', page: 'contact' })); ok(await boss.from('site_settings').delete().eq('key', key));
+});
+
+await step('Design Studio templates: blocks and sections kept for any page, plain checked values, changed only by their maker or the administrator, restored after deleting', async () => {
+  const studio = (c, body) => c.functions.invoke('studio', { body });
+  const block = { v: 2, sections: [{ id: 't1', type: 'text' }], items: [{ id: 'ibox01', type: 'box', sec: 't1' }, { id: 'ihead1', type: 'heading', sec: 't1', in: 'ds-item.it-ibox01', text: 'Visit <b>us</b>' }, { id: 'ibtn01', type: 'button', sec: 't1', in: 'ds-item.it-ibox01', label: 'Go', href: 'javascript:alert(1)' }],
+    edits: [{ sec: 't1', sel: 'ds-item.it-ibox01', one: true, s: { bg: '#112233', pt: 9999 }, bg: { layers: [{ type: 'color', color: '#445566' }] } }] };
+  await denied(studio(alice, { action: 'templates' })); await denied(studio(nina, { action: 'template_save', name: ' ', kind: 'block', data: block }), 'a name'); await denied(studio(nina, { action: 'template_save', name: 'X', kind: 'page', data: block }));
+  await denied(studio(nina, { action: 'template_save', name: 'X', kind: 'block', data: { ...block, items: [] } }), 'nothing in it');
+  await denied(studio(nina, { action: 'template_save', name: 'X', kind: 'section', data: { v: 2, sections: [{ id: 'hero', type: 'builtin', key: 'hero' }] } }), 'a page’s own section is not a template');
+  const t = ok(await studio(nina, { action: 'template_save', name: '  Visit   us ', kind: 'block', data: block })).template; assert.deepEqual([t.name, t.kind, t.types], ['Visit us', 'block', ['box', 'heading', 'button']]);
+  const full = ok(await studio(boss, { action: 'template_get', id: t.id })).template; assert.equal(full.data.items[2].href, undefined, 'no script links'); assert.equal(full.data.items[1].in, 'ds-item.it-ibox01'); assert.ok(full.data.edits[0].s.pt <= 500); assert.equal(full.data.edits[0].bg.layers.length, 1);
+  const b = ok(await studio(boss, { action: 'template_save', name: 'Band', kind: 'section', data: { v: 2, sections: [{ id: 'text-abc', type: 'text', content: { title: 'Hello' }, locked: true }], items: [], edits: [] } })).template; assert.equal(b.section, 'text'); assert.equal(ok(await studio(boss, { action: 'template_get', id: b.id })).template.data.sections[0].locked, false);
+  assert.deepEqual(ok(await studio(nina, { action: 'templates' })).templates.map((x) => [x.name, x.may_change]), [['Band', false], ['Visit us', true]]);
+  for (const action of ['template_rename', 'template_delete', 'template_restore']) await denied(studio(nina, { action, id: b.id, name: 'Mine' }), `${action} of someone else's`);
+  assert.equal(ok(await studio(nina, { action: 'template_rename', id: t.id, name: 'Visit CRDC' })).template.name, 'Visit CRDC');
+  ok(await studio(boss, { action: 'template_delete', id: t.id })); await denied(studio(nina, { action: 'template_get', id: t.id }));
+  const after = ok(await studio(nina, { action: 'templates' })); assert.deepEqual([after.templates.length, after.deleted.map((x) => x.name)], [1, ['Visit CRDC']]);
+  ok(await studio(nina, { action: 'template_restore', id: t.id })); assert.equal(ok(await studio(nina, { action: 'templates' })).templates.length, 2);
+  for (const id of [t.id, b.id]) ok(await studio(boss, { action: 'template_delete', id }));
+  ok(await manage(boss, { action: 'update', user_id: ninaId, category: 'design', actions: [] })); await denied(studio(nina, { action: 'templates' }), 'permission taken away');
+});
+
 console.log(`${passed} checks passed`);

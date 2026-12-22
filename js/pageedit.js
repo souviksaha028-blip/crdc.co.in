@@ -200,8 +200,14 @@ function pathOf(el, sec, nth) {
   for (let x = el; x && x !== sec; x = x.parentElement) parts.unshift(step(x, nth));
   return parts.join(' > ');
 }
-function find(t) {
-  const sec = $(`[data-ds="${CSS.escape(t.sec)}"]`);
+/** The name of a section's content part, where js/blocks.js draws what is added to the section itself ('' = the section). */
+export function contentPath(id, doc) {
+  const sec = doc.querySelector(`[data-ds="${CSS.escape(id)}"]`); const wrap = sec && [...sec.children].filter((c) => c.matches('.wrap')).at(-1);
+  return wrap ? pathOf(wrap, sec, true) : '';
+}
+/** The element a name points at. doc: the studio looks into the preview from outside. */
+export function find(t, doc = document) {
+  const sec = doc.querySelector(`[data-ds="${CSS.escape(t.sec)}"]`);
   if (!sec) return null;
   try { return sec.querySelector(`:scope > ${t.sel}`); } catch { return null; }
 }
@@ -345,6 +351,9 @@ function onKey(e) {
     if (e.key === 'Escape') { e.preventDefault(); finishText(false); }
     else if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); finishText(true); }
     return;
+  }
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && ['z', 'y', 's', 'c', 'x', 'v', 'd'].includes(e.key.toLowerCase()) && !e.target.closest?.('input, textarea, select')) {   // undo, save, copy… belong to the studio
+    e.preventDefault(); state.post({ type: 'crdc-design-key', key: e.key.toLowerCase(), shift: e.shiftKey }); return;
   }
   if (!state.sel || e.target.closest('input, textarea, select')) return;
   if (locked(state.sel) && /^Arrow|^Delete$|^Backspace$/.test(e.key)) { e.preventDefault(); state.post({ type: 'crdc-design-note', text: 'This item is locked. Unlock it in its settings to move, resize or hide it.' }); return; }

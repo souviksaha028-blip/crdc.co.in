@@ -542,6 +542,9 @@ function designCssFile() {
   return cssReady;
 }
 
+/** Is this tab a preview of drafts (Design Studio → Preview website)? */
+export const draftTab = () => { try { return window.parent === window && (new URLSearchParams(location.search).has('draft-preview') || !!sessionStorage.getItem('crdc-draft-preview')); } catch { return false; } };
+
 /**
  * Draw a page's published design (homepage, Artwork page, Gallery page). Inside the design editor's preview
  * (the page opened with ?design-preview in the editor's frame) the editor sends the design being edited instead.
@@ -559,7 +562,9 @@ export function liveDesign(page = 'home', { after = () => {} } = {}) {
   }
   const preview = new URLSearchParams(location.search).has('design-preview') && window.parent !== window;
   if (!preview) {
-    import('./database.js').then(({ getSetting }) => getSetting(def.key))
+    // Preview Website (js/draftpreview.js): this tab shows the designer's own unpublished draft instead
+    const drafts = draftTab() ? import('./draftpreview.js').then((m) => m.draftDesign(page, def.key)) : Promise.resolve(null);
+    drafts.then((d) => d || import('./database.js').then(({ getSetting }) => getSetting(def.key)))
       .then(async (d) => { if (hasDesign(d)) await designCssFile(); applyDesign(d); after(); }).catch((e) => console.warn('[crdc] design', e.message));
     return;
   }

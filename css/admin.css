@@ -481,6 +481,13 @@ div.bl-totals .tb-totals .grand td { border-top: 1px solid var(--ink, #1d2326); 
 .ds-scr { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .6rem; border: 1px solid var(--line); background: var(--marble); padding: .3rem .5rem; }
 .ds-scr.is-on { border-color: #2f6fdf; box-shadow: inset 3px 0 0 #2f6fdf; }
 .ds-scr .ds-name { flex: 1 1 150px; }
+.ds-kit { display: flex; flex-wrap: wrap; gap: .35rem; margin: .5rem 0; }
+.ds-kit .btn { padding: .45rem .7rem; letter-spacing: .04em; text-transform: none; font-size: .8rem; }
+@media (pointer: coarse) { .ds-kit .btn { min-height: 44px; } }
+.ds-kit .is-ready { border-color: #2f6fdf; color: #2f6fdf; }
+.ds-tpl { display: grid; gap: .4rem; border: 1px solid var(--line); background: var(--marble); padding: .6rem .7rem; }
+.ds-tpl > div:first-child { display: grid; }
+.studio [data-state].is-bad { color: #9a3e2d; font-weight: 600; }
 .ds-checks { display: flex; flex-wrap: wrap; gap: .2rem .9rem; }
 .studio-stage { position: relative; overflow: hidden; background: #e9e5dc; border: 1px solid var(--line); padding: 12px; }
 .studio-device { transform-origin: top left; background: #fff; box-shadow: 0 10px 40px -18px rgba(13, 21, 48, .5); margin: 0 auto; }
@@ -721,6 +728,7 @@ body.printing { overflow: hidden; }
   .studio .studio-bar { flex-wrap: nowrap; overflow-x: auto; padding-bottom: .4rem; scrollbar-width: thin; }
   .studio .studio-bar > * { flex: 0 0 auto; }
   .studio .studio-bar .studio-grow { display: none; }
+  .studio .studio-bar [data-state]:not(:empty) { order: -1; position: sticky; left: 0; z-index: 1; width: 7.5rem; padding: .3rem .4rem .3rem 0; background: var(--paper, #f6f2ea); font-size: .72rem; line-height: 1.25; }   /* always in view: is my work saved? */
   .studio .studio-body, .studio.is-full .studio-body { display: flex; flex-direction: column; flex: 1; min-height: 0; height: auto; padding-bottom: var(--sheet); }
   .studio .studio-view { flex: 1; }
   .studio .studio-stage { flex: 1; height: auto; min-height: 120px; padding-left: 50px; }

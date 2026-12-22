@@ -152,7 +152,7 @@ final class Pages
     }
 
     /** Design key of a design id (home, about, page:<slug>…), or null when it is not a page. */
-    private static function keyOf(string $from): ?string
+    public static function keyOf(string $from): ?string
     {
         $key = $from === 'home' ? Design::KEY : 'design:' . $from;
         return Design::isKey($key) ? $key : null;

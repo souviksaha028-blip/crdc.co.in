@@ -45,6 +45,7 @@ final class Functions
             'design' => Design::route($cfg),
             'structure' => Structure::route(),
             'pages' => Pages::route(),
+            'studio' => Studio::route(),
             'stats' => Stats::route(),
             'gallery' => Gallery::route(),
             'commission' => Commission::route(),

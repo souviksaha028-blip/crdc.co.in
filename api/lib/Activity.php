@@ -105,7 +105,7 @@ final class Activity
         $m = Http::method();
         if ($area === 'storage' && in_array($m, ['POST', 'PUT', 'DELETE'], true)) {
             self::log(['action' => $m === 'DELETE' ? 'file.remove' : 'upload', 'section' => 'files', 'entity' => 'file', 'entity_id' => self::filePath($path)]);
-        } elseif ($area === 'functions' && $m === 'POST' && !in_array($path, ['my-access', 'drafts', 'review', 'activity'], true)) {
+        } elseif ($area === 'functions' && $m === 'POST' && !in_array($path, ['my-access', 'drafts', 'review', 'activity', 'studio'], true)) {   // these write their own entries (saving a draft while working is not one)
             $b = Http::json();
             self::log(['action' => 'function', 'section' => self::functionSection($path), 'entity' => $path,
                 'detail' => array_filter(['action' => is_string($b['action'] ?? null) ? $b['action'] : null, 'type' => is_string($b['type'] ?? null) ? $b['type'] : null])]);
