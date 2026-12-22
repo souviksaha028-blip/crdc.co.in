@@ -815,3 +815,5 @@ body[data-hero="dark"] .site-header:not(.is-solid) .site-search .search-bar .btn
 .addr-map-box:focus-visible { outline: 2px solid var(--gold); }
 @media (max-width: 600px) { .addr-map-box { height: 260px; } }
 .addr [hidden] { display: none !important; }
+/* A created page's heading: no small heading or text line when it has none */
+.page-hero [data-hero-eyebrow]:empty, .page-hero [data-hero-lede]:empty { display: none; }

@@ -44,6 +44,7 @@ final class Functions
             'ai' => Ai::route($cfg),
             'design' => Design::route($cfg),
             'structure' => Structure::route(),
+            'pages' => Pages::route(),
             'stats' => Stats::route(),
             'gallery' => Gallery::route(),
             'commission' => Commission::route(),

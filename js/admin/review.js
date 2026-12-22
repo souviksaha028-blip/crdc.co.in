@@ -43,7 +43,7 @@ export function editorUrl(r) {
     case 'collaborators': return `admin/collaborators.html?${q}`;
     case 'services': case 'service_categories': return `admin/pricing.html?${q}`;
     case 'courses': return `admin/courses.html?${q}`;
-    case 'site_settings': return r.target_id === 'design:home' ? `admin/design.html?${q}` : /^design:(artworks|gallery)$/.test(r.target_id) ? `admin/design.html?page=${r.target_id.slice(7)}&${q}` : r.target_id === 'typography' ? `admin/fonts.html?${q}` : `admin/settings.html?${q}`;
+    case 'site_settings': return r.target_id === 'design:home' ? `admin/design.html?${q}` : /^design:[a-z0-9:-]+$/.test(r.target_id) ? `admin/design.html?page=${encodeURIComponent(r.target_id.slice(7))}&${q}` : r.target_id === 'typography' ? `admin/fonts.html?${q}` : `admin/settings.html?${q}`;
     case 'import': return 'admin/settings.html';
     default: return null;
   }

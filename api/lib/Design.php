@@ -35,6 +35,17 @@ final class Design
      */
     public const PAGES = ['design:home' => 'home', 'design:artworks' => 'artworks', 'design:gallery' => 'gallery', 'design:studio' => 'studio'];
     public const PAGE_BUILTIN = ['artworks' => ['hero', 'listing'], 'gallery' => ['hero', 'listing'], 'studio' => ['hero', 'space', 'process', 'motion', 'works', 'people', 'visit']];
+    /**
+     * Every other public page (Design Studio upgrade, Phase 1): design key 'design:<page>', with its heading ('hero') and
+     * its content ('listing': what the page draws from its records and forms, restyled and moved but never hidden or
+     * rewritten). Keep in step with js/sitepages.js. Pages the administrator creates are 'design:page:<slug>' (site_pages),
+     * with only a heading of their own.
+     */
+    public const SITE_PAGES = ['about', 'founding-story', 'founder', 'timeline', 'education', 'consultancy', 'conservation', 'materials', 'fellowship',
+        'collaborations', 'commissions', 'contact', 'faq', 'privacy', 'exhibitions', 'publications', 'journal', 'research', 'concepts', 'encyclopedia',
+        'library', 'interviews', 'collaborators', 'students', 'topic', 'search', 'artwork', 'post', 'concept', 'research-project', 'service', 'collaborator',
+        'student', 'student-work', 'guardian', 'booking', 'client-booking', 'cart', 'checkout', 'pay', 'payment-process'];
+    public const CUSTOM_PREFIX = 'design:page:';
     /** Builtin sections that always stay visible (the page's records). */
     private const NEVER_HIDDEN = ['listing'];
     /** The homepage sections that exist in index.html, in their order there (the master plan's order since Phase 2). */
@@ -89,19 +100,40 @@ final class Design
     /** A design settings key ('design:home', 'design:artworks'…), or false. */
     public static function isKey(string $key): bool
     {
-        return isset(self::PAGES[$key]);
+        if (isset(self::PAGES[$key])) return true;
+        if (str_starts_with($key, self::CUSTOM_PREFIX)) {
+            $slug = substr($key, strlen(self::CUSTOM_PREFIX));
+            return Pages::validSlug($slug) && (bool) Db::value("SELECT 1 FROM site_pages WHERE slug = ? AND status <> 'deleted'", [$slug]);
+        }
+        return str_starts_with($key, 'design:') && in_array(substr($key, 7), self::SITE_PAGES, true);
     }
 
-    /** The page a design key belongs to. */
+    /** The page a design key belongs to: home, artworks, gallery, studio, a public page's name, or page:<slug>. */
     public static function pageOf(string $key): string
     {
-        return self::PAGES[$key] ?? 'home';
+        if (isset(self::PAGES[$key])) return self::PAGES[$key];
+        return str_starts_with($key, 'design:') ? substr($key, 7) : 'home';
     }
 
     /** The page's own sections. */
     public static function builtinOf(string $page): array
     {
-        return self::PAGE_BUILTIN[$page] ?? self::BUILTIN;
+        if ($page === 'home') return self::BUILTIN;
+        if (isset(self::PAGE_BUILTIN[$page])) return self::PAGE_BUILTIN[$page];
+        if (str_starts_with($page, 'page:')) return ['hero'];
+        return ['hero', 'listing'];
+    }
+
+    /** A design's name for lists and the activity log. */
+    public static function label(string $key): string
+    {
+        return match ($key) {
+            self::KEY => 'Homepage design',
+            'design:artworks' => 'Artwork page design',
+            'design:gallery' => 'Gallery page design',
+            'design:studio' => 'Chitrankan Studio page design',
+            default => str_starts_with($key, self::CUSTOM_PREFIX) ? 'Design of the page “' . substr($key, strlen(self::CUSTOM_PREFIX)) . '”' : 'Design of the ' . substr($key, 7) . ' page',
+        };
     }
 
     private static function section(mixed $s, array $builtin = self::BUILTIN): ?array

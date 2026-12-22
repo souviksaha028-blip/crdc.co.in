@@ -714,6 +714,23 @@ body.dce-open { overflow: hidden; }
 /* Edit Page Design: page picker in the studio bar, link from Artwork Management and Gallery */
 .studio-page { display: inline-flex; align-items: center; gap: .4rem; }
 .studio-page select { padding: .3rem .5rem; }
+/* Design Studio: the page panel (every page of the website, created pages) */
+.ds-pages-pane > .flex { margin: .4rem 0 .8rem; }
+.ds-pages-pane input[type=search] { flex: 1 1 10rem; min-width: 0; padding: .4rem .6rem; }
+.ds-pages-group { border-top: 1px solid var(--line, #ddd); padding: .5rem 0; }
+.ds-pages-group > summary { cursor: pointer; font-weight: 600; font-size: .9rem; padding: .2rem 0; }
+.ds-pages { list-style: none; margin: .3rem 0 0; padding: 0; display: grid; gap: .15rem; }
+.ds-page { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .5rem; padding: .35rem .5rem; border-radius: 6px; border-left: 3px solid transparent; }
+.ds-page:hover { background: rgba(13, 21, 48, .05); }
+.ds-page.is-current { background: rgba(47, 111, 223, .10); border-left-color: #2f6fdf; }
+.ds-page.is-current .ds-page-link > span:first-child::after { content: " · editing now"; font-weight: 400; font-size: .78rem; color: #2f6fdf; }
+.ds-page-link { flex: 1 1 12rem; min-width: 0; display: flex; flex-direction: column; text-decoration: none; color: inherit; }
+.ds-page-link > span:first-child { font-weight: 500; }
+.ds-page-link small { font-size: .72rem; overflow-wrap: anywhere; }
+.ds-page-link .badge { align-self: flex-start; margin-top: .2rem; }
+.ds-page-tools { display: flex; flex-wrap: wrap; gap: .25rem; }
+.ds-page-tools .btn { padding: .2rem .5rem; font-size: .74rem; }
+.studio-page strong { font-weight: 600; }
 .admin-tabs a.admin-tab-design { margin-left: auto; color: var(--midnight); }
 .admin-tabs a.admin-tab-design::after { content: " →"; }
 /* Edit directly on the page: full screen studio */

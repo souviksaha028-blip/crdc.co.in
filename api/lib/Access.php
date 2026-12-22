@@ -340,6 +340,7 @@ final class Access
     public static function settingGuard(string $key): ?array
     {
         if (isset(self::EXTRA_KEYS[$key])) return self::EXTRA_KEYS[$key];
+        if (Design::isKey($key)) return ['design', 'edit'];   // every page's design (Design Studio)
         $c = self::settingCat($key);
         return $c === null ? null : [$c, 'edit'];
     }

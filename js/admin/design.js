@@ -16,20 +16,34 @@ import { $, $$, esc, url, toast, showError, confirmDialog, dialog } from '../com
 import { getSetting, saveSetting, invoke, listArtworkCategories, listArtworkSeries } from '../database.js';
 import { ctx, area, setActions } from './shell.js';
 import { drafts, review, usesDrafts, openDraft, draftBar, draftButtons, wireDraft, historyPanel, statusPill, logVisit } from './review.js';
-import { PAGES, NEVER_HIDDEN, builtinsOf, FEEDS, TYPES, SURFACES, defaultDesign, sectionLabel as label0, isColor, safeUrl } from '../design.js';
+import { PAGES, NEVER_HIDDEN, builtinsOf, pageDef, FEEDS, TYPES, SURFACES, defaultDesign, sectionLabel as label0, isColor, safeUrl } from '../design.js';
+import { GROUPS, SITE_PAGES, isCustomId } from '../sitepages.js';
 import { openColorPicker, contrast } from './colorpicker.js';
 import { fontChoices } from '../typography.js';
 
-/** Which page is being designed: the homepage, or (Edit Page Design) the Artwork or Gallery page. */
-const PAGE = PAGES[new URLSearchParams(location.search).get('page')] ? new URLSearchParams(location.search).get('page') : 'home';
-const P = PAGES[PAGE];
-const HOME = PAGE === 'home';
-const KEY = P.key;
-const LOCAL = HOME ? 'crdc-design-work' : `crdc-design-work:${PAGE}`;
+/**
+ * Which page is being designed (?page=…): the homepage, any other public page (js/sitepages.js), or a page created
+ * here (page:<address>). Set by render() once a created page's name is known.
+ */
+const ASKED = new URLSearchParams(location.search).get('page') || 'home';
+let PAGE = 'home';
+let P = PAGES.home;
+let HOME = true;
+let KEY = P.key;
+let LOCAL = 'crdc-design-work';
 const sectionLabel = (s) => label0(s, PAGE);
 /** "Homepage section" / "Artwork page section" */
-const OWN = `${P.name} section`;
-const pageName = P.name.toLowerCase();
+let OWN = `${P.name} section`;
+let pageName = P.name.toLowerCase();
+function choosePage(id, created) {
+  PAGE = id; P = pageDef(id, created); HOME = id === 'home'; KEY = P.key;
+  LOCAL = HOME ? 'crdc-design-work' : `crdc-design-work:${PAGE}`;
+  OWN = `${P.name} section`; pageName = P.custom ? `page “${P.name}”` : P.name.toLowerCase();
+}
+/** The address of a page in the studio. */
+const studioUrl = (id) => url(`admin/design.html${id === 'home' ? '' : `?page=${encodeURIComponent(id)}`}`);
+/** The page frame's address with ?design-preview added. */
+const previewSrc = (file) => `${url(file)}${file.includes('?') ? '&' : '?'}design-preview=1`;
 const neverHidden = (s) => !HOME && s.type === 'builtin' && NEVER_HIDDEN.includes(s.key);
 const DEVICES = { desktop: [1366, 'Desktop'], tablet: [834, 'Tablet'], mobile: [390, 'Mobile'] };
 const THEME_COLORS = [['bg', 'Page background'], ['heading', 'Headings'], ['text', 'Body text'], ['muted', 'Quiet text'], ['accent', 'Accent (numbers, small marks)'],
@@ -49,6 +63,14 @@ const HERO_DEFAULT = {
   gallery: { eyebrow: 'Gallery', title: 'Surfaces, close enough to touch.', text: 'Select any image to view it full screen.' },
   studio: { eyebrow: 'Chitrankan Studio', title: 'Inside the studio.', text: 'The space, the process, the surfaces and the people at work.' },
 };
+/** The heading as the page shows it before any design (read from the preview frame, same site). */
+function frameHero() {
+  try {
+    const doc = $('[data-frame]')?.contentDocument; const hero = doc?.querySelector('.page-hero'); if (!hero) return {};
+    const t = (sel) => hero.querySelector(sel)?.dataset.dsOrig ?? hero.querySelector(sel)?.textContent.trim() ?? '';
+    return { eyebrow: t('[data-hero-eyebrow]'), title: t('[data-hero-title]'), text: t('[data-hero-lede]') };
+  } catch { return {}; }
+}
 const clone = (v) => JSON.parse(JSON.stringify(v));
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const get = (o, path) => path.split('.').reduce((x, k) => (x == null ? undefined : x[k]), o);
@@ -65,6 +87,7 @@ const newId = (type) => `${type}-${Math.random().toString(36).slice(2, 8)}`;
 const S = {
   live: null, work: null, rev: null, reviewing: null, selected: null, device: 'desktop', tab: 'sections', sub: 'content',
   undo: [], redo: [], removed: [], frameReady: false, proposal: null, showing: 'work', ai: null,
+  pages: null, pageFilter: '',
 };
 const canEdit = () => ctx.isAdmin() || ctx.can('design.edit');
 const canMediaHere = () => ctx.isAdmin() || ctx.can('design.media');
@@ -76,6 +99,13 @@ const sec = () => S.work.sections.find((s) => s.id === S.selected) || null;
 
 // ================================================================= render --
 export async function render() {
+  // Created pages (and, for the administrator, the deleted ones): the page panel lists them with the built-in pages.
+  S.pages = await invoke('pages', { action: 'list' }).catch(() => ({ pages: [], deleted: [] }));
+  if (isCustomId(ASKED)) {
+    const mine = S.pages.pages.find((x) => `page:${x.slug}` === ASKED);
+    if (!mine) { area().innerHTML = `<p class="notice warn">This page does not exist any more. <a href="${studioUrl('home')}">Open the homepage design</a>.</p>`; return; }
+    choosePage(ASKED, mine);
+  } else choosePage(pageDef(ASKED) ? ASKED : 'home');
   logVisit(HOME ? 'admin/design.html' : `admin/design.html?page=${PAGE}`, 'design');
   if (!HOME) { document.title = `Edit Page Design: ${P.name} — CRDC`; const h = $('[data-admin-title]'); if (h) h.textContent = `Edit Page Design: ${P.name}`; }
   const [live, fonts] = await Promise.all([getSetting(KEY).catch(() => ({})), getSetting('fonts').catch(() => ({}))]);
@@ -112,7 +142,7 @@ export async function render() {
       <span class="small muted" data-state></span>
       <span class="studio-grow"></span>
       <button type="button" class="btn small ghost" data-full aria-pressed="false" title="Use the whole screen for the page">Full screen</button>
-      <label class="studio-page small">Page <select data-page-switch aria-label="Page to design">${Object.entries(PAGES).map(([k, x]) => `<option value="${k}" ${k === PAGE ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>
+      <button type="button" class="btn small ghost studio-page" data-show-pages title="Choose another page, or create one">Page: <strong>${esc(P.name)}</strong>${P.custom ? ` <span class="badge ${currentCustom()?.status === 'published' ? 'ok' : 'warn'}">${currentCustom()?.status === 'published' ? 'Published' : 'Draft'}</span>` : ''}</button>
       ${ctx.isAdmin() ? '<button type="button" class="btn small ghost" data-history>Version history</button>' : ''}
       <a class="btn small ghost" href="${url(P.file)}" target="_blank" rel="noopener">Open live ${esc(pageName)} ↗</a>
       <span data-main-actions class="flex"></span>
@@ -120,10 +150,10 @@ export async function render() {
     <div data-banner></div>
     <div class="studio-body">
       <aside class="studio-panel">
-        <div class="studio-tabs" role="tablist">${[['sections', 'Sections'], ['item', 'Selected item'], ['edit', 'Edit section'], ['theme', 'Colours & fonts'], ...(HOME ? [['ai', 'AI assistant']] : [])].map(([k, l]) => `<button type="button" role="tab" data-tab="${k}">${l}</button>`).join('')}</div>
+        <div class="studio-tabs" role="tablist">${[['pages', 'Pages'], ['sections', 'Sections'], ['item', 'Selected item'], ['edit', 'Edit section'], ['theme', 'Colours & fonts'], ...(HOME ? [['ai', 'AI assistant']] : [])].map(([k, l]) => `<button type="button" role="tab" data-tab="${k}">${l}</button>`).join('')}</div>
         <div class="studio-pane" data-pane></div>
       </aside>
-      <div class="studio-stage" data-stage><div class="studio-device" data-devicebox><iframe title="${esc(P.name)} preview" data-frame src="${url(P.file)}?design-preview=1"></iframe></div></div>
+      <div class="studio-stage" data-stage><div class="studio-device" data-devicebox><iframe title="${esc(P.name)} preview" data-frame src="${previewSrc(P.file)}"></iframe></div></div>
     </div></div>`;
 
   const frame = $('[data-frame]');
@@ -216,9 +246,102 @@ function draw() {
   $$('[data-tab]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === S.tab)));
   $$('[data-device]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.device === S.device)));
   const pane = $('[data-pane]');
-  pane.innerHTML = S.tab === 'sections' ? sectionsPane() : S.tab === 'item' ? itemPane() : S.tab === 'edit' ? editPane() : S.tab === 'theme' ? themePane() : aiPane();
+  pane.innerHTML = S.tab === 'pages' ? pagesPane() : S.tab === 'sections' ? sectionsPane() : S.tab === 'item' ? itemPane() : S.tab === 'edit' ? editPane() : S.tab === 'theme' ? themePane() : aiPane();
   banner(); actions(); state();
   if (!S.undo.length) S.undo.push(JSON.stringify(S.work));
+}
+
+// --------------------------------------------------------------- pages --
+/** The created page being designed (its record), or null. */
+function currentCustom() { return P.custom ? (S.pages?.pages || []).find((x) => `page:${x.slug}` === PAGE) || null : null; }
+
+/** Every page of the website, by group; the one being designed is marked. Created pages can be renamed, published, copied and deleted. */
+function pagesPane() {
+  const admin = ctx.isAdmin();
+  const q = S.pageFilter.trim().toLowerCase();
+  const hit = (name, extra = '') => !q || `${name} ${extra}`.toLowerCase().includes(q);
+  const row = (id, name, file, extra = '', tools = '') => `<li class="ds-page ${id === PAGE ? 'is-current' : ''}" ${id === PAGE ? 'aria-current="page"' : ''}>
+      <a href="${studioUrl(id)}" class="ds-page-link" data-open-page="${esc(id)}"><span>${esc(name)}</span><small class="muted">${esc(file)}</small>${extra}</a>
+      ${tools ? `<span class="ds-page-tools">${tools}</span>` : ''}</li>`;
+  const copyBtn = (id, name) => (admin ? `<button type="button" class="btn small ghost" data-page-copy="${esc(id)}" data-name="${esc(name)}" title="Make a new page with this page's design">Duplicate</button>` : '');
+  const groups = GROUPS.filter(([g]) => g !== 'custom').map(([g, label]) => {
+    const items = SITE_PAGES.filter((x) => x[3] === g && hit(x[2], x[1]));
+    if (!items.length) return '';
+    return `<details class="ds-pages-group" ${q || items.some(([id]) => id === PAGE) || g === 'main' ? 'open' : ''}><summary>${esc(label)} <span class="muted small">(${items.length})</span></summary>
+      <ul class="ds-pages">${items.map(([id, file, name]) => row(id, name, file, '', copyBtn(id, name))).join('')}</ul></details>`;
+  }).join('');
+  const mine = (S.pages?.pages || []).filter((x) => hit(x.title, x.slug));
+  const customList = mine.map((x) => row(`page:${x.slug}`, x.title, x.href, ` <span class="badge ${x.status === 'published' ? 'ok' : 'warn'}">${x.status === 'published' ? 'Published' : 'Draft'}</span>`,
+    admin ? `<button type="button" class="btn small ghost" data-page-rename="${esc(x.id)}">Rename</button>
+      <button type="button" class="btn small ghost" data-page-status="${esc(x.id)}" data-to="${x.status === 'published' ? 'draft' : 'published'}">${x.status === 'published' ? 'Unpublish' : 'Publish'}</button>
+      ${copyBtn(`page:${x.slug}`, x.title)}<button type="button" class="btn small ghost danger" data-page-delete="${esc(x.id)}">Delete</button>` : '')).join('');
+  const deleted = admin && S.pages?.deleted?.length ? `<details class="ds-pages-group"><summary>Deleted pages <span class="muted small">(${S.pages.deleted.length})</span></summary>
+      <ul class="ds-pages">${S.pages.deleted.map((x) => `<li class="ds-page"><span class="ds-page-link"><span>${esc(x.title)}</span><small class="muted">${esc(x.href)}</small></span>
+        <span class="ds-page-tools"><button type="button" class="btn small ghost" data-page-restore="${esc(x.id)}">Restore</button></span></li>`).join('')}</ul></details>` : '';
+  return `<div class="ds-pages-pane">
+    <p class="small muted">Every page of the website. Choose one to design it; changes apply only to that page. Sign-in windows and signed-in visitor & student pages are not listed.</p>
+    <div class="flex wrap-gap"><input type="search" data-page-filter placeholder="Find a page" value="${esc(S.pageFilter)}" aria-label="Find a page">
+      ${admin ? '<button type="button" class="btn small gold" data-page-new>+ New page</button>' : ''}</div>
+    <details class="ds-pages-group" open><summary>Your pages <span class="muted small">(${mine.length})</span></summary>
+      ${customList ? `<ul class="ds-pages">${customList}</ul>` : `<p class="small muted">${admin ? 'Pages you create appear here. Each starts as a draft with only a heading; add sections, then publish it and add it to the menu in Site structure.' : 'No pages have been created yet.'}</p>`}</details>
+    ${groups}${deleted}</div>`;
+}
+
+/** Name (and short description) of a page: a small form. */
+async function pageForm(title, page = {}) {
+  return dialog({ title, body: `<label class="field"><span>Page name</span><input name="title" maxlength="120" required value="${esc(page.title || '')}"></label>
+      <label class="field"><span>Short description (optional, shown under the heading and to search engines)</span><textarea name="description" rows="2" maxlength="300">${esc(page.description || '')}</textarea></label>
+      ${page.slug ? `<p class="small muted">Address: ${esc(page.href)} (it stays the same, so links keep working).</p>` : '<p class="small muted">The address is made from the name, e.g. page.html?p=summer-residency.</p>'}`,
+    actions: [{ label: 'Cancel', value: null, ghost: true }, { label: 'Save', validate: (d) => d.querySelector('[name=title]').reportValidity(),
+      collect: (d) => ({ title: d.querySelector('[name=title]').value.trim(), description: d.querySelector('[name=description]').value.trim() }) }] });
+}
+
+async function reloadPages() { S.pages = await invoke('pages', { action: 'list' }); draw(); }
+
+/** Page panel buttons: returns true when the click was one of them. */
+async function onPagesClick(t) {
+  if (t.closest('[data-show-pages]')) { S.tab = 'pages'; draw(); return true; }
+  if (t.closest('[data-page-new]')) {
+    const v = await pageForm('New page'); if (!v) return true;
+    const r = await invoke('pages', { action: 'create', ...v });
+    toast(`“${r.page.title}” was created as a draft. Add sections to it, then publish it.`, 'success');
+    location.href = studioUrl(r.page.design); return true;
+  }
+  const copy = t.closest('[data-page-copy]');
+  if (copy) {
+    const v = await pageForm(`Duplicate “${copy.dataset.name}”`, { title: `${copy.dataset.name} (copy)` }); if (!v) return true;
+    const r = await invoke('pages', { action: 'duplicate', from: copy.dataset.pageCopy, title: v.title });
+    if (v.description) await invoke('pages', { action: 'update', id: r.page.id, description: v.description });
+    toast(`“${r.page.title}” was created as a draft with a copy of the published design. What a built-in page shows from its records is not copied.`, 'success');
+    location.href = studioUrl(r.page.design); return true;
+  }
+  const ren = t.closest('[data-page-rename]');
+  if (ren) {
+    const page = S.pages.pages.find((x) => x.id === ren.dataset.pageRename);
+    const v = await pageForm(`Rename “${page.title}”`, page); if (!v) return true;
+    await invoke('pages', { action: 'update', id: page.id, ...v });
+    if (`page:${page.slug}` === PAGE) { location.reload(); return true; }
+    await reloadPages(); toast('Saved.', 'success'); return true;
+  }
+  const st = t.closest('[data-page-status]');
+  if (st) {
+    const r = await invoke('pages', { action: 'update', id: st.dataset.pageStatus, status: st.dataset.to });
+    toast(r.page.status === 'published' ? `“${r.page.title}” is published at ${r.page.href}. Its design is published with the Publish button. To show it in the menu, add it in Site structure.` : `“${r.page.title}” is a draft again: visitors no longer see it.`, 'success');
+    if (`page:${r.page.slug}` === PAGE) { location.reload(); return true; }
+    await reloadPages(); return true;
+  }
+  const del = t.closest('[data-page-delete]');
+  if (del) {
+    const page = S.pages.pages.find((x) => x.id === del.dataset.pageDelete);
+    if (!(await confirmDialog(`Delete “${page.title}”?`, 'Visitors will no longer see it. Its design is kept, and you can restore the page from “Deleted pages”.', 'Delete'))) return true;
+    await invoke('pages', { action: 'delete', id: page.id });
+    toast(`“${page.title}” was deleted.`, 'success');
+    if (`page:${page.slug}` === PAGE) { location.href = studioUrl('home'); return true; }
+    await reloadPages(); return true;
+  }
+  const res = t.closest('[data-page-restore]');
+  if (res) { const r = await invoke('pages', { action: 'restore', id: res.dataset.pageRestore }); toast(`“${r.page.title}” is back as a draft.`, 'success'); await reloadPages(); return true; }
+  return false;
 }
 
 function banner() {
@@ -325,7 +448,7 @@ function contentFields(s) {
   switch (s.type) {
     case 'builtin':
       if (!HOME && s.key === 'hero') {
-        const d = HERO_DEFAULT[PAGE] || {};
+        const d = HERO_DEFAULT[PAGE] || frameHero();
         return `${label}<p class="small">The heading at the top of the page. Leave a box empty to keep the wording shown in grey.</p>`
           + field('Small heading', input('content.eyebrow', c.eyebrow, `placeholder="${esc(d.eyebrow || '')}" maxlength="120"`))
           + field('Heading', input('content.title', c.title, `placeholder="${esc(d.title || '')}" maxlength="300"`))
@@ -335,6 +458,7 @@ function contentFields(s) {
           + field('Picture', select('content.fit', c.fit || 'cover', [['cover', 'Fill the space (edges may be cut)'], ['whole', 'Show the whole picture']]))
           + field('Keep in view', select('content.focus', c.focus || '', [['', 'As the page sets it'], ['top', 'Top (faces, heads)'], ['center', 'Middle'], ['bottom', 'Bottom']]), 'Which part of the picture stays visible when the edges are cut.');
       }
+      if (!HOME && !['artworks', 'gallery', 'studio'].includes(PAGE)) return `${label}<p class="small">${P.custom ? 'This page has only a heading of its own: everything else on it is the sections you add here.' : `What the ${esc(P.name)} page shows below its heading (its text, forms and records). Here you set its place, spacing, background, colours and fonts; you can also click any part of it in the preview to restyle it. Its wording comes from the page’s records and settings.`}</p>`;
       if (!HOME && PAGE === 'studio') return `${label}<p class="small">One part of the Chitrankan Studio page, with the studio photographs. Here you set its place, spacing, background, colours and fonts.</p>`;
       if (!HOME) return `${label}<p class="small">The ${PAGE === 'artworks' ? 'Founders’ Artwork categories, series and works' : 'gallery pictures and their filters'}, drawn from the records. Here you set its place, spacing, background, colours and fonts. What it shows is edited in ${PAGE === 'artworks' ? `<a href="${url('admin/artworks.html')}">Artwork Management</a>` : `<a href="${url('admin/gallery.html')}">Gallery</a>`}.</p>`;
       return `${label}<p class="small">This is one of the homepage’s own sections. Its wording and pictures are edited in ${ctx.isAdmin() || ctx.can('web_home.edit') ? `<a href="${url('admin/settings.html')}">Settings → Homepage</a>` : 'Settings → Homepage'}; here you set its place, spacing, background and colours.</p>`;
@@ -456,6 +580,7 @@ function wire() {
     const t = e.target;
     try {
       const tab = t.closest('[data-tab]'); if (tab) { S.tab = tab.dataset.tab; return draw(); }
+      if (await onPagesClick(t)) return;
       const dev = t.closest('[data-device]'); if (dev) { S.device = dev.dataset.device; draw(); fit(); return; }
       if (t.closest('[data-undo]')) return undo('undo');
       if (t.closest('[data-redo]')) return undo('redo');
@@ -547,7 +672,7 @@ function wire() {
   root.addEventListener('input', (e) => {
     const el = e.target;
     if (el.matches('[data-ai-prompt]')) { S.aiPrompt = el.value; return; }
-    if (el.matches('[data-page-switch]')) return;
+    if (el.matches('[data-page-filter]')) { S.pageFilter = el.value; draw(); const f = $('[data-page-filter]'); f.focus(); f.setSelectionRange(f.value.length, f.value.length); return; }
     const xy = el.closest('[data-xy]');
     if (xy) { set(sec(), path(xy.dataset.xy), `${$('[data-x]', xy).value}% ${$('[data-y]', xy).value}%`); return changed(); }
     if (el.dataset.tk) {
@@ -570,7 +695,6 @@ function wire() {
     changed();
   });
   root.addEventListener('change', (e) => {
-    if (e.target.matches('[data-page-switch]')) { location.href = url(`admin/design.html${e.target.value === 'home' ? '' : `?page=${e.target.value}`}`); return; }
     if (e.target.matches('[data-lock-theme]')) { S.work.lock_theme = e.target.checked; changed(); }
     if (e.target.dataset.num !== undefined) draw();   // show the "default" link and units
   });

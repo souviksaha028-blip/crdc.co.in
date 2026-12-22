@@ -155,11 +155,7 @@ final class Fonts
     {
         return match ($key) {
             self::TYPO_KEY => 'Website typography (or one of its saved presets)',
-            Design::KEY => 'Homepage design',
-            'design:artworks' => 'Artwork page design',
-            'design:gallery' => 'Gallery page design',
-            'design:studio' => 'Chitrankan Studio page design',
-            default => 'Website setting “' . $key . '”',
+            default => Design::isKey($key) ? Design::label($key) : 'Website setting “' . $key . '”',
         };
     }
 

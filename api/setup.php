@@ -583,6 +583,10 @@ try {
     $hadFinance = (int) $pdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'expenses'")->fetchColumn();
     $pdo->exec((string) file_get_contents(dirname(__DIR__) . '/database/mysql/finance.sql'));
     if (!$hadFinance) $say('database upgraded: Accounts & GST returns');
+    // Design Studio upgrade Phase 1: pages created in the Design Studio.
+    $hadPages = (int) $pdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'site_pages'")->fetchColumn();
+    $pdo->exec((string) file_get_contents(dirname(__DIR__) . '/database/mysql/pages.sql'));
+    if (!$hadPages) $say('database upgraded: pages created in the Design Studio');
     if (!$hadReviews) $say('database upgraded: client reviews and ratings');
     $addCheck('bill_customers', 'bill_customers_source_chk', "source IN ('staff', 'customer') AND (source = 'staff' OR user_id IS NOT NULL)");
     foreach (['services', 'artworks', 'courses'] as $t) $addedD += $addCols($t, ['tax_treatment' => 'VARCHAR(24) NULL']);

@@ -18,6 +18,7 @@
 import { $, $$, esc, url, thumb, icon, reveal, fmtDate } from './components.js';
 import { canvasHTML, canvasCss, canvasFonts, startSlides, stopSlides } from './canvas.js';
 import { fontStack, ensureFonts } from './typography.js';
+import { SITE_PAGES, isCustomId } from './sitepages.js';
 
 /** The homepage's own sections, in their order in index.html (folio numbers follow the order shown). */
 export const BUILTIN = [
@@ -39,7 +40,24 @@ export const PAGES = {
 };
 /** Builtin sections that can be moved and restyled but never hidden (the page's records). */
 export const NEVER_HIDDEN = ['listing'];
-export const builtinsOf = (page = 'home') => PAGES[page]?.builtin || BUILTIN;
+/** What the main part of a page holds, by its group in the page list. */
+const LISTING = { lists: 'Items (from the records)', detail: 'The item (from the records)', shop: 'Page content (forms and records)', main: 'Page content' };
+/**
+ * Any page's design: the four pages above, every other public page (heading + its content), or a page the
+ * administrator created (page:<address>, heading only; everything else on it is sections added here).
+ * custom: { title } of a created page, when known.
+ */
+export function pageDef(page = 'home', custom = null) {
+  if (PAGES[page]) return PAGES[page];
+  if (isCustomId(page)) {
+    const slug = page.slice(5);
+    return { key: `design:${page}`, file: `page.html?p=${slug}`, name: custom?.title || slug, builtin: [['hero', 'Page heading']], custom: true };
+  }
+  const p = SITE_PAGES.find(([id]) => id === page);
+  if (!p) return null;
+  return { key: `design:${page}`, file: p[1], name: p[2], builtin: [['hero', 'Page heading'], ['listing', LISTING[p[3]] || 'Page content']] };
+}
+export const builtinsOf = (page = 'home') => pageDef(page)?.builtin || BUILTIN;
 export const FEEDS = [
   ['artworks', 'Featured artworks'], ['artwork_category', 'One artwork category', 'category'], ['artwork_series', 'One artwork series', 'series'],
   ['artwork_categories', 'All artwork categories'], ['collaborators', 'Collaborator stories'], ['students', 'Student Collaboration'],
@@ -372,6 +390,7 @@ function snapshot(main) {
   if (saved) return;
   saved = { order: [...main.children], classes: new Map([...main.children].map((el) => [el, el.className])), hero: document.body.dataset.hero,
     words: new Map($$('[data-hero-eyebrow], [data-hero-title], [data-hero-lede]', main).map((el) => [el, el.textContent])) };
+  saved.words.forEach((t, el) => { el.dataset.dsOrig = t.trim(); });   // the editor shows the page's own wording as the hint
 }
 
 /** Uploaded fonts a design uses (theme, sections, free-layout elements). */
@@ -489,16 +508,17 @@ export function applyDesign(d, { main = $('#main'), preview = false, selected = 
  */
 export function liveDesign(page = 'home', { after = () => {} } = {}) {
   const main = $('#main');
-  if (!main || !PAGES[page]) return;
+  const def = pageDef(page);
+  if (!main || !def) return;
   if (page !== 'home') {
     // The page's own parts: its heading and the records drawn from the database.
     const hero = $(':scope > .page-hero', main); if (hero) hero.dataset.sec = 'hero';
-    const list = $(':scope > [data-view]', main); if (list) list.dataset.sec = 'listing';
+    const list = def.custom ? null : $(':scope > [data-view]', main) || $(':scope > section:not([data-sec])', main); if (list && !list.dataset.sec) list.dataset.sec = 'listing';
     const err = $(':scope > [data-page-error]', main); if (err && list) list.before(err);
   }
   const preview = new URLSearchParams(location.search).has('design-preview') && window.parent !== window;
   if (!preview) {
-    import('./database.js').then(({ getSetting }) => getSetting(PAGES[page].key))
+    import('./database.js').then(({ getSetting }) => getSetting(def.key))
       .then((d) => { applyDesign(d); after(); }).catch((e) => console.warn('[crdc] design', e.message));
     return;
   }

@@ -21,7 +21,7 @@ const MODULES = {
   collaborators: './pages/collaborators.js', collaborator: './pages/collaborators.js',
   students: './pages/students.js', student: './pages/students.js', 'student-work': './pages/students.js', guardian: './pages/students.js',
   topic: './pages/topic.js', 'chitrankan-studio': './pages/studio.js', pay: './pages/pay.js', search: './search.js',
-  education: './pages/education.js', 'client-booking': './pages/clientbooking.js',
+  education: './pages/education.js', 'client-booking': './pages/clientbooking.js', page: './pages/custompage.js',
   'customer-login': './auth.js', 'customer-register': './auth.js', 'customer-reset': './auth.js',
   'customer-dashboard': './customer.js', 'customer-bookings': './customer.js', 'customer-orders': './customer.js',
   'customer-requests': './customer.js', 'customer-studio': './customer.js', 'customer-profile': './customer.js', 'customer-collaborate': './customer.js', 'customer-invoice': './customer.js', 'customer-quotation': './customer.js',
@@ -55,6 +55,12 @@ new MutationObserver((list) => list.forEach((m) => m.addedNodes.forEach((n) => {
     } else if (MODULES[page]) {
       const mod = await import(MODULES[page]);
       await mod.render?.(page);
+    }
+    // Every other public page draws its own design from the Design Studio (these four, and created pages, do it themselves).
+    if (!['home', 'artworks', 'gallery', 'chitrankan-studio', 'page'].includes(page)) {
+      const { designIdOf } = await import('./sitepages.js');
+      const id = designIdOf(page);
+      if (id) (await import('./design.js')).liveDesign(id);
     }
   } catch (err) {
     showError(err, document.querySelector('[data-page-error]'));

@@ -19,7 +19,10 @@ const PAGES = [
   'artworks.html', 'gallery.html', 'exhibitions.html', 'commissions.html', 'research.html', 'encyclopedia.html', 'interviews.html',
   'publications.html', 'concepts.html', 'library.html', 'materials.html', 'consultancy.html', 'consultancy.html?area=consultancy',
   'consultancy.html?area=teaching', 'conservation.html', 'education.html', 'fellowship.html', 'faq.html', 'journal.html', 'students.html', 'privacy.html',
+  'chitrankan-studio.html', 'booking.html',
 ];
+/** Pages created in the Design Studio (page.html?p=…), offered in the page list too. */
+let created = [];
 const FOLDER_NOTE = {
   research: 'Material laboratory, encyclopedia, interviews, publications, concepts, library and the custom material list.',
   art: 'Founder and collaborator artwork, the gallery, exhibitions and commissions.',
@@ -30,6 +33,7 @@ const FOLDER_NOTE = {
 async function load() {
   const r = await invoke('structure', { action: 'tree' });
   rows = r.rows || []; canEdit = !!r.can_edit; isAdmin = !!r.is_admin;
+  created = (await invoke('pages', { action: 'list' }).catch(() => ({ pages: [] }))).pages.map((p) => p.href);
 }
 const kids = (id) => rows.filter((r) => r.parent_id === id).sort((a, b) => a.sort - b.sort);
 const tops = () => rows.filter((r) => !r.parent_id).sort((a, b) => a.sort - b.sort);
@@ -103,7 +107,7 @@ function edit(r, parent = null) {
   const f = fields(rec, parent);
   panel({
     title: r ? `Edit — ${r.title}` : parent ? `New sub-category in ${parent.title}` : 'New main heading',
-    body: `<datalist id="structure-pages">${PAGES.map((p) => `<option value="${p}">`).join('')}</datalist>
+    body: `<datalist id="structure-pages">${[...PAGES, ...created].map((p) => `<option value="${p}">`).join('')}</datalist>
       ${!isAdmin ? '<p class="notice info small">Saved as a draft. The administrator publishes it.</p>' : ''}${r?.builtin ? '<p class="notice info small">Built-in heading: it cannot be deleted. Set Status to Draft to hide it from visitors, or untick the menu option.</p>' : ''}${formHTML(f, rec)}`,
     onSave: async (d) => {
       const v = readForm($('[data-scope]', d), f, rec);

@@ -3244,4 +3244,56 @@ await step('security: failed sign-ins and lock-outs logged without full addresse
   assert.equal(res.headers.get('content-security-policy'), "default-src 'none'; frame-ancestors 'none'");
 });
 
+await step('Design Studio pages: every public page has a design, created pages (admin only) can be renamed, published, duplicated, deleted and restored, drafts stay hidden', async () => {
+  const fs = await import('node:fs'); const path = await import('node:path');
+  const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../..');
+  // every page folder is in the Design Studio's page list (js/sitepages.js) and on the server (Design::SITE_PAGES)
+  const list = fs.readFileSync(`${root}/js/sitepages.js`, 'utf8');
+  const php = fs.readFileSync(`${root}/api/lib/Design.php`, 'utf8');
+  const ids = [...list.matchAll(/^\s*\['([a-z0-9-]+)', '([a-z0-9-]+)\.html'/gm)].map((m) => [m[1], m[2]]);
+  for (const dir of fs.readdirSync(`${root}/pages`)) {
+    if (['artwork-details', 'page'].includes(dir)) continue;
+    const hit = ids.find(([, file]) => file === dir);
+    assert.ok(hit, `pages/${dir} is in js/sitepages.js`);
+    if (!['artworks', 'gallery', 'studio'].includes(hit[0])) assert.ok(php.includes(`'${hit[0]}'`), `${hit[0]} is in Design::SITE_PAGES`);
+  }
+  const pg = (c, body) => c.functions.invoke('pages', { body });
+  const pageDesign = async (k) => (await anon.from('site_settings').select('value').eq('key', k).maybeSingle()).data?.value;
+  // a built-in page's design: heading + content (never hidden, never rewritten)
+  ok(await boss.from('site_settings').upsert({ key: 'design:about', value: { sections: [{ id: 'listing', type: 'builtin', key: 'listing', hidden: true, content: { title: 'x' }, style: { pad_top: 3 } }, { id: 'hero', type: 'builtin', key: 'hero', content: { title: 'About' } }, { id: 'opening', type: 'builtin', key: 'opening' }] } }));
+  const about = await pageDesign('design:about');
+  assert.deepEqual(about.sections.map((x) => [x.id, x.hidden]), [['listing', false], ['hero', false]], 'content kept visible, homepage sections dropped');
+  assert.deepEqual(about.sections[0].content, [], 'content not rewritten');
+  await denied(pg(alice, { action: 'create', title: 'Mine' }), 'a visitor cannot create pages');
+  await denied(pg(alice, { action: 'list' }), 'a visitor cannot list pages');
+  const made = ok(await pg(boss, { action: 'create', title: 'Open Studio Day', description: 'Doors open.' })).page;
+  assert.equal(made.slug, 'open-studio-day'); assert.equal(made.status, 'draft');
+  assert.equal(ok(await pg(boss, { action: 'create', title: 'About' })).page.slug, 'about-2', 'built-in page names stay free');
+  await denied(pg(anon, { action: 'get', slug: made.slug }), 'a draft page is not shown to visitors');
+  await denied(pg(anon, { action: 'get', slug: made.slug, preview: true }), 'not even with the preview flag');
+  ok(await pg(boss, { action: 'get', slug: made.slug, preview: true }));
+  ok(await boss.from('site_settings').upsert({ key: `design:page:${made.slug}`, value: { sections: [{ id: 'hero', type: 'builtin', key: 'hero' }, { id: 'listing', type: 'builtin', key: 'listing' }, { id: 'txt', type: 'text', content: { title: 'Welcome' } }] } }));
+  assert.deepEqual((await pageDesign(`design:page:${made.slug}`)).sections.map((x) => x.id), ['hero', 'txt'], 'a created page has only a heading of its own');
+  const pubd = ok(await pg(boss, { action: 'update', id: made.id, status: 'published', title: 'Open Studio' })).page;
+  assert.equal(pubd.slug, made.slug, 'renaming keeps the address');
+  assert.equal(ok(await pg(anon, { action: 'get', slug: made.slug })).page.title, 'Open Studio');
+  const dup = ok(await pg(boss, { action: 'duplicate', from: 'about', title: 'About again' })).page;
+  assert.deepEqual((await pageDesign(`design:page:${dup.slug}`)).sections.map((x) => x.id), ['hero'], 'a copy of a built-in page keeps its heading, not its records');
+  const dup2 = ok(await pg(boss, { action: 'duplicate', from: `page:${made.slug}`, title: 'Open Studio 2' })).page;
+  assert.deepEqual((await pageDesign(`design:page:${dup2.slug}`)).sections.map((x) => x.id), ['hero', 'txt']);
+  assert.equal(dup2.description, 'Doors open.');
+  await denied(pg(alice, { action: 'delete', id: made.id }), 'a visitor cannot delete pages');
+  const menu = ok(await boss.functions.invoke('structure', { body: { action: 'save', row: { title: 'Open studio', kind: 'page', href: `page.html?p=${made.slug}`, status: 'draft' } } })).row;
+  await denied(pg(boss, { action: 'delete', id: made.id }), 'not deleted while a menu entry opens it');
+  ok(await boss.functions.invoke('structure', { body: { action: 'delete', id: menu.id } }));
+  ok(await pg(boss, { action: 'delete', id: made.id }));
+  await denied(pg(anon, { action: 'get', slug: made.slug }), 'a deleted page is not found');
+  const l = ok(await pg(boss, { action: 'list' }));
+  assert.ok(l.deleted.some((x) => x.id === made.id) && !l.pages.some((x) => x.id === made.id));
+  assert.equal(ok(await pg(boss, { action: 'restore', id: made.id })).page.status, 'draft', 'restored as a draft');
+  const log = ok(await boss.from('audit_log').select('action').eq('section', 'design')).map((x) => x.action);
+  for (const a of ['page.create', 'page.publish', 'page.duplicate', 'page.delete', 'page.restore']) assert.ok(log.includes(a), `logged: ${a}`);
+  ok(await boss.from('site_settings').delete().in('key', ['design:about', `design:page:${made.slug}`, `design:page:${dup.slug}`, `design:page:${dup2.slug}`]));
+});
+
 console.log(`${passed} checks passed`);

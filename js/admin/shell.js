@@ -39,7 +39,7 @@ export const NAV = [
   ['admin-pricing', 'pricing.html', 'Consultancy & Teaching', 'pricing'],
   ['admin-courses', 'courses.html', 'Courses', 'courses'],
   ['admin-media', 'media.html', 'Media Library', 'media'],
-  ['admin-design', 'design.html', 'Design Studio (homepage, artwork, gallery, studio)', 'design'],
+  ['admin-design', 'design.html', 'Design Studio (every page)', 'design'],
   ['admin-advance', 'advance.html', 'Advance (homepage pop-ups)', 'admin'],
   ['admin-fonts', 'fonts.html', 'Fonts & typography', 'fonts'],
   ['admin-structure', 'structure.html', 'Site structure', 'structure'],
