@@ -684,6 +684,8 @@ function wire() {
       const full = t.closest('[data-full]');
       if (full) { const on = !$('.studio').classList.contains('is-full'); $('.studio').classList.toggle('is-full', on); document.body.classList.toggle('studio-full', on); full.setAttribute('aria-pressed', String(on)); full.textContent = on ? 'Exit full screen' : 'Full screen'; return setTimeout(fit, 50); }
       const scope = t.closest('[data-scope]'); if (scope) { S.allLike = scope.dataset.scope === 'all'; draw(); return push(); }
+      const lyr = t.closest('[data-layer]'); if (lyr) { if (itemEditable()) layer(lyr.dataset.layer); return; }
+      if (t.closest('[data-item-hide]')) { if (itemEditable()) { const e = curEdit(true); e[devKey()].hide = true; changed({ redraw: true }); } return; }
       if (t.closest('[data-item-home]')) { const e = curEdit(); if (e) { delete e[devKey()].dx; delete e[devKey()].dy; } return changed({ redraw: true }); }
       if (t.closest('[data-item-reset]')) { const e = curEdit(); if (e) S.work.edits.splice(S.work.edits.indexOf(e), 1); return changed({ redraw: true }); }
       const selb = t.closest('[data-select]'); if (selb) { S.selected = selb.dataset.select; S.tab = 'edit'; draw(); return push(true); }
@@ -778,14 +780,14 @@ function wire() {
     const k = el.dataset.k; if (!k) return;
     let v;
     if (el.dataset.bool !== undefined) v = el.checked || undefined;
-    else if (el.dataset.num !== undefined) { v = +el.value; const o = el.nextElementSibling; if (o) o.textContent = `${v}${el.dataset.unit || ''}`; }
+    else if (el.dataset.num !== undefined) { v = el.value === '' ? undefined : +el.value; const o = el.nextElementSibling; if (o?.tagName === 'OUTPUT') o.textContent = `${v ?? ''}${el.dataset.unit || ''}`; }
     else if (el.dataset.url !== undefined) { v = el.value.trim() || undefined; if (v && !safeUrl(v)) { el.setCustomValidity('Use an https:// address or a path inside the website'); el.reportValidity(); return; } el.setCustomValidity(''); v = local(v); }
     else v = el.value === '' ? undefined : el.value;
     if (k === 'edit.s.weight' && v !== undefined) v = +v;
     if (k.endsWith('.pos') || k.endsWith('.pos_mobile')) { if (v === 'custom') v = '50% 50%'; set(target(k), path(k), v); return changed({ redraw: true }); }
     set(target(k), path(k), v);
     if (k === 'content.source') { delete sec().content.ref; return changed({ redraw: true }); }
-    if (el.tagName === 'SELECT' || el.type === 'checkbox') return changed({ redraw: k === 'style.surface' ? false : el.type !== 'checkbox' });
+    if (el.tagName === 'SELECT' || el.type === 'checkbox') return changed({ redraw: k === 'style.surface' ? false : el.type !== 'checkbox' || ['edit.s.lock', 'edit.s.overlap'].includes(k) });
     changed();
   });
   root.addEventListener('change', (e) => {
@@ -890,22 +892,51 @@ function itemPane() {
         ${field('Weight', select('edit.s.weight', e.s.weight ? String(e.s.weight) : '', weights))}
         ${check('edit.s.italic', e.s.italic, 'Italic')}${check('edit.s.upper', e.s.upper, 'Capitals')}${check('edit.s.underline', e.s.underline, 'Underline')}
         ${range('edit.s.ls', e.s.ls, -0.1, 0.5, 0.01, 'em', 'Letter spacing', 0)}${range('edit.s.lh', e.s.lh, 0.8, 3, 0.05, '', 'Line height', 1.4)}</div>
-      <div class="ds-group"><p class="eyebrow mb-0">Box</p>${range('edit.s.pad', e.s.pad, 0, 120, 1, 'px', 'Inner space', 0)}${range('edit.s.radius', e.s.radius, 0, 200, 1, 'px', 'Rounded corners', 0)}${range('edit.s.opacity', e.s.opacity, 0, 100, 5, '%', 'Opacity', 100)}</div>`;
+      <div class="ds-group"><p class="eyebrow mb-0">Box</p>${range('edit.s.pad', e.s.pad, 0, 120, 1, 'px', 'Inner space', 0)}${range('edit.s.radius', e.s.radius, 0, 200, 1, 'px', 'Rounded corners', 0)}</div>`;
   return `<div class="ds-edit ${ro ? 'is-readonly' : ''}"><h2 class="h5 mb-0">${esc(it.kind)}</h2>
     <p class="small muted">In “${esc(sectionLabel(s || { type: 'text', id: it.sec }))}”${it.count > 1 ? ` · ${it.count} like it on the page` : ''}</p>${scope}
     ${ro && canEdit() ? '<p class="notice info small">The administrator locked this section.</p>' : ''}
     <fieldset ${ro ? 'disabled' : ''} class="ds-fields">
+    <div class="ds-lockrow">${check('edit.s.lock', e.s.lock, 'Lock this item')} <span class="small muted">${e.s.lock ? '🔒 Locked: it cannot be moved, resized or hidden until you unlock it.' : 'A locked item stays exactly where it is while you work on the others.'}</span></div>
     ${words}${pic}
-    <div class="ds-group"><p class="eyebrow mb-0">Size & place${phone ? ' on phones' : ''}</p>
+    <fieldset class="ds-group ds-fields" ${e.s.lock ? 'disabled' : ''}><p class="eyebrow mb-0">Position & size${phone ? ' on phones' : ''}</p>
+      <div class="ds-xywh">${numF(k('dx'), v('dx'), 'X', 'px across from its place', -3000, 3000)}${numF(k('dy'), v('dy'), 'Y', 'px down from its place', -3000, 3000)}
+        ${numF(k('w'), v('w'), 'Width', `px (now ${it.style.w})`, 10, 4000)}${numF(k('h'), v('h'), 'Height', `px (now ${it.style.h})`, 10, 4000)}</div>
+      <p class="small muted">${v('dx') || v('dy') ? `Moved ${v('dx') || 0} px across, ${v('dy') || 0} px down. <button type="button" class="link small" data-item-home>Back to its place</button>` : 'Drag it on the page, use the arrow keys, or type the numbers. Only this item moves: the others keep their places.'}</p>
       ${range(k('size'), v('size'), 6, 120, 1, 'px', 'Text size', it.style.size)}
-      ${range(k('w'), v('w'), 10, 1600, 1, 'px', 'Width', it.style.w)}
-      ${it.kind === 'Picture' || it.kind === 'Video' ? range(k('h'), v('h'), 10, 1600, 1, 'px', 'Height', it.style.h) : ''}
       ${field('Alignment', select(k('align'), v('align') || '', [['', 'As designed'], ['left', 'Left'], ['center', 'Centre'], ['right', 'Right'], ['justify', 'Justified']]))}
-      <p class="small">${v('dx') || v('dy') ? `Moved ${v('dx') || 0} px across, ${v('dy') || 0} px down. <button type="button" class="link small" data-item-home>Back to its place</button>` : 'Drag it on the page to move it; arrow keys nudge it.'}</p>
-      ${check(k('hide'), v('hide'), phone ? 'Hide on phones' : 'Hide it')}</div>
+      ${check(k('hide'), v('hide'), phone ? 'Hide on phones (delete from phones)' : 'Hide it (delete it from the page; untick to bring it back)')}</fieldset>
+    ${layerFields(e)}
     ${look}
     </fieldset>
-    ${!ro && curEdit(false) ? '<button type="button" class="btn small ghost mt-1" data-item-reset>Undo all changes to this item</button>' : ''}</div>`;
+    <div class="flex wrap-gap mt-1">${!ro && !e.s.lock ? '<button type="button" class="btn small ghost danger" data-item-hide>Delete from the page</button>' : ''}
+      ${!ro && curEdit(false) ? '<button type="button" class="btn small ghost" data-item-reset>Undo all changes to this item</button>' : ''}</div>
+    <p class="small muted">To repeat an item, add a Free layout or Text section: everything in those can be duplicated. The page’s own items come from its records and settings, so they are hidden rather than truly deleted, and can always be brought back.</p></div>`;
+}
+
+/** A number box (empty = as the page has it). */
+const numF = (k, v, label, hint, lo, hi) => `<label class="ds-num"><span>${esc(label)}</span><input type="number" inputmode="numeric" data-k="${k}" data-num min="${lo}" max="${hi}" step="1" value="${v ?? ''}" placeholder="—"><small class="muted">${esc(hint)}</small></label>`;
+/** Overlap and layers: off by default; when on, the item has its own layer number. */
+function layerFields(e) {
+  const on = !!e.s.overlap;
+  const z = e.s.z ?? 2;
+  return `<div class="ds-group"><p class="eyebrow mb-0">Overlap & layers</p>
+    ${check('edit.s.overlap', on, 'Enable overlap')}
+    ${on ? `<p class="small">Layer <strong data-layer-no>${z}</strong> · higher layers are drawn on top. Only this item changes.</p>
+      <div class="seg" role="group" aria-label="Layer"><button type="button" data-layer="up">Overlap up</button><button type="button" data-layer="down" ${z <= 0 ? 'disabled' : ''}>Overlap down</button></div>
+      <div class="seg mt-05" role="group" aria-label="Layer order"><button type="button" data-layer="front">Bring to front</button><button type="button" data-layer="back" ${z <= 0 ? 'disabled' : ''}>Send to back</button></div>`
+    : '<p class="small muted">Turn on to let this item sit over or under the items around it, and choose its layer.</p>'}
+    ${range('edit.s.opacity', e.s.opacity, 0, 100, 1, '%', 'Opacity', 100)}</div>`;
+}
+/** Overlap up / down, to front / to back: only the chosen item's layer changes. */
+function layer(how) {
+  const e = curEdit(true); if (!e) return;
+  e.s.overlap = true;
+  const z = e.s.z ?? 2;
+  const inSec = S.work.edits.filter((x) => x !== e && x.sec === e.sec && x.s?.overlap).map((x) => x.s.z ?? 2);
+  const top = Math.max(2, ...inSec);
+  e.s.z = how === 'up' ? Math.min(999, z + 1) : how === 'down' ? Math.max(0, z - 1) : how === 'front' ? Math.min(999, top + 1) : 0;
+  changed({ redraw: true });
 }
 
 // ------------------------------------------------------------- colours --

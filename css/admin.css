@@ -505,6 +505,15 @@ div.bl-totals .tb-totals .grand td { border-top: 1px solid var(--ink, #1d2326); 
 .ds-fields { border: 0; padding: 0; margin: 0; min-width: 0; display: grid; gap: .75rem; }
 .ds-field { display: grid; gap: .3rem; font-size: .85rem; }
 .ds-field > span { font-weight: 500; }
+/* Design Studio Phase 3: element lock, position & size numbers */
+.ds-lockrow { display: flex; flex-wrap: wrap; align-items: baseline; gap: .2rem .6rem; padding: .5rem .6rem; background: #fbf6ec; border: 1px solid #ecdcbc; border-radius: 6px; margin: .6rem 0; }
+fieldset.ds-group { border: 0; padding: 0; margin: 0; min-width: 0; }
+fieldset.ds-group[disabled] { opacity: .55; }
+.ds-xywh { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
+.ds-num { display: grid; gap: .15rem; font-size: .82rem; }
+.ds-num > span { font-weight: 600; }
+.ds-num input { width: 100%; padding: .35rem .45rem; }
+.ds-num small { font-size: .7rem; }
 .ds-field input, .ds-field select, .ds-field textarea { width: 100%; }
 .ds-group { display: grid; gap: .5rem; padding: .7rem; border: 1px solid var(--line); }
 .ds-range { display: grid; grid-template-columns: 8.5rem minmax(0, 1fr) 4.2rem auto; align-items: center; gap: .5rem; font-size: .82rem; }
@@ -687,6 +696,9 @@ body.dce-open { overflow: hidden; }
 .dce .dce-hidden-here { display: flex !important; opacity: .25; outline: 1px dashed #9a3e2d; }
 .dce .dce-picked { outline: 3px solid #b0935a; outline-offset: 2px; }
 .dce-sel { position: absolute; z-index: 1000; outline: 2px solid #2f6fdf; pointer-events: none; }
+.dce-sel.is-locked { outline-color: #b5791f; }
+.dce-lock { position: absolute; z-index: 1002; pointer-events: none; width: 20px; height: 20px; border-radius: 50%; background: #b5791f; color: #fff; font: 12px/20px system-ui, sans-serif; text-align: center; box-shadow: 0 1px 4px rgba(0,0,0,.35); }
+.dce-nums.is-locked { opacity: .5; pointer-events: none; }
 .dce-h { position: absolute; width: calc(14px / var(--dce-k, 1)); height: calc(14px / var(--dce-k, 1)); background: #fff; border: 2px solid #2f6fdf; border-radius: 2px; pointer-events: auto; transform: translate(-50%, -50%); touch-action: none; }
 .dce-nw { left: 0; top: 0; cursor: nwse-resize; } .dce-n { left: 50%; top: 0; cursor: ns-resize; } .dce-ne { left: 100%; top: 0; cursor: nesw-resize; }
 .dce-e { left: 100%; top: 50%; cursor: ew-resize; } .dce-se { left: 100%; top: 100%; cursor: nwse-resize; } .dce-s { left: 50%; top: 100%; cursor: ns-resize; }

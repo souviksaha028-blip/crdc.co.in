@@ -3296,4 +3296,18 @@ await step('Design Studio pages: every public page has a design, created pages (
   ok(await boss.from('site_settings').delete().in('key', ['design:about', `design:page:${made.slug}`, `design:page:${dup.slug}`, `design:page:${dup2.slug}`]));
 });
 
+await step('Design Studio element tools: lock, overlap and layer kept as plain values; free-layout elements can be locked', async () => {
+  const value = { sections: [{ id: 'hero', type: 'builtin', key: 'hero' }, { id: 'listing', type: 'builtin', key: 'listing' },
+    { id: 'free', type: 'canvas', content: { elements: [{ id: 'e1', type: 'text', text: 'Hi', locked: true, box: { d: { x: 1, y: 1, w: 20, h: 10 } } }, { id: 'e2', type: 'text', text: 'Yo', locked: 'no', box: { d: { x: 1, y: 1, w: 20, h: 10 } } }] } }],
+    edits: [{ sec: 'hero', sel: 'div.wrap > h1', s: { lock: true, overlap: true, z: 5000, dx: 10 }, m: { z: 3, lock: true } }, { sec: 'hero', sel: 'div.wrap > p', s: { overlap: 'yes', z: -4 } }] };
+  ok(await boss.from('site_settings').upsert({ key: 'design:contact', value }));
+  const d = ok(await anon.from('site_settings').select('value').eq('key', 'design:contact').single()).value;
+  assert.deepEqual(d.edits[0].s, { dx: 10, lock: true, overlap: true, z: 999 }, 'lock, overlap and a layer within 0-999');
+  assert.equal(d.edits[0].m, undefined, 'phones keep only place, size and visibility');
+  assert.deepEqual(d.edits[1].s, { z: 0 }, 'odd values dropped or clamped');
+  const els = d.sections.find((x) => x.id === 'free').content.elements;
+  assert.equal(els[0].locked, true); assert.equal(els[1].locked, undefined);
+  ok(await boss.from('site_settings').delete().eq('key', 'design:contact'));
+});
+
 console.log(`${passed} checks passed`);

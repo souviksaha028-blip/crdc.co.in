@@ -12,6 +12,10 @@
      corner handle  make it wider / narrower (pictures: also taller)
      double-click   rewrite a text in place (Enter or click away to keep it, Esc to cancel)
      arrow keys     nudge by 1 px (Shift: 10 px)
+     while moving   guides show when its edges or centre line up with another element or the
+                    section (and it snaps there), with the distances to its neighbours in px;
+                    equal gaps on both sides are marked "="
+     locked items   (a lock badge) can be chosen to see or unlock them, never moved or resized
 
    Scrolling (Design Studio upgrade, Phase 2): inside the preview the page never
    scrolls by itself, so a finger or the mouse on the page only chooses, moves
@@ -45,14 +49,24 @@ export function start({ post }) {
     .pe-on { cursor: move !important; touch-action: none; user-select: none; }
     [data-pe-editing] { outline: 2px solid #2f6fdf !important; cursor: text !important; user-select: text !important; }
     html.ds-preview, html.ds-preview body { overflow: hidden !important; overscroll-behavior: none; }
+    .pe-guide { position: absolute; z-index: 2147483001; pointer-events: none; background: #e0337e; }
+    .pe-guide.is-x { width: 1px; } .pe-guide.is-y { height: 1px; }
+    .pe-dist { position: absolute; z-index: 2147483001; pointer-events: none; background: #f08a24; }
+    .pe-dist.is-x { height: 1px; } .pe-dist.is-y { width: 1px; }
+    .pe-dist b { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); background: #f08a24; color: #fff; font: 600 10px/1 system-ui, sans-serif; padding: 3px 4px; border-radius: 3px; white-space: nowrap; }
+    .pe-dist.is-eq, .pe-dist.is-eq b { background: #1f9d6b; }
+    .pe-lockbadge { position: absolute; z-index: 2147482998; pointer-events: none; width: 20px; height: 20px; border-radius: 50%; background: #b5791f; color: #fff; font: 12px/20px system-ui, sans-serif; text-align: center; box-shadow: 0 1px 4px rgba(0,0,0,.35); }
+    .pe-box.is-locked { border-color: #b5791f; } .pe-box.is-locked .pe-tag { background: #b5791f; } .pe-box.is-locked .pe-handle { display: none; }
+    html.ds-preview [data-pe-locked] { outline: 1px dashed rgba(181, 121, 31, .8); outline-offset: 2px; }
     html.ds-preview body { touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
   `;
   document.head.appendChild(css);
   const box = document.createElement('div'); box.className = 'pe-box'; box.hidden = true;
   box.innerHTML = '<span class="pe-tag"></span><span class="pe-handle" data-pe-handle title="Drag to resize"></span>';
   const hov = document.createElement('div'); hov.className = 'pe-hover'; hov.hidden = true;
-  document.body.append(box, hov);
-  state.box = box; state.hov = hov;
+  const marks = document.createElement('div'); marks.className = 'pe-marks';   // guides, distances and lock badges
+  document.body.append(box, hov, marks);
+  state.box = box; state.hov = hov; state.marks = marks;
 
   document.addEventListener('pointermove', onHover, true);
   document.addEventListener('pointerdown', onDown, true);
@@ -119,6 +133,7 @@ function scrolling() {
 function cancelDrag() {
   const d = state.drag; if (!d) return;
   state.drag = null;
+  clearGuides();
   const el = state.sel;
   if (el) { el.style.removeProperty('translate'); el.style.removeProperty('width'); el.style.removeProperty('max-width'); el.style.removeProperty('height'); }
   place();
@@ -195,10 +210,10 @@ function onDown(e) {
   if (state.editing) { if (e.target.closest('[data-pe-editing]')) return; finishText(true); }
   if (e.button > 0) return;
   if (e.pointerType === 'touch' && pts.size >= 1 && !pts.has(e.pointerId)) { cancelDrag(); e.preventDefault(); return; }   // two fingers: scrolling
-  if (e.target.closest('[data-pe-handle]') && state.sel) {
+  if (e.target.closest('[data-pe-handle]') && state.sel && !locked(state.sel)) {
     e.preventDefault(); e.stopPropagation();
     const r = state.sel.getBoundingClientRect();
-    state.drag = { mode: 'size', x: e.clientX, y: e.clientY, w: r.width, h: r.height, id: e.pointerId };
+    state.drag = { mode: 'size', x: e.clientX, y: e.clientY, w: r.width, h: r.height, id: e.pointerId, ...snapInfo(state.sel) };
     return;
   }
   const el = pickable(e.target);
@@ -210,7 +225,8 @@ function onDown(e) {
     state.post({ type: 'crdc-design-pick', item: d });
     place();
   }
-  state.drag = { mode: 'move', x: e.clientX, y: e.clientY, moved: false, id: e.pointerId, base: [cur('dx'), cur('dy')] };
+  if (locked(el)) return;   // chosen (to see or unlock it), never moved
+  state.drag = { mode: 'move', x: e.clientX, y: e.clientY, moved: false, id: e.pointerId, base: [cur('dx'), cur('dy')], ...snapInfo(el) };
 }
 function onMove(e) {
   const d = state.drag; if (!d || e.pointerId !== d.id) return;
@@ -218,10 +234,14 @@ function onMove(e) {
   if (pts.size > 1) return cancelDrag();
   if (d.mode === 'move') {
     if (!d.moved && Math.abs(dx) + Math.abs(dy) < (e.pointerType === 'touch' ? 10 : 4)) return;
-    d.moved = true; d.dx = dx; d.dy = dy;
-    state.sel.style.setProperty('translate', `${d.base[0] + dx}px ${d.base[1] + dy}px`);
+    d.moved = true;
+    const g = guides(d, dx, dy, false);
+    d.dx = dx + g.ax; d.dy = dy + g.ay;
+    state.sel.style.setProperty('translate', `${d.base[0] + d.dx}px ${d.base[1] + d.dy}px`);
   } else {
-    d.moved = true; d.nw = Math.max(10, Math.round(d.w + dx)); d.nh = Math.max(10, Math.round(d.h + dy));
+    d.moved = true;
+    const g = guides(d, dx, dy, true);
+    d.nw = Math.max(10, Math.round(d.w + dx + g.ax)); d.nh = Math.max(10, Math.round(d.h + dy + g.ay));
     state.sel.style.width = `${d.nw}px`; state.sel.style.maxWidth = 'none';
     if (state.sel.tagName === 'IMG' || state.sel.tagName === 'VIDEO') state.sel.style.height = `${d.nh}px`;
   }
@@ -237,6 +257,7 @@ function cur(axis) {
 function onUp(e) {
   const d = state.drag; if (!d || e.pointerId !== d.id) return;
   state.drag = null;
+  clearGuides();
   if (!d.moved) return;
   const el = state.sel;
   if (d.mode === 'move') state.post({ type: 'crdc-design-move', dx: Math.round(d.base[0] + d.dx), dy: Math.round(d.base[1] + d.dy) });
@@ -272,6 +293,7 @@ function onKey(e) {
     return;
   }
   if (!state.sel || e.target.closest('input, textarea, select')) return;
+  if (locked(state.sel) && /^Arrow|^Delete$|^Backspace$/.test(e.key)) { e.preventDefault(); state.post({ type: 'crdc-design-note', text: 'This item is locked. Unlock it in its settings to move, resize or hide it.' }); return; }
   const a = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
   if (a) {
     e.preventDefault(); const k = e.shiftKey ? 10 : 1;
@@ -280,6 +302,84 @@ function onKey(e) {
   if (e.key === 'Escape') { state.sel = null; state.post({ type: 'crdc-design-pick', item: null }); place(); }
   if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); state.post({ type: 'crdc-design-hide' }); }
 }
+
+// --------------------------------------------------------------- locks --
+const locked = (el) => !!el?.hasAttribute?.('data-pe-locked');
+/** A small lock on every locked element (redrawn with the boxes). */
+function badges() {
+  const m = state.marks; if (!m) return;
+  $$('.pe-lockbadge', m).forEach((b) => b.remove());
+  for (const el of $$('[data-pe-locked]')) {
+    const r = el.getBoundingClientRect(); if (!r.width && !r.height) continue;
+    m.insertAdjacentHTML('beforeend', `<span class="pe-lockbadge" title="Locked" style="left:${r.right + scrollX - 12}px;top:${r.top + scrollY - 10}px">🔒</span>`);
+  }
+}
+
+// -------------------------------------------------------------- guides --
+/** How near counts as lined up: 6 px on the screen, whatever the preview's scale. */
+const snapPx = () => { try { const w = window.frameElement?.getBoundingClientRect().width; return w ? Math.max(3, Math.min(30, 6 * (innerWidth / w))) : 6; } catch { return 6; } };
+const docRect = (el) => { const r = el.getBoundingClientRect(); return { l: r.left + scrollX, t: r.top + scrollY, r: r.right + scrollX, b: r.bottom + scrollY }; };
+/**
+ * When a drag starts: where the element is, and the edges and centres it can line up with: the other elements in
+ * its section that can be chosen (not the ones inside it or around it) and the section itself.
+ */
+function snapInfo(el) {
+  const sec = sectionOf(el);
+  const others = [];
+  if (sec) {
+    for (const x of sec.querySelectorAll(PICKABLE)) {
+      if (others.length >= 200) break;
+      if (x === el || x.contains(el) || el.contains(x) || x.closest('.pe-box, [hidden]')) continue;
+      const r = x.getBoundingClientRect();
+      if (r.width < 4 || r.height < 4) continue;
+      others.push(docRect(x));
+    }
+  }
+  return { r0: docRect(el), sec: sec ? docRect(sec) : null, others };
+}
+/** Line up: the nearest match within SNAP px on each axis. Returns the correction and draws the guides and distances. */
+function guides(d, dx, dy, sizing) {
+  const SNAP = d.snap ??= snapPx();
+  const r = { l: d.r0.l + (sizing ? 0 : dx), t: d.r0.t + (sizing ? 0 : dy), r: d.r0.r + dx, b: d.r0.b + dy };
+  const all = d.sec ? [d.sec, ...d.others] : d.others;
+  const mine = (a, b) => (sizing ? [[b, 0]] : [[a, 0], [(a + b) / 2, 1], [b, 2]]);   // when resizing only the far edge moves
+  let best = { x: null, y: null };
+  for (const o of all) {
+    for (const [v, w] of mine(r.l, r.r)) for (const t of [o.l, (o.l + o.r) / 2, o.r]) {
+      const diff = t - v; if (Math.abs(diff) <= SNAP && (!best.x || Math.abs(diff) < Math.abs(best.x.diff))) best.x = { diff, at: t, o, w };
+    }
+    for (const [v, w] of mine(r.t, r.b)) for (const t of [o.t, (o.t + o.b) / 2, o.b]) {
+      const diff = t - v; if (Math.abs(diff) <= SNAP && (!best.y || Math.abs(diff) < Math.abs(best.y.diff))) best.y = { diff, at: t, o, w };
+    }
+  }
+  const ax = best.x ? best.x.diff : 0; const ay = best.y ? best.y.diff : 0;
+  const f = { l: r.l + (sizing ? 0 : ax), r: r.r + ax, t: r.t + (sizing ? 0 : ay), b: r.b + ay };
+  const out = [];
+  if (best.x) { const o = best.x.o; const t = Math.min(o.t, f.t); out.push(`<span class="pe-guide is-x" style="left:${best.x.at}px;top:${t}px;height:${Math.max(o.b, f.b) - t}px"></span>`); }
+  if (best.y) { const o = best.y.o; const l = Math.min(o.l, f.l); out.push(`<span class="pe-guide is-y" style="top:${best.y.at}px;left:${l}px;width:${Math.max(o.r, f.r) - l}px"></span>`); }
+  // distances to the nearest neighbour on each side (that shares some height or width with it)
+  const near = { left: null, right: null, up: null, down: null };
+  for (const o of d.others) {
+    const sameRow = o.b > f.t && o.t < f.b; const sameCol = o.r > f.l && o.l < f.r;
+    if (sameRow && o.r <= f.l && (!near.left || f.l - o.r < near.left.g)) near.left = { g: f.l - o.r, o };
+    if (sameRow && o.l >= f.r && (!near.right || o.l - f.r < near.right.g)) near.right = { g: o.l - f.r, o };
+    if (sameCol && o.b <= f.t && (!near.up || f.t - o.b < near.up.g)) near.up = { g: f.t - o.b, o };
+    if (sameCol && o.t >= f.b && (!near.down || o.t - f.b < near.down.g)) near.down = { g: o.t - f.b, o };
+  }
+  const eqX = near.left && near.right && Math.abs(near.left.g - near.right.g) <= 2;
+  const eqY = near.up && near.down && Math.abs(near.up.g - near.down.g) <= 2;
+  const label = (g, eq) => `<b>${eq ? '= ' : ''}${Math.round(g)} px</b>`;
+  const mid = (a, b) => (Math.max(a.t, b.t) + Math.min(a.b, b.b)) / 2;
+  const cen = (a, b) => (Math.max(a.l, b.l) + Math.min(a.r, b.r)) / 2;
+  if (near.left && near.left.g < 800) out.push(`<span class="pe-dist is-x ${eqX ? 'is-eq' : ''}" style="left:${near.left.o.r}px;width:${near.left.g}px;top:${mid(f, near.left.o)}px">${label(near.left.g, eqX)}</span>`);
+  if (near.right && near.right.g < 800) out.push(`<span class="pe-dist is-x ${eqX ? 'is-eq' : ''}" style="left:${f.r}px;width:${near.right.g}px;top:${mid(f, near.right.o)}px">${label(near.right.g, eqX)}</span>`);
+  if (near.up && near.up.g < 800) out.push(`<span class="pe-dist is-y ${eqY ? 'is-eq' : ''}" style="top:${near.up.o.b}px;height:${near.up.g}px;left:${cen(f, near.up.o)}px">${label(near.up.g, eqY)}</span>`);
+  if (near.down && near.down.g < 800) out.push(`<span class="pe-dist is-y ${eqY ? 'is-eq' : ''}" style="top:${f.b}px;height:${near.down.g}px;left:${cen(f, near.down.o)}px">${label(near.down.g, eqY)}</span>`);
+  clearGuides();
+  state.marks.insertAdjacentHTML('beforeend', out.join(''));
+  return { ax, ay };
+}
+function clearGuides() { $$('.pe-guide, .pe-dist', state.marks).forEach((x) => x.remove()); }
 
 // ---------------------------------------------------------------- boxes --
 function place() {
@@ -293,6 +393,8 @@ function place() {
     return r;
   };
   const r = put(box, state.sel);
+  box.classList.toggle('is-locked', !!state.sel && locked(state.sel));
+  badges();
   if (r) {
     box.classList.toggle('is-low', r.top < 30);
     $('.pe-tag', box).textContent = `${KIND(state.sel)} · ${Math.round(r.width)} × ${Math.round(r.height)}`;

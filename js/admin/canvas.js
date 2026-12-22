@@ -170,11 +170,16 @@ function draw() {
     dc.insertAdjacentHTML('beforeend', '<div class="dce-guides" data-guides></div>');
     for (const e of selected()) {
       const b = box(e, false);
-      dc.insertAdjacentHTML('beforeend', `<div class="dce-sel" data-selbox="${esc(e.id)}" style="left:${b.x}%;top:${b.y}%;width:${b.w}%;height:${b.h}%">
-        ${selected().length === 1 && !ro() ? ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'].map((h) => `<span class="dce-h dce-${h}" data-handle="${h}"></span>`).join('') : ''}</div>`);
+      dc.insertAdjacentHTML('beforeend', `<div class="dce-sel ${e.locked ? 'is-locked' : ''}" data-selbox="${esc(e.id)}" style="left:${b.x}%;top:${b.y}%;width:${b.w}%;height:${b.h}%">
+        ${selected().length === 1 && !ro() && !e.locked ? ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'].map((h) => `<span class="dce-h dce-${h}" data-handle="${h}"></span>`).join('') : ''}</div>`);
     }
   } else {
     for (const e of selected()) $(`[data-el="${CSS.escape(e.id)}"]`, sec)?.classList.add('dce-picked');
+  }
+  if (free()) for (const e of els()) {
+    if (!e.locked) continue;
+    const b = box(e, false);
+    dc.insertAdjacentHTML('beforeend', `<span class="dce-lock" title="Locked" style="left:calc(${b.x + b.w}% - 12px);top:calc(${b.y}% - 10px)">🔒</span>`);
   }
   // Hidden on this device: shown faded in the editor so they can be found.
   for (const e of els()) {
@@ -228,7 +233,8 @@ function elementPanel(e) {
   const hidden = !!e.box[hideKey]?.hide;
   const common = `<h3 class="h6 mb-0">${esc(EL_TYPES[e.type])}</h3>
     ${fld('Name in the layers list', inp('name', e.name, 'maxlength="60" placeholder="Optional"'))}
-    ${free() ? `<div class="dce-nums">${numIn('box.x', r1(b.x), -100, 200, 0.5, 'Left', '%')}${numIn('box.y', r1(b.y), -100, 200, 0.5, 'Top', '%')}${numIn('box.w', r1(b.w), 0.5, 300, 0.5, 'Width', '%')}${numIn('box.h', r1(b.h), 0.2, 300, 0.5, 'Height', '%')}</div>` : ''}
+    <div class="ds-lockrow">${chk('locked', e.locked, 'Lock this element')} <span class="small muted">${e.locked ? '🔒 It cannot be moved or resized until you unlock it.' : 'A locked element stays where it is while you work on the others.'}</span></div>
+    ${free() ? `<div class="dce-nums ${e.locked ? 'is-locked' : ''}">${numIn('box.x', r1(b.x), -100, 200, 0.5, 'Left', '%')}${numIn('box.y', r1(b.y), -100, 200, 0.5, 'Top', '%')}${numIn('box.w', r1(b.w), 0.5, 300, 0.5, 'Width', '%')}${numIn('box.h', r1(b.h), 0.2, 300, 0.5, 'Height', '%')}</div>` : ''}
     ${chk('hide', hidden, `Hide on ${DEV_LABEL[E.dev].toLowerCase()}s`)}
     <div class="ds-range"><span>Opacity</span><input type="range" min="0" max="100" step="5" data-f="opacity" data-num value="${e.opacity ?? 100}"><output>${e.opacity ?? 100}%</output><span></span></div>`;
   return common + (({ text: textPanel, image: imagePanel, video: videoPanel, slideshow: slidesPanel, button: buttonPanel, shape: shapePanel })[e.type]?.(e) || '');
@@ -348,7 +354,7 @@ function setField(k, v) {
     if (e.weight && list.length && !list.includes(+e.weight)) e.weight = list.reduce((a, b) => (Math.abs(b - e.weight) < Math.abs(a - e.weight) ? b : a));
   }
   if (e.type === 'video' && k === 'autoplay' && v) e.muted = true;
-  commit({ panel: ['font', 'italic', 'href', 'src', 'autoplay', 'tag'].includes(k) });
+  commit({ panel: ['font', 'italic', 'href', 'src', 'autoplay', 'tag', 'locked'].includes(k), redraw: k === 'locked' ? true : undefined });
 }
 
 /** Tablets get their own layout: start from the computer layout. */
@@ -413,13 +419,13 @@ async function deleteSelected() {
 function duplicate() {
   const s = selected(); if (!s.length || ro()) return;
   if (els().length + s.length > 80) return toast('80 elements at most in one section.');
-  const copies = s.map((e) => { const c = clone(e); c.id = newId(); for (const d of Object.keys(c.box)) { c.box[d].x = r1(c.box[d].x + 2); c.box[d].y = r1(c.box[d].y + 2); } return c; });
+  const copies = s.map((e) => { const c = clone(e); c.id = newId(); delete c.locked; for (const d of Object.keys(c.box)) { c.box[d].x = r1(c.box[d].x + 2); c.box[d].y = r1(c.box[d].y + 2); } return c; });
   els().push(...copies); E.sel = copies.map((c) => c.id);
   commit({ now: true });
 }
 
 function align(how) {
-  const s = selected(); if (!s.length || !free()) return;
+  const s = selected().filter((e) => !e.locked); if (!s.length || !free()) return;
   const bs = s.map((e) => box(e));
   const bounds = s.length > 1 ? { l: Math.min(...bs.map((b) => b.x)), t: Math.min(...bs.map((b) => b.y)), r: Math.max(...bs.map((b) => b.x + b.w)), b: Math.max(...bs.map((b) => b.y + b.h)) } : { l: 0, t: 0, r: 100, b: 100 };
   for (const b of bs) {
@@ -557,7 +563,7 @@ function wire(root) {
   const gap = () => { const [a, b] = [...pts.values()]; return Math.hypot(a.x - b.x, a.y - b.y) || 1; };
   stage.addEventListener('pointerdown', (ev) => {
     if (ev.pointerType === 'touch') pts.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
-    if (pts.size === 2 && E.sel.length === 1 && !ro() && free() && $('[data-dc]', root)) {
+    if (pts.size === 2 && E.sel.length === 1 && !ro() && free() && !selected()[0]?.locked && $('[data-dc]', root)) {
       ev.preventDefault();
       const rect = $('[data-dc]', root).getBoundingClientRect();
       drag = { pinch: true, d0: gap(), rect, start: selected().map((e) => [e, { ...box(e) }]), moved: false };
@@ -575,6 +581,7 @@ function wire(root) {
       if (!E.sel.includes(id)) { E.sel = [id]; render(); }
     }
     if (ro() || !free()) return;
+    if (selected().some((e) => e.locked)) { ev.preventDefault(); return; }   // locked: chosen, never moved
     ev.preventDefault();
     const rect = $('[data-dc]', root).getBoundingClientRect();   // after any redraw above
     if (!rect.width || !rect.height) return;
@@ -622,7 +629,7 @@ function wire(root) {
     if (arrows && E.sel.length && free()) {
       ev.preventDefault();
       const st = ev.shiftKey ? 2 : 0.25;
-      for (const e of selected()) { const b = box(e); b.x = r1(b.x + arrows[0] * st); b.y = r1(b.y + arrows[1] * st); }
+      for (const e of selected()) { if (e.locked) continue; const b = box(e); b.x = r1(b.x + arrows[0] * st); b.y = r1(b.y + arrows[1] * st); }
       css(); moveSelBoxes(); commit({ redraw: false });
     }
   };

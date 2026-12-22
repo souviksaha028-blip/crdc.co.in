@@ -193,7 +193,9 @@ function editDecl(s = {}, manifest) {
   if (['left', 'center', 'right', 'justify'].includes(s.align)) o.push(`text-align: ${s.align}`);
   if (n('ls', -0.1, 1) !== null) o.push(`letter-spacing: ${s.ls}em`);
   if (n('lh', 0.7, 3) !== null) o.push(`line-height: ${s.lh}`);
-  if (n('dx', -3000, 3000) !== null || n('dy', -3000, 3000) !== null) o.push(`translate: ${n('dx', -3000, 3000) ?? 0}px ${n('dy', -3000, 3000) ?? 0}px`, 'position: relative', 'z-index: 2');
+  const layer = s.overlap === true && n('z', 0, 999) !== null ? Math.round(s.z) : null;   // its own layer (Enable overlap)
+  if (n('dx', -3000, 3000) !== null || n('dy', -3000, 3000) !== null) o.push(`translate: ${n('dx', -3000, 3000) ?? 0}px ${n('dy', -3000, 3000) ?? 0}px`, 'position: relative', `z-index: ${layer ?? 2}`);
+  else if (layer !== null) o.push('position: relative', `z-index: ${layer}`);
   if (n('w', 10, 4000) !== null) o.push(`width: ${s.w}px`, 'max-width: none');
   if (n('h', 10, 4000) !== null) o.push(`height: ${s.h}px`, 'object-fit: cover');
   if (n('pad', 0, 200) !== null) o.push(`padding: ${s.pad}px`);
@@ -210,14 +212,15 @@ function editsCss(d, manifest) {
     const { dx, dy, w, h, ...rest } = e.s || {};
     const dd = editDecl(rest, manifest);
     if (dd.length) r.push(`${sel} { ${dd.join('; ')}; }`);
-    const place = editDecl({ dx, dy, w, h }, manifest);
+    const layer = { overlap: e.s?.overlap, z: e.s?.z };   // the layer holds on every screen size
+    const place = editDecl({ dx, dy, w, h, ...layer }, manifest);
     if (place.length) r.push(`@media (min-width: 701px) { ${sel} { ${place.join('; ')}; } }`);
     if (e.s?.hide) {
       const rule = `html:not(.ds-preview) ${sel} { display: none !important; } html.ds-preview ${sel} { opacity: .3; outline: 1px dashed #9a3e2d; }`;
       r.push(e.m?.hide === false ? `@media (min-width: 701px) { ${rule} }` : rule);   // shown on phones only
     }
     if (typeof e.text === 'string' && e.text.includes('\n')) r.push(`${sel} { white-space: pre-line; }`);
-    const m = editDecl(e.m, manifest);
+    const m = Object.keys(e.m || {}).length ? editDecl({ ...e.m, ...layer }, manifest) : [];
     if (e.m?.hide) r.push(`@media (max-width: 700px) { html:not(.ds-preview) ${sel} { display: none !important; } html.ds-preview ${sel} { opacity: .3; } }`);
     if (m.length) r.push(`@media (max-width: 700px) { ${sel} { ${m.join('; ')}; } }`);
   }
@@ -418,6 +421,7 @@ export function resetDesign(main = $('#main')) {
   document.body.dataset.hero = saved.hero ?? '';
   for (const [el, t] of saved.words) { el.textContent = t; el.hidden = false; }
   $('#ds-style')?.remove();
+  $$('[data-pe-locked]', main).forEach((el) => el.removeAttribute('data-pe-locked'));
 }
 
 /** A page heading's own wording, when the design replaces it (plain text). */
@@ -483,6 +487,11 @@ export function applyDesign(d, { main = $('#main'), preview = false, selected = 
   document.head.appendChild(style);
   startSlides(main, { auto: !preview });
   applyWords(d, main);
+  // In the Design Studio: elements locked in place (the editor will not move or resize them).
+  if (preview) for (const e of Array.isArray(d.edits) ? d.edits : []) {
+    if (!e.s?.lock || !SAFE_ID.test(e.sec || '') || !safeSelector(e.sel)) continue;
+    try { $$(`[data-ds="${e.sec}"] > ${e.sel}`, main).forEach((el) => { el.dataset.peLocked = ''; }); } catch { /* odd selector */ }
+  }
   // Uploaded fonts in the design: load their faces, then write the CSS again with them.
   const keys = usedFontKeys(d);
   if (keys.length && keys.some((k) => !fontManifest?.fonts?.some((f) => f.id === k))) {

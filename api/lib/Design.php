@@ -170,6 +170,8 @@ final class Design
         'align' => ['pick', ['left', 'center', 'right', 'justify']], 'ls' => ['num', -0.1, 1], 'lh' => ['num', 0.7, 3],
         'dx' => ['num', -3000, 3000], 'dy' => ['num', -3000, 3000], 'w' => ['num', 10, 4000], 'h' => ['num', 10, 4000],
         'pad' => ['num', 0, 200], 'radius' => ['num', 0, 500], 'opacity' => ['num', 0, 100], 'hide' => ['bool'],
+        // Design Studio upgrade Phase 3: locked in place (the studio will not move or resize it), and its layer when it may overlap others
+        'lock' => ['bool'], 'overlap' => ['bool'], 'z' => ['num', 0, 999],
     ];
     private const EDIT_PHONE = ['dx', 'dy', 'w', 'h', 'size', 'hide', 'align'];
 
@@ -441,6 +443,7 @@ final class Design
             if (!isset($box['d'])) continue;
             $x['box'] = $box;
             if (isset($e['opacity']) && is_numeric($e['opacity']) && (float) $e['opacity'] < 100) $x['opacity'] = self::num($e['opacity'], 0, 100, 100, true);
+            if (self::bool($e['locked'] ?? false)) $x['locked'] = true;   // cannot be moved or resized in the editor
             switch ($e['type']) {
                 case 'text':
                     if (($t = self::str($e['text'] ?? null, 4000, true)) === null) continue 2;
