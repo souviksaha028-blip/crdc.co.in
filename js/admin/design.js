@@ -85,7 +85,7 @@ const local = (u) => (u && u.startsWith(location.origin + '/') ? u.slice(locatio
 const newId = (type) => `${type}-${Math.random().toString(36).slice(2, 8)}`;
 
 const S = {
-  live: null, work: null, rev: null, reviewing: null, selected: null, device: 'desktop', tab: 'sections', sub: 'content',
+  live: null, work: null, rev: null, reviewing: null, selected: null, device: innerWidth <= 600 ? 'mobile' : innerWidth <= 900 ? 'tablet' : 'desktop', tab: 'sections', sub: 'content',
   undo: [], redo: [], removed: [], frameReady: false, proposal: null, showing: 'work', ai: null,
   pages: null, pageFilter: '',
 };
@@ -135,12 +135,13 @@ export async function render() {
   S.selected = S.work.sections[0]?.id || null;
 
   setActions('');
-  area().innerHTML = `<div class="studio" data-media-section="design">
+  area().innerHTML = `<div class="studio" data-media-section="design" data-sheet="half">
     <div class="studio-bar">
       <div class="seg" role="group" aria-label="Preview size">${Object.entries(DEVICES).map(([k, [, l]]) => `<button type="button" data-device="${k}" aria-pressed="${k === S.device}">${l}</button>`).join('')}</div>
       <div class="seg" role="group" aria-label="Undo"><button type="button" data-undo title="Undo (Ctrl+Z)">Undo</button><button type="button" data-redo title="Redo (Ctrl+Shift+Z)">Redo</button></div>
       <span class="small muted" data-state></span>
       <span class="studio-grow"></span>
+      <a class="btn small ghost studio-exit" href="${url('admin/dashboard.html')}">← Admin</a>
       <button type="button" class="btn small ghost" data-full aria-pressed="false" title="Use the whole screen for the page">Full screen</button>
       <button type="button" class="btn small ghost studio-page" data-show-pages title="Choose another page, or create one">Page: <strong>${esc(P.name)}</strong>${P.custom ? ` <span class="badge ${currentCustom()?.status === 'published' ? 'ok' : 'warn'}">${currentCustom()?.status === 'published' ? 'Published' : 'Draft'}</span>` : ''}</button>
       ${ctx.isAdmin() ? '<button type="button" class="btn small ghost" data-history>Version history</button>' : ''}
@@ -150,10 +151,18 @@ export async function render() {
     <div data-banner></div>
     <div class="studio-body">
       <aside class="studio-panel">
-        <div class="studio-tabs" role="tablist">${[['pages', 'Pages'], ['sections', 'Sections'], ['item', 'Selected item'], ['edit', 'Edit section'], ['theme', 'Colours & fonts'], ...(HOME ? [['ai', 'AI assistant']] : [])].map(([k, l]) => `<button type="button" role="tab" data-tab="${k}">${l}</button>`).join('')}</div>
+        <button type="button" class="studio-sheet-handle" data-sheet-toggle aria-label="Make the panel bigger or smaller"><span></span></button>
+        <div class="studio-levels" role="tablist" aria-label="Editing level">${LEVELS.map(([k, l]) => `<button type="button" role="tab" data-level="${k}"><span>${l}</span><small data-level-note="${k}"></small></button>`).join('')}</div>
+        <div class="studio-tabs" role="tablist" aria-label="Page settings" data-pagetabs>${PAGE_TABS().map(([k, l]) => `<button type="button" role="tab" data-tab="${k}">${l}</button>`).join('')}</div>
         <div class="studio-pane" data-pane></div>
       </aside>
-      <div class="studio-stage" data-stage><div class="studio-device" data-devicebox><iframe title="${esc(P.name)} preview" data-frame src="${previewSrc(P.file)}"></iframe></div></div>
+      <div class="studio-stage" data-stage>
+        <div class="ds-scroll" data-scrollbar role="scrollbar" aria-orientation="vertical" aria-label="Scroll the page" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" tabindex="0">
+          <button type="button" class="ds-scroll-step" data-scroll-step="-1" tabindex="-1" aria-label="Scroll up">▲</button>
+          <div class="ds-scroll-track" data-scroll-track><div class="ds-scroll-thumb" data-scroll-thumb></div></div>
+          <button type="button" class="ds-scroll-step" data-scroll-step="1" tabindex="-1" aria-label="Scroll down">▼</button>
+        </div>
+        <div class="studio-device" data-devicebox><iframe title="${esc(P.name)} preview" data-frame src="${previewSrc(P.file)}"></iframe></div></div>
     </div></div>`;
 
   const frame = $('[data-frame]');
@@ -161,9 +170,11 @@ export async function render() {
     if (e.origin !== location.origin || e.source !== frame.contentWindow) return;
     if (e.data?.type === 'crdc-design-ready') { S.frameReady = true; push(); }
     if (e.data?.type === 'crdc-design-select') { S.selected = e.data.id; S.item = null; S.tab = 'edit'; draw(); push(); }
+    if (e.data?.type === 'crdc-design-scroll') { SC.top = e.data.top; SC.height = e.data.height; SC.view = e.data.view; if (!SC.drag) thumb(); return; }
     if (e.data?.type?.startsWith('crdc-design-') && e.data.type !== 'crdc-design-ready' && e.data.type !== 'crdc-design-select') onPage(e.data);
   });
   new ResizeObserver(fit).observe($('[data-stage]'));
+  scrollbar();
   wire();
   draw();
   fit();
@@ -204,11 +215,91 @@ function push(scroll = false) {
 function fit() {
   const stage = $('[data-stage]'); const box = $('[data-devicebox]'); if (!stage || !box) return;
   const [w] = DEVICES[S.device];
-  const k = Math.min(1, (stage.clientWidth - 24) / w);
+  const bar = $('[data-scrollbar]')?.offsetWidth || 0;   // the scrollbar on the left
+  const k = Math.min(1, (stage.clientWidth - 24 - bar - 10) / w);
   box.style.width = `${w}px`; box.style.height = `${(stage.clientHeight - 24) / k}px`;
   box.style.transform = `scale(${k})`;
   stage.dataset.scale = k.toFixed(2);
+  thumb();
 }
+
+// ----------------------------------------------------------- scrollbar --
+/**
+ * The page in the preview never scrolls by touch (a finger there chooses and moves things). This scrollbar on the
+ * left moves it: drag the thumb, click or tap the track, the arrows, the mouse wheel anywhere on the page, or the keys
+ * (Up, Down, Page Up, Page Down, Home, End) when it has the focus. The page reports its position back (js/pageedit.js).
+ */
+const SC = { top: 0, height: 1, view: 1, drag: null };
+const maxTop = () => Math.max(0, SC.height - SC.view);
+function scrollPage(top) {
+  SC.top = Math.round(Math.min(maxTop(), Math.max(0, top)));
+  $('[data-frame]')?.contentWindow?.postMessage({ type: 'crdc-design-scrollto', top: SC.top }, location.origin);
+  thumb();
+}
+function thumb() {
+  const track = $('[data-scroll-track]'); const th = $('[data-scroll-thumb]'); const bar = $('[data-scrollbar]');
+  if (!track || !th) return;
+  const H = track.clientHeight; const all = Math.max(SC.height, 1);
+  const h = Math.max(44, Math.min(H, Math.round(H * (SC.view / all))));
+  const y = maxTop() ? Math.round((H - h) * (SC.top / maxTop())) : 0;
+  th.style.height = `${h}px`; th.style.transform = `translateY(${y}px)`;
+  bar.classList.toggle('is-idle', !maxTop());
+  bar.setAttribute('aria-valuenow', String(maxTop() ? Math.round((SC.top / maxTop()) * 100) : 0));
+}
+function scrollbar() {
+  const bar = $('[data-scrollbar]'); const track = $('[data-scroll-track]'); const th = $('[data-scroll-thumb]');
+  th.addEventListener('pointerdown', (e) => {
+    e.preventDefault(); e.stopPropagation(); th.setPointerCapture(e.pointerId); bar.focus({ preventScroll: true });
+    SC.drag = { y: e.clientY, top: SC.top, per: maxTop() / Math.max(1, track.clientHeight - th.offsetHeight) };
+    th.classList.add('is-drag');
+  });
+  th.addEventListener('pointermove', (e) => { if (SC.drag) scrollPage(SC.drag.top + (e.clientY - SC.drag.y) * SC.drag.per); });
+  const end = () => { SC.drag = null; th.classList.remove('is-drag'); };
+  th.addEventListener('pointerup', end); th.addEventListener('pointercancel', end); th.addEventListener('lostpointercapture', end);
+  // the track: the thumb's middle goes where it was pressed
+  track.addEventListener('pointerdown', (e) => {
+    if (e.target === th) return;
+    e.preventDefault(); bar.focus({ preventScroll: true });
+    const r = track.getBoundingClientRect(); const h = th.offsetHeight;
+    scrollPage(((e.clientY - r.top - h / 2) / Math.max(1, r.height - h)) * maxTop());
+  });
+  bar.addEventListener('click', (e) => { const st = e.target.closest('[data-scroll-step]'); if (st) scrollPage(SC.top + +st.dataset.scrollStep * SC.view * 0.25); });
+  bar.addEventListener('keydown', (e) => {
+    const by = { ArrowDown: 60, ArrowUp: -60, PageDown: SC.view * 0.9, PageUp: -SC.view * 0.9, ' ': SC.view * 0.9 }[e.key];
+    if (by !== undefined) { e.preventDefault(); scrollPage(SC.top + by); }
+    if (e.key === 'Home') { e.preventDefault(); scrollPage(0); }
+    if (e.key === 'End') { e.preventDefault(); scrollPage(maxTop()); }
+  });
+  // the wheel on the scrollbar or the grey space around the page
+  $('[data-stage]').addEventListener('wheel', (e) => { if (e.ctrlKey) return; e.preventDefault(); scrollPage(SC.top + (e.deltaMode === 1 ? e.deltaY * 40 : e.deltaY)); }, { passive: false });
+  new ResizeObserver(thumb).observe(track);
+}
+
+// --------------------------------------------------------------- levels --
+/** Three separate levels of settings: the whole page, one section, one element. */
+const LEVELS = [['page', 'Page'], ['section', 'Section'], ['element', 'Element']];
+const PAGE_TABS = () => [['pages', 'Pages'], ['sections', 'Sections'], ['theme', 'Colours & fonts'], ...(HOME ? [['ai', 'AI assistant']] : [])];
+const levelOf = (tab) => (tab === 'edit' ? 'section' : tab === 'item' ? 'element' : 'page');
+let lastPageTab = 'sections';
+function levels() {
+  const lv = levelOf(S.tab);
+  if (lv === 'page') lastPageTab = S.tab;
+  $$('[data-level]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.level === lv)));
+  const pt = $('[data-pagetabs]'); if (pt) pt.hidden = lv !== 'page';
+  const s = sec();
+  const note = { page: P.name, section: s ? sectionLabel(s) : 'none chosen', element: S.item ? S.item.kind : 'none chosen' };
+  $$('[data-level-note]').forEach((n) => { n.textContent = note[n.dataset.levelNote]; });
+}
+
+// -------------------------------------------------------- phone panel --
+/** On a phone the panel is a sheet at the bottom: half, tall, or small (only the levels). */
+const SHEETS = ['half', 'tall', 'small'];
+function sheet(next) {
+  const st = $('.studio'); if (!st) return;
+  const cur = st.dataset.sheet || 'half';
+  st.dataset.sheet = next || SHEETS[(SHEETS.indexOf(cur) + 1) % SHEETS.length];
+}
+
 
 // ------------------------------------------------------------- changes --
 let timer = null;
@@ -244,6 +335,7 @@ function state() {
 // ================================================================== draw --
 function draw() {
   $$('[data-tab]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === S.tab)));
+  levels();
   $$('[data-device]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.device === S.device)));
   const pane = $('[data-pane]');
   pane.innerHTML = S.tab === 'pages' ? pagesPane() : S.tab === 'sections' ? sectionsPane() : S.tab === 'item' ? itemPane() : S.tab === 'edit' ? editPane() : S.tab === 'theme' ? themePane() : aiPane();
@@ -580,6 +672,8 @@ function wire() {
     const t = e.target;
     try {
       const tab = t.closest('[data-tab]'); if (tab) { S.tab = tab.dataset.tab; return draw(); }
+      const lv = t.closest('[data-level]'); if (lv) { S.tab = lv.dataset.level === 'section' ? 'edit' : lv.dataset.level === 'element' ? 'item' : lastPageTab; if ($('.studio').dataset.sheet === 'small') sheet('half'); return draw(); }
+      if (t.closest("[data-sheet-toggle]")) return sheet();
       if (await onPagesClick(t)) return;
       const dev = t.closest('[data-device]'); if (dev) { S.device = dev.dataset.device; draw(); fit(); return; }
       if (t.closest('[data-undo]')) return undo('undo');

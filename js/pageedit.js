@@ -13,6 +13,11 @@
      double-click   rewrite a text in place (Enter or click away to keep it, Esc to cancel)
      arrow keys     nudge by 1 px (Shift: 10 px)
 
+   Scrolling (Design Studio upgrade, Phase 2): inside the preview the page never
+   scrolls by itself, so a finger or the mouse on the page only chooses, moves
+   and resizes. The studio's scrollbar on the left moves the page (and the mouse
+   wheel, two fingers, Page Up / Page Down); the page reports where it is.
+
    An element is named by a CSS path inside its section, made only of tag names,
    classes, '>' and :nth-of-type(n) (the server accepts nothing else).
    ========================================================================== */
@@ -39,6 +44,8 @@ export function start({ post }) {
     .ds-preview [data-ds-selected] { outline: 1px dashed rgba(176, 147, 90, .7) !important; outline-offset: -1px; }
     .pe-on { cursor: move !important; touch-action: none; user-select: none; }
     [data-pe-editing] { outline: 2px solid #2f6fdf !important; cursor: text !important; user-select: text !important; }
+    html.ds-preview, html.ds-preview body { overflow: hidden !important; overscroll-behavior: none; }
+    html.ds-preview body { touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
   `;
   document.head.appendChild(css);
   const box = document.createElement('div'); box.className = 'pe-box'; box.hidden = true;
@@ -57,6 +64,64 @@ export function start({ post }) {
   window.addEventListener('scroll', place, true);
   window.addEventListener('resize', place);
   new ResizeObserver(place).observe(document.body);
+  scrolling();
+}
+
+// ------------------------------------------------------------ scrolling --
+const pts = new Map();   // pointers on the page now: id -> y
+/** Scroll the page at once (the site scrolls smoothly elsewhere; here the scrollbar must follow the finger). */
+const go = (top) => window.scrollTo({ top: Math.max(0, top), behavior: 'instant' });
+/** Where the page is, for the studio's scrollbar. */
+function report() {
+  const de = document.documentElement;
+  state.post({ type: 'crdc-design-scroll', top: Math.round(scrollY), height: Math.max(de.scrollHeight, document.body.scrollHeight), view: innerHeight });
+}
+function scrolling() {
+  let raf = 0;
+  const later = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; report(); }); };
+  window.addEventListener('scroll', later, { passive: true });
+  window.addEventListener('resize', later);
+  new ResizeObserver(later).observe(document.body);
+  // the mouse wheel and the touchpad still scroll (the page itself would not: it cannot scroll by itself in the studio)
+  window.addEventListener('wheel', (e) => {
+    if (e.ctrlKey) return;   // pinch-zoom on a touchpad: leave it
+    e.preventDefault();
+    go(scrollY + (e.deltaMode === 1 ? e.deltaY * 40 : e.deltaMode === 2 ? e.deltaY * innerHeight : e.deltaY));
+  }, { passive: false });
+  // the studio's scrollbar
+  window.addEventListener('message', (e) => {
+    if (e.origin !== location.origin || e.source !== window.parent) return;
+    if (e.data?.type === 'crdc-design-scrollto') go(+e.data.top || 0);
+    if (e.data?.type === 'crdc-design-scrollask') report();
+  });
+  // keys that scroll a page, when nothing is chosen or being typed
+  document.addEventListener('keydown', (e) => {
+    if (state.editing || e.target.closest?.('input, textarea, select, [contenteditable]')) return;
+    const page = innerHeight * 0.9;
+    const by = { PageDown: page, PageUp: -page, ' ': e.shiftKey ? -page : page }[e.key];
+    if (by !== undefined) { e.preventDefault(); go(scrollY + by); }
+    if (e.key === 'Home' && !state.sel) { e.preventDefault(); go(0); }
+    if (e.key === 'End' && !state.sel) { e.preventDefault(); go(document.documentElement.scrollHeight); }
+  });
+  document.addEventListener('pointerdown', (e) => { pts.set(e.pointerId, e.clientY); }, true);
+  document.addEventListener('pointermove', (e) => {
+    if (!pts.has(e.pointerId)) return;
+    // two fingers on the page: scroll it (never a move)
+    if (pts.size === 2) go(scrollY + (pts.get(e.pointerId) - e.clientY) / 2);
+    pts.set(e.pointerId, e.clientY);
+  }, true);
+  const gone = (e) => pts.delete(e.pointerId);
+  document.addEventListener('pointerup', gone, true);
+  document.addEventListener('pointercancel', gone, true);
+  report();
+}
+/** A second finger came down: whatever the first one was dragging goes back. */
+function cancelDrag() {
+  const d = state.drag; if (!d) return;
+  state.drag = null;
+  const el = state.sel;
+  if (el) { el.style.removeProperty('translate'); el.style.removeProperty('width'); el.style.removeProperty('max-width'); el.style.removeProperty('height'); }
+  place();
 }
 
 /** After the studio redrew the page: find the chosen element again. */
@@ -129,6 +194,7 @@ function onHover(e) {
 function onDown(e) {
   if (state.editing) { if (e.target.closest('[data-pe-editing]')) return; finishText(true); }
   if (e.button > 0) return;
+  if (e.pointerType === 'touch' && pts.size >= 1 && !pts.has(e.pointerId)) { cancelDrag(); e.preventDefault(); return; }   // two fingers: scrolling
   if (e.target.closest('[data-pe-handle]') && state.sel) {
     e.preventDefault(); e.stopPropagation();
     const r = state.sel.getBoundingClientRect();
@@ -149,8 +215,9 @@ function onDown(e) {
 function onMove(e) {
   const d = state.drag; if (!d || e.pointerId !== d.id) return;
   const dx = e.clientX - d.x; const dy = e.clientY - d.y;
+  if (pts.size > 1) return cancelDrag();
   if (d.mode === 'move') {
-    if (!d.moved && Math.abs(dx) + Math.abs(dy) < 4) return;
+    if (!d.moved && Math.abs(dx) + Math.abs(dy) < (e.pointerType === 'touch' ? 10 : 4)) return;
     d.moved = true; d.dx = dx; d.dy = dy;
     state.sel.style.setProperty('translate', `${d.base[0] + dx}px ${d.base[1] + dy}px`);
   } else {
