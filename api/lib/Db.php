@@ -51,6 +51,8 @@ final class Db
     {
         $code = (int) ($e->errorInfo[1] ?? 0);
         if (!$code && preg_match('/\b(1040|1203|1226)\b/', $e->getMessage(), $m)) $code = (int) $m[1];
+        // Hostinger refuses more than 20 new connections in one second before they reach the database: error 2002, "Operation not permitted".
+        if (stripos($e->getMessage(), 'Operation not permitted') !== false) return true;
         return in_array($code, [1040, 1203, 1226], true) || stripos($e->getMessage(), 'max_user_connections') !== false
             || stripos($e->getMessage(), 'too many connections') !== false;
     }

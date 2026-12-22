@@ -462,9 +462,26 @@ div.bl-totals .tb-totals .grand td { border-top: 1px solid var(--ink, #1d2326); 
 .studio-tabs, .studio-subtabs { display: flex; flex-wrap: wrap; border-bottom: 1px solid var(--line); }
 .studio-tabs button, .studio-subtabs button { flex: 1; border: 0; background: none; padding: .75rem .5rem; font: 500 .72rem/1.2 var(--f-sans); letter-spacing: .08em; text-transform: uppercase; cursor: pointer; color: var(--muted); border-bottom: 2px solid transparent; }
 .studio-tabs button[aria-selected="true"], .studio-subtabs button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--gold); }
+.studio-tabs[hidden] { display: none; }
 .studio-subtabs { margin: .6rem 0 .8rem; }
 .studio-subtabs button { padding: .55rem .3rem; font-size: .66rem; }
 .studio-pane { overflow: auto; padding: 1rem; min-height: 0; }
+.studio-view { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.studio-view .studio-stage { flex: 1; min-height: 0; }
+/* Design Studio upgrade Phase 5: the preview in any screen width, and the screens a change is for */
+.ds-screen { display: grid; gap: .4rem; padding: .5rem .7rem; border: 1px solid var(--line); border-bottom: 0; background: #fff; }
+.ds-screen-row { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .8rem; }
+.ds-screen-w { display: flex; align-items: center; gap: .6rem; flex: 1 1 220px; font-size: .8rem; min-width: 0; }
+.ds-screen-w input { flex: 1; min-width: 0; accent-color: var(--ink); height: 28px; }
+.ds-screen-n { display: inline-flex; align-items: center; gap: .3rem; font-size: .8rem; }
+.ds-screen-n input { width: 5.4rem; padding: .4rem .5rem; }
+.ds-screen select { width: auto; max-width: 15rem; padding: .4rem .5rem; font-size: .82rem; }
+.ds-screen .seg button { text-transform: none; letter-spacing: 0; font-size: .8rem; }
+.ds-own { margin-left: .5rem; font: 600 .62rem/1 var(--f-sans); letter-spacing: .06em; text-transform: uppercase; color: #fff; background: #2f6fdf; border-radius: 3px; padding: .2rem .35rem; }
+.ds-scr { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .6rem; border: 1px solid var(--line); background: var(--marble); padding: .3rem .5rem; }
+.ds-scr.is-on { border-color: #2f6fdf; box-shadow: inset 3px 0 0 #2f6fdf; }
+.ds-scr .ds-name { flex: 1 1 150px; }
+.ds-checks { display: flex; flex-wrap: wrap; gap: .2rem .9rem; }
 .studio-stage { position: relative; overflow: hidden; background: #e9e5dc; border: 1px solid var(--line); padding: 12px; }
 .studio-device { transform-origin: top left; background: #fff; box-shadow: 0 10px 40px -18px rgba(13, 21, 48, .5); margin: 0 auto; }
 .studio-stage[data-scale="1.00"] .studio-device { margin: 0 auto; }
@@ -705,13 +722,21 @@ body.printing { overflow: hidden; }
   .studio .studio-bar > * { flex: 0 0 auto; }
   .studio .studio-bar .studio-grow { display: none; }
   .studio .studio-body, .studio.is-full .studio-body { display: flex; flex-direction: column; flex: 1; min-height: 0; height: auto; padding-bottom: var(--sheet); }
-  .studio .studio-stage { flex: 1; height: auto; min-height: 200px; padding-left: 50px; }
+  .studio .studio-view { flex: 1; }
+  .studio .studio-stage { flex: 1; height: auto; min-height: 120px; padding-left: 50px; }
+  .ds-screen { padding: .3rem .5rem; gap: .3rem; }
+  .ds-screen-w > span { display: none; }
+  .ds-screen-row { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .ds-screen-row > * { flex: 0 0 auto; }
+  .ds-screen-row > .ds-screen-w { flex: 1 1 90px; }
+  .ds-screen select { max-width: 9rem; }
   .studio .studio-panel { position: fixed; left: 0; right: 0; bottom: 0; height: var(--sheet); max-height: none; z-index: 950; border-radius: 14px 14px 0 0; box-shadow: 0 -10px 30px -12px rgba(13, 21, 48, .45); transition: height .2s ease; }
   .studio-sheet-handle { display: block; flex: 0 0 22px; border: 0; background: none; cursor: pointer; padding: 0; touch-action: manipulation; }
   .studio-sheet-handle span { display: block; width: 44px; height: 5px; border-radius: 3px; background: rgba(13, 21, 48, .3); margin: 8px auto; }
   .studio[data-sheet="small"] .studio-tabs, .studio[data-sheet="small"] .studio-pane { display: none; }
   .ds-scroll { width: 36px; left: 6px; }
 }
+@media (max-width: 480px) { .ds-screen select { max-width: 6.2rem; } .ds-screen-n span { display: none; } .ds-screen-n input { width: 4.2rem; padding-inline: .4rem; } .ds-screen-row { gap: .4rem .5rem; } }
 .toast-stack { z-index: 1100; }
 
 /* Free-layout editor (js/admin/canvas.js) */

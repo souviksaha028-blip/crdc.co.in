@@ -45,7 +45,7 @@ function layersField(base, list) {
     ${list.length < MAX_LAYERS ? `<div class="flex wrap-gap">${opts(LAYER_TYPES).filter(([t]) => canMediaHere() || !['image', 'video', 'slideshow'].includes(t)).map(([t, l]) => `<button type="button" class="btn small ghost" data-lay-add="${t}" data-base="${base}">+ ${l}</button>`).join('')}</div>` : `<p class="small muted mb-0">${MAX_LAYERS} layers is the most a block can have.</p>`}`);
 }
 function layerFields(k, l) {
-  const common = `${range(`${k}.opacity`, l.opacity, 0, 100, 1, '%', 'Opacity', 100)}${field('Blending with the layers below', select(`${k}.blend`, l.blend || 'normal', BLENDS))}`;
+  const common = `<div class="ds-checks" role="group" aria-label="Where this layer is shown">${[['d', 'Computers'], ['t', 'Tablets'], ['m', 'Phones']].map(([d, n]) => `<label class="check small"><input type="checkbox" data-lay-on="${k}.off_${d}" ${l[`off_${d}`] ? '' : 'checked'}> ${n}</label>`).join('')}</div>${range(`${k}.opacity`, l.opacity, 0, 100, 1, '%', 'Opacity', 100)}${field('Blending with the layers below', select(`${k}.blend`, l.blend || 'normal', BLENDS))}`;
   switch (l.type) {
     case 'color': return colourBtn(`${k}.color`, l.color, 'Colour') + common;
     case 'gradient': return gradientFields(k, l) + common;
@@ -74,28 +74,30 @@ const showFields = (k, s) => `${range(`${k}.interval`, s.interval, 2, 20, 1, 's'
 // -------------------------------------------------------- box settings --
 /** Four numbers around a block. p: "p" inner space, "m" outer space. */
 export const sides = (base, p, s, title, now = {}, which = ['t', 'r', 'b', 'l']) => box(title, `<div class="ds-sides">${which.map((x) => numF(`${base}.${p}${x}`, s[p + x], { t: 'Above', r: 'Right', b: 'Below', l: 'Left' }[x], '', p === 'p' ? 0 : -500, 500, now[p + x] ?? '—')).join('')}</div>`);
-export function borderFields(base, s = {}) {
+export function borderFields(base, s = {}, other = false) {
   const h = s.shadow; const on = h && Object.keys(h).length > 0;
   return box('Border', `${colourBtn(`${base}.border`, s.border, 'Border colour')}${range(`${base}.bw`, s.bw, 0, 40, 1, 'px', 'Thickness', s.border ? 1 : 0)}
       ${field('Line', select(`${base}.bs`, s.bs || '', [['', 'Solid'], ['dashed', 'Dashed'], ['dotted', 'Dotted'], ['double', 'Double']]))}${range(`${base}.radius`, s.radius, 0, 200, 1, 'px', 'Rounded corners', 0)}`)
     + box('Shadow', on ? `${colourBtn(`${base}.shadow.color`, h.color, 'Shadow colour')}${range(`${base}.shadow.x`, h.x, -100, 100, 1, 'px', 'Across', 0)}${range(`${base}.shadow.y`, h.y, -100, 100, 1, 'px', 'Down', 8)}
       ${range(`${base}.shadow.blur`, h.blur, 0, 200, 1, 'px', 'Softness', 24)}${range(`${base}.shadow.spread`, h.spread, -50, 100, 1, 'px', 'Spread', 0)}${check(`${base}.shadow.inset`, h.inset, 'Inside the block')}
       <button type="button" class="link small" data-clear="${base}.shadow">Remove shadow</button>`
-      : `<div class="flex wrap-gap">${opts(SHADOWS).map(([k, [l]]) => `<button type="button" class="btn small ghost" data-shadow="${k}" data-base="${base}">${l}</button>`).join('')}</div>`);
+      : `${other ? '<p class="small muted mb-0">Follows the shadow of the larger screens until you choose one here.</p>' : ''}<div class="flex wrap-gap">${other ? `<button type="button" class="btn small ghost" data-shadow="none" data-base="${base}">No shadow here</button>` : ''}${opts(SHADOWS).map(([k, [l]]) => `<button type="button" class="btn small ghost" data-shadow="${k}" data-base="${base}">${l}</button>`).join('')}</div>`);
 }
 const SHADOWS = { soft: ['Soft', { y: 8, blur: 24, color: '#0d153040' }], lifted: ['Lifted', { y: 24, blur: 60, spread: -12, color: '#0d153080' }], sharp: ['Sharp', { x: 8, y: 8, blur: 0, color: '#0d1530' }], inner: ['Inner', { y: 2, blur: 18, color: '#0d153059', inset: true }] };
+const NO_SHADOW = { y: 0, blur: 0, color: '#0d153000' };
 /** Flex or grid: how a block arranges what is inside it. */
-export function arrangeFields(base, s = {}) {
-  const f = field('Arrange the content', select(`${base}.lay`, s.lay || '', [['', 'As designed'], ['flex', 'Row or column (flex)'], ['grid', 'Columns and rows (grid)']]));
+export function arrangeFields(base, own = {}, followed = {}) {
+  const s = { ...followed, ...own };
+  const f = field('Arrange the content', select(`${base}.lay`, own.lay || '', [['', 'As designed'], ['flex', 'Row or column (flex)'], ['grid', 'Columns and rows (grid)']]));
   if (!s.lay) return box('Arrangement', f);
   const across = s.lay === 'grid' || !(s.dir || 'row').startsWith('column');
   return box('Arrangement', `${f}
-    ${s.lay === 'flex' ? `${field('Direction', select(`${base}.dir`, s.dir || 'row', FLEX_DIRS))}${across ? check(`${base}.nowrap`, s.nowrap, 'Keep everything on one line (computers)') : ''}`
-    : `${range(`${base}.cols`, s.cols, 1, 12, 1, '', 'Columns', 2)}${range(`${base}.rows`, s.rows, 1, 12, 1, '', 'Rows', 1)}`}
-    ${range(`${base}.gap`, s.gap, 0, 200, 1, 'px', 'Gap', 24)}
-    ${field(across ? 'Left to right' : 'Top to bottom', select(`${base}.jc`, s.jc || '', [['', 'As designed'], ['start', 'At the start'], ['center', 'Centre'], ['end', 'At the end'], ['space-between', 'Space between'], ['space-around', 'Space around'], ['space-evenly', 'Even spaces']]))}
-    ${field(across ? 'Top to bottom' : 'Left to right', select(`${base}.ai`, s.ai || '', [['', 'As designed'], ['stretch', 'Stretch to the same size'], ['start', 'At the start'], ['center', 'Centre'], ['end', 'At the end'], ['baseline', 'On the text line']]))}
-    <p class="small muted mb-0">On phones a grid becomes one column and a row wraps, so nothing is squeezed.</p>`);
+    ${s.lay === 'flex' ? `${field('Direction', select(`${base}.dir`, own.dir || (followed.dir ? '' : 'row'), FLEX_DIRS))}${across ? check(`${base}.nowrap`, own.nowrap, 'Keep everything on one line') : ''}`
+    : `${range(`${base}.cols`, own.cols, 1, 12, 1, '', 'Columns', 2)}${range(`${base}.rows`, own.rows, 1, 12, 1, '', 'Rows', 1)}`}
+    ${range(`${base}.gap`, own.gap, 0, 200, 1, 'px', 'Gap', 24)}
+    ${field(across ? 'Left to right' : 'Top to bottom', select(`${base}.jc`, own.jc || '', [['', 'As designed'], ['start', 'At the start'], ['center', 'Centre'], ['end', 'At the end'], ['space-between', 'Space between'], ['space-around', 'Space around'], ['space-evenly', 'Even spaces']]))}
+    ${field(across ? 'Top to bottom' : 'Left to right', select(`${base}.ai`, own.ai || '', [['', 'As designed'], ['stretch', 'Stretch to the same size'], ['start', 'At the start'], ['center', 'Centre'], ['end', 'At the end'], ['baseline', 'On the text line']]))}
+    <p class="small muted mb-0">Until phones get their own arrangement, a grid becomes one column there and a row wraps, so nothing is squeezed.</p>`);
 }
 export const limits = (base, s = {}, section = false) => box('Smallest and largest size', `<div class="ds-sides">${section ? '' : numF(`${base}.minw`, s.minw, 'Min. width', 'px', 0, 4000)}${numF(`${base}.maxw`, s.maxw, 'Max. width', 'px', 10, 4000)}${numF(`${base}.minh`, s.minh, 'Min. height', 'px', 0, 4000)}${numF(`${base}.maxh`, s.maxh, 'Max. height', 'px', 10, 4000)}</div>`);
 
@@ -136,7 +138,7 @@ export function itemFields(it) {
     heading: () => field('Heading', area_('item.text', it.text, 2), 'Or double-click it on the page.') + field('Level', select('item.level', it.level || 'h2', [['h2', 'Large (h2)'], ['h3', 'Medium (h3)'], ['h4', 'Small (h4)']])),
     text: () => field('Text', area_('item.text', it.text, 5), 'Plain text, or double-click it on the page.'),
     image: () => mediaPick('item.src', it.src, 'Picture') + field('Description for screen readers', input('item.alt', it.alt)) + field('Caption', input('item.caption', it.caption)) + ratio + fit + posField('item.pos', it.pos, 'Keep in view') + linkF,
-    gallery: () => slidesField('item.slides', it.slides || [], 40) + range('item.cols', it.cols, 1, 6, 1, '', 'Columns', 3) + range('item.gap', it.gap, 0, 80, 1, 'px', 'Gap', 12) + ratio + fit,
+    gallery: () => slidesField('item.slides', it.slides || [], 40) + range('item.cols', it.cols, 1, 6, 1, '', 'Columns', 3) + range('item.cols_t', it.cols_t, 1, 6, 1, '', 'Columns on tablets', it.cols ?? 3) + range('item.cols_m', it.cols_m, 1, 6, 1, '', 'Columns on phones', 2) + range('item.gap', it.gap, 0, 80, 1, 'px', 'Gap', 12) + ratio + fit,
     slideshow: () => slidesField('item.slides', it.slides || [], 20) + showFields('item', it) + checkOn('item.autoplay', it.autoplay, 'Change by itself') + checkOn('item.arrows', it.arrows, 'Arrows') + checkOn('item.dots', it.dots, 'Dots') + ratio + fit,
     video: () => mediaPick('item.src', it.src, 'Video', 'video') + mediaPick('item.poster', it.poster, 'Cover picture (before playing)') + field('Name of the video', input('item.title', it.title)) + check('item.autoplay', it.autoplay, 'Play by itself (without sound)')
       + check('item.loop', it.loop, 'Loop') + check('item.muted', it.muted, 'No sound') + checkOn('item.controls', it.controls, 'Show the controls') + ratio + fit,
@@ -226,7 +228,7 @@ export async function onBlockClick(t, api) {
     if (a === 'del') list.splice(i, 1);
     api.put(k, list); api.changed({ redraw: true }); return true;
   }
-  const sh = t.closest('[data-shadow]'); if (sh) { api.put(`${sh.dataset.base}.shadow`, { ...SHADOWS[sh.dataset.shadow][1] }); api.changed({ redraw: true }); return true; }
+  const sh = t.closest('[data-shadow]'); if (sh) { api.put(`${sh.dataset.base}.shadow`, { ...(sh.dataset.shadow === 'none' ? NO_SHADOW : SHADOWS[sh.dataset.shadow][1]) }); api.changed({ redraw: true }); return true; }
   const gr = t.closest('[data-gradient]'); if (gr) { api.put(`${gr.dataset.gradient}.gradient`, { from: '#0d153000', to: '#0d1530cc', angle: 180 }); api.changed({ redraw: true }); return true; }
   const ic = t.closest('[data-icon]'); if (ic) { api.put('item.icon', ic.dataset.icon); api.changed({ redraw: true }); return true; }
   const add = t.closest('[data-add-item]');
@@ -253,6 +255,7 @@ export async function onBlockClick(t, api) {
 }
 /** Selects that are not plain values. Returns true when handled. */
 export function onBlockSelect(el, api) {
+  if (el.dataset.layOn) { api.put(el.dataset.layOn, el.checked ? undefined : true); api.changed({ redraw: true }); return true; }
   if (el.matches('[data-add-at]')) { addAt = el.value; return true; }
   if (el.matches('[data-item-free]')) { const it = api.item(); if (it) { if (el.value) it.free = { x: 10, y: 10 }; else delete it.free; api.changed({ redraw: true }); } return true; }
   return false;

@@ -20,9 +20,10 @@ import { PAGES, NEVER_HIDDEN, builtinsOf, pageDef, FEEDS, TYPES, SURFACES, defau
 import { GROUPS, SITE_PAGES, isCustomId } from '../sitepages.js';
 import { openColorPicker, contrast } from './colorpicker.js';
 import { fontChoices } from '../typography.js';
-import { upgradeNames } from '../blocks.js';
+import { upgradeNames, boxPerScreen } from '../blocks.js';
+import { screensOf, screenAt, bandOf, followedBy, unitAt, BANDS, MAX_SCREENS } from '../screens.js';
 import { pictures } from '../pageedit.js';
-import { canMediaHere, field, input, area_, select, check, range, numF, colourBtn, mediaPick, panel, setOpen, box } from './designfields.js';
+import { setFollow, canMediaHere, field, input, area_, select, check, range, numF, colourBtn, mediaPick, panel, setOpen, box } from './designfields.js';
 import { backgroundFields, sides, borderFields, arrangeFields, limits, addContent, itemList, itemFields, itemPlace, itemName, removeItem, duplicateItem, copySectionParts, readEmbed, onBlockClick, onBlockSelect } from './blocks.js';
 
 /**
@@ -49,6 +50,10 @@ const studioUrl = (id) => url(`admin/design.html${id === 'home' ? '' : `?page=${
 /** The page frame's address with ?design-preview added. */
 const previewSrc = (file) => `${url(file)}${file.includes('?') ? '&' : '?'}design-preview=1`;
 const neverHidden = (s) => !HOME && s.type === 'builtin' && NEVER_HIDDEN.includes(s.key);
+/** Common screens for the preview: [width, name]. Any other width can be chosen with the slider or typed. */
+const COMMON = [[320, 'Small phone'], [360, 'Android phone'], [390, 'Phone'], [430, 'Large phone'], [600, 'Folding phone, open'], [768, 'Small tablet'], [834, 'Tablet'], [1024, 'Tablet, held sideways'],
+  [1280, 'Small laptop'], [1366, 'Laptop'], [1536, 'Large laptop'], [1920, 'Desktop'], [2560, 'Very large desktop']];
+const WIDTHS = [280, 3840];
 const DEVICES = { desktop: [1366, 'Desktop'], tablet: [834, 'Tablet'], mobile: [390, 'Mobile'] };
 const THEME_COLORS = [['bg', 'Page background'], ['heading', 'Headings'], ['text', 'Body text'], ['muted', 'Quiet text'], ['accent', 'Accent (numbers, small marks)'],
   ['button_bg', 'Button'], ['button_text', 'Button text'], ['button_hover_bg', 'Button on hover'], ['button_hover_text', 'Button text on hover'],
@@ -88,10 +93,12 @@ const local = (u) => (u && u.startsWith(location.origin + '/') ? u.slice(locatio
 const newId = (type) => `${type}-${Math.random().toString(36).slice(2, 8)}`;
 
 const S = {
-  live: null, work: null, rev: null, reviewing: null, selected: null, device: innerWidth <= 600 ? 'mobile' : innerWidth <= 900 ? 'tablet' : 'desktop', tab: 'sections',
+  live: null, work: null, rev: null, reviewing: null, selected: null, width: innerWidth <= 600 ? 390 : innerWidth <= 900 ? 834 : 1366, every: false, tab: 'sections',
   undo: [], redo: [], removed: [], frameReady: false, proposal: null, showing: 'work', ai: null,
   pages: null, pageFilter: '',
 };
+/** The device the previewed width belongs to. */
+const device = () => ({ d: 'desktop', t: 'tablet', m: 'mobile' }[bandOf(S.width)]);
 const canEdit = () => ctx.isAdmin() || ctx.can('design.edit');
 const canAi = () => ctx.isAdmin() || (ctx.can('design.ai') && ctx.can('design.edit'));
 /** May this person change this section (administrator: always; staff: not when locked)? */
@@ -139,7 +146,7 @@ export async function render() {
   setActions('');
   area().innerHTML = `<div class="studio" data-media-section="design" data-sheet="half">
     <div class="studio-bar">
-      <div class="seg" role="group" aria-label="Preview size">${Object.entries(DEVICES).map(([k, [, l]]) => `<button type="button" data-device="${k}" aria-pressed="${k === S.device}">${l}</button>`).join('')}</div>
+      <div class="seg" role="group" aria-label="Preview size">${Object.entries(DEVICES).map(([k, [, l]]) => `<button type="button" data-device="${k}" aria-pressed="${k === device()}">${l}</button>`).join('')}</div>
       <div class="seg" role="group" aria-label="Undo"><button type="button" data-undo title="Undo (Ctrl+Z)">Undo</button><button type="button" data-redo title="Redo (Ctrl+Shift+Z)">Redo</button></div>
       <span class="small muted" data-state></span>
       <span class="studio-grow"></span>
@@ -158,13 +165,14 @@ export async function render() {
         <div class="studio-tabs" role="tablist" aria-label="Page settings" data-pagetabs>${PAGE_TABS().map(([k, l]) => `<button type="button" role="tab" data-tab="${k}">${l}</button>`).join('')}</div>
         <div class="studio-pane" data-pane></div>
       </aside>
+      <div class="studio-view"><div class="ds-screen" data-screenbar></div>
       <div class="studio-stage" data-stage>
         <div class="ds-scroll" data-scrollbar role="scrollbar" aria-orientation="vertical" aria-label="Scroll the page" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" tabindex="0">
           <button type="button" class="ds-scroll-step" data-scroll-step="-1" tabindex="-1" aria-label="Scroll up">▲</button>
           <div class="ds-scroll-track" data-scroll-track><div class="ds-scroll-thumb" data-scroll-thumb></div></div>
           <button type="button" class="ds-scroll-step" data-scroll-step="1" tabindex="-1" aria-label="Scroll down">▼</button>
         </div>
-        <div class="studio-device" data-devicebox><iframe title="${esc(P.name)} preview" data-frame src="${previewSrc(P.file)}"></iframe></div></div>
+        <div class="studio-device" data-devicebox><iframe title="${esc(P.name)} preview" data-frame src="${previewSrc(P.file)}"></iframe></div></div></div>
     </div></div>`;
 
   const frame = $('[data-frame]');
@@ -190,13 +198,14 @@ function normal(d) {
   o.v = 2;
   o.items = Array.isArray(o.items) ? o.items : [];
   o.theme = obj(o.theme); o.theme.colors = obj(o.theme.colors); o.palettes = Array.isArray(o.palettes) ? o.palettes : []; o.lock_theme = !!o.lock_theme;
-  o.edits = (Array.isArray(o.edits) ? o.edits : []).filter((e) => e && typeof e === 'object').map((e) => ({ ...e, s: obj(e.s), m: obj(e.m) }));
+  o.edits = (Array.isArray(o.edits) ? o.edits : []).filter((e) => e && typeof e === 'object').map((e) => ({ ...e, s: obj(e.s), m: obj(e.m), ...(e.t ? { t: obj(e.t) } : {}), ...(e.x ? { x: Object.fromEntries(Object.entries(obj(e.x)).map(([k, v]) => [k, obj(v)])) } : {}) }));
+  if (!Array.isArray(o.screens) || !o.screens.length) delete o.screens;
   o.sections = (o.sections || []).map((s) => {
     const x = { hidden: false, locked: false, ...s, content: obj(s.content), style: obj(s.style) };
     if (neverHidden(x)) x.hidden = false;
     if ('bg' in x.style) x.style.bg = obj(x.style.bg);
     if ('colors' in x.style) x.style.colors = obj(x.style.colors);
-    if ('box' in x.style) x.style.box = obj(x.style.box);
+    for (const k of ['box', 'box_t', 'box_m', 'x']) if (k in x.style) x.style[k] = obj(x.style[k]);
     return x;
   });
   // The page's own sections that are not in the design yet (new ones) are offered at the end.
@@ -219,13 +228,187 @@ function push(scroll = false, choose = null) {
 }
 function fit() {
   const stage = $('[data-stage]'); const box = $('[data-devicebox]'); if (!stage || !box) return;
-  const [w] = DEVICES[S.device];
+  const w = S.width;
   const bar = $('[data-scrollbar]')?.offsetWidth || 0;   // the scrollbar on the left
   const k = Math.min(1, (stage.clientWidth - 24 - bar - 10) / w);
   box.style.width = `${w}px`; box.style.height = `${(stage.clientHeight - 24) / k}px`;
   box.style.transform = `scale(${k})`;
   stage.dataset.scale = k.toFixed(2);
   thumb();
+}
+
+// ------------------------------------------------------------- screens --
+/*
+ * The page can be looked at in any width. The width decides which settings the panel shows: a screen range the person
+ * added, or phones, tablets, computers. "Every screen" writes what all of them follow instead (the computer's settings).
+ */
+const scr = () => screenAt(S.work, S.width);
+const myScreens = () => screensOf(S.work);
+const BAND_NAME = { d: 'computers', t: 'tablets', m: 'phones' };
+const span = ([a, b]) => (b === Infinity ? `from ${a} px` : a <= 1 ? `up to ${b} px` : `${a} to ${b} px`);
+const screenName = (id) => BAND_NAME[id] || `“${myScreens().find((x) => x.id === id)?.name || 'Screen'}”`;
+const rangeOf = (id) => BANDS[id] || myScreens().find((x) => x.id === id)?.range || BANDS.d;
+/** Where changes go: "s" (all screens follow it), "t", "m", or an added range's id. */
+const devKey = () => { const id = scr(); return id === 'd' || S.every ? 's' : id; };
+/** Places and sizes made for computers never reach phones, so on a phone they are always the phone's own. */
+const placeKey = () => (S.every && bandOf(S.width) === 'm' ? scr() : devKey());
+const keyPath = (k) => (['s', 't', 'm'].includes(k) ? k : `x.${k}`);
+const ownPart = (e, k) => get(e || {}, keyPath(k)) || {};
+/** The path of a section's own setting on the chosen screen. */
+const secKey = (name, k = devKey()) => (k === 's' ? `style.${name}` : k === 't' || k === 'm' ? `style.${name}_${k}` : `style.x.${k}.${name}`);
+/** The screen whose settings apply where the chosen one has none, in words. */
+function followName() {
+  const id = scr(); if (id === 't' || id === 'm' || id === 'd') return 'as on computers';
+  const b = bandOf(S.width); return b === 'd' ? 'as on computers' : `as on ${BAND_NAME[b]}`;
+}
+/** The value a field follows while the chosen screen has none of its own (setFollow in js/admin/designfields.js). */
+function followed(k) {
+  let m = /^edit\.(?:x\.)?(\w+)\.(.+)$/.exec(k); let of = null;
+  if (m) { if (m[1] === 's' || k.startsWith('edit.bg')) return undefined; of = curEdit(); } else if ((m = /^style\.(?:box_([tm])|x\.(\w+)\.box)\.(.+)$/.exec(k))) { m = [m[0], m[1] || m[2], m[3]]; of = boxPerScreen(sec()?.style); }
+  if (m) {
+    if (!of) return undefined;
+    const band = m[1] === 'm' || myScreens().find((x) => x.id === m[1])?.band === 'm';
+    if (band && ['cols', 'rows', 'nowrap'].includes(m[2])) return (m[1] === 'm' ? undefined : of.m?.[m[2]]) ?? (m[2] === 'cols' ? 1 : undefined);   // a phone has its own arrangement
+    return get(followedBy(of, m[1], myScreens()), m[2]);
+  }
+  if ((m = /^style\.(pad_top|pad_bottom|min_height|align)_[tm]$/.exec(k))) return sec()?.style?.[m[1]];
+  if ((m = /^style\.x\.(\w+)\.(\w+)$/.exec(k))) { const st = sec()?.style || {}; return st[`${m[2]}_${bandOf(S.width)}`] ?? st[m[2]]; }
+  return undefined;
+}
+
+function screenBar() {
+  const bar = $('[data-screenbar]'); if (!bar) return;
+  const id = scr(); const x = myScreens().find((y) => y.id === id);
+  if (!bar.childElementCount) {
+    bar.innerHTML = `<div class="ds-screen-row"><label class="ds-screen-w"><span>Screen width</span><input type="range" min="${WIDTHS[0]}" max="${WIDTHS[1]}" step="1" data-width aria-label="Screen width of the preview"></label>
+        <label class="ds-screen-n"><input type="number" inputmode="numeric" min="${WIDTHS[0]}" max="${WIDTHS[1]}" data-width-no aria-label="Screen width in pixels"><span>px</span></label>
+        <select data-width-common aria-label="Common screens"></select></div>
+      <div class="ds-screen-row" data-screen-scope></div>`;
+  }
+  $('[data-width]', bar).value = S.width; $('[data-width-no]', bar).value = S.width;
+  const mine = myScreens();
+  $('[data-width-common]', bar).innerHTML = `<option value="">${COMMON.some(([w]) => w === S.width) ? '' : `${S.width} px`}</option>${mine.length ? `<optgroup label="Your screen sizes">${mine.map((y) => `<option value="${y.ref}">${esc(y.name)} (${span(y.range)})</option>`).join('')}</optgroup>` : ''}<optgroup label="Common screens">${COMMON.map(([w, n]) => `<option value="${w}" ${w === S.width ? 'selected' : ''}>${n} · ${w} px</option>`).join('')}</optgroup>`;
+  const only = id === 'd' ? '<span class="small">Changes here are for <strong>computers</strong>. Tablets and phones follow them until they get their own.</span>'
+    : `<div class="seg" role="group" aria-label="Which screens a change is for"><button type="button" data-every="0" aria-pressed="${!S.every}">Only ${esc(x ? x.name : BAND_NAME[id])}</button><button type="button" data-every="1" aria-pressed="${S.every}">Every screen</button></div>`;
+  $('[data-screen-scope]', bar).innerHTML = `${only}<span class="small muted">${span(rangeOf(id))}</span>${canEdit() && !S.reviewing ? (x ? '<button type="button" class="link small" data-screen-edit>Change this range</button><button type="button" class="link small" data-screen-del>Remove it</button>'
+    : `<button type="button" class="btn small ghost" data-screen-new ${mine.length >= MAX_SCREENS ? 'disabled' : ''}>+ Own settings around ${S.width} px</button>`) : ''}`;
+}
+/** Show the page in another width. */
+let widthTimer = null;
+function setWidth(w, { now = true } = {}) {
+  w = Math.round(Math.min(WIDTHS[1], Math.max(WIDTHS[0], +w || 1366))); const was = scr();
+  S.width = w; fit();
+  clearTimeout(widthTimer);
+  if (now || scr() !== was) draw(); else { screenBar(); widthTimer = setTimeout(draw, 250); }   // the numbers in the panel follow once the slider rests
+}
+/** The range offered around a width: between common borders, and never over another range. */
+function suggestRange(w) {
+  const edges = [1, 361, 431, 701, 821, 1025, 1281, 1601, 2201, Infinity];
+  const i = edges.findIndex((e, j) => w >= e && w < edges[j + 1]);
+  let from = edges[i]; let to = edges[i + 1] === Infinity ? Infinity : edges[i + 1] - 1;
+  for (const x of myScreens()) { if (x.range[1] < w) from = Math.max(from, x.range[1] + 1); if (x.range[0] > w) to = Math.min(to, x.range[0] - 1); }
+  return [from, to];
+}
+async function screenDialog(x = null) {
+  const [from, to] = x ? x.range : suggestRange(S.width);
+  const read = (d) => ({ name: $('[data-sn]', d).value.trim().slice(0, 40), from: Math.round(+$('[data-sf]', d).value) || 1, to: $('[data-st]', d).value.trim() === '' ? Infinity : Math.round(+$('[data-st]', d).value) });
+  const wrong = (v) => {
+    if (!(v.from >= 1) || !(v.to >= v.from)) return 'The first width has to be smaller than the second one.';
+    if (v.to > BANDS[bandOf(v.from)][1]) return `One range stays within phones (up to 700 px), tablets (701 to 1024 px) or computers (from 1025 px). This one starts among ${BAND_NAME[bandOf(v.from)]}, so it can go up to ${BANDS[bandOf(v.from)][1]} px. For the rest, add a second range.`;
+    const o = myScreens().find((y) => y.id !== x?.id && v.from <= y.range[1] && v.to >= y.range[0]);
+    return o ? `This overlaps “${o.name}” (${span(o.range)}).` : '';
+  };
+  return dialog({ title: x ? 'Change this screen size' : 'Own settings for a screen size',
+    body: `<p class="small">On screens in this range the page can have its own sizes, places, spacing, colours and visibility. Everything you do not change follows ${esc(BAND_NAME[bandOf(from)])}.</p>
+      <div class="field"><label for="sn">Name</label><input id="sn" data-sn maxlength="40" value="${esc(x?.name || COMMON.filter(([w]) => w >= from && w <= to).at(-1)?.[1] || `Screen ${S.width} px`)}"></div>
+      <div class="ds-sides"><div class="field"><label for="sf">From (px)</label><input id="sf" type="number" inputmode="numeric" min="1" max="6000" data-sf value="${from}"></div>
+      <div class="field"><label for="st">Up to (px)</label><input id="st" type="number" inputmode="numeric" min="1" max="6000" data-st value="${to === Infinity ? '' : to}" placeholder="no limit"></div></div><p class="notice warn small" data-serr role="alert" hidden></p>`,
+    actions: [{ label: 'Cancel', value: null, ghost: true }, { label: x ? 'Change' : 'Add it', validate: (d) => { const m = wrong(read(d)); const p = $('[data-serr]', d); p.textContent = m; p.hidden = !m; return !m; }, collect: read }] });
+}
+/** Everything that has settings per screen on this page: [the element's change or the section's style as { s, t, m, x }]. */
+function forgetScreen(id) {
+  S.work.screens = (S.work.screens || []).filter((x) => x.id !== id); if (!S.work.screens.length) delete S.work.screens;
+  for (const o of [...S.work.edits, ...S.work.sections.map((s) => s.style)]) if (o?.x) { delete o.x[id]; if (!Object.keys(o.x).length) delete o.x; }
+}
+async function onScreenClick(t) {
+  const ev = t.closest('[data-every]'); if (ev) { S.every = ev.dataset.every === '1'; draw(); return true; }
+  const go = t.closest('[data-go-screen]'); if (go) { const id = go.dataset.goScreen; S.every = false; setWidth(myScreens().find((x) => x.id === id)?.ref || { d: 1366, t: 834, m: 390 }[id]); return true; }
+  if (t.closest('[data-screen-new]')) {
+    if (!canEdit()) return true;
+    const v = await screenDialog(); if (!v) return true;
+    const id = `x${Math.random().toString(36).slice(2, 8)}`;
+    S.work.screens = [...(S.work.screens || []), { id, name: v.name || 'Screen', from: v.from, ...(v.to === Infinity ? {} : { to: v.to }) }].sort((a, b) => a.from - b.from);
+    S.every = false; if (scr() !== id) S.width = Math.max(WIDTHS[0], myScreens().find((x) => x.id === id).ref);
+    fit(); changed({ redraw: true }); toast(`“${v.name || 'Screen'}” added. What you change now is only for this screen size.`); return true;
+  }
+  const cur = () => myScreens().find((x) => x.id === scr());
+  if (t.closest('[data-screen-edit]')) {
+    const x = cur(); const v = x && await screenDialog(x); if (!v) return true;
+    const o = S.work.screens.find((y) => y.id === x.id); o.name = v.name || o.name; o.from = v.from; if (v.to === Infinity) delete o.to; else o.to = v.to;
+    S.work.screens.sort((a, b) => a.from - b.from); if (scr() !== x.id) S.width = Math.max(WIDTHS[0], cur()?.ref || myScreens().find((y) => y.id === x.id).ref);
+    fit(); changed({ redraw: true }); return true;
+  }
+  if (t.closest('[data-screen-del]')) {
+    const x = cur(); if (!x || !(await confirmDialog(`Remove “${x.name}”?`, `Its own settings on this page are cleared; it follows ${BAND_NAME[x.band]} again. You can undo this.`, 'Remove'))) return true;
+    forgetScreen(x.id); changed({ redraw: true }); return true;
+  }
+  const f = t.closest('[data-follow]'); if (f) { if (blockEditable()) { clearOwn(f.dataset.follow); changed({ redraw: true }); } return true; }
+  const c = t.closest('[data-copy-own]'); if (c) { if (blockEditable()) { copyOwn(c.dataset.copyOwn, c.dataset.to); changed({ redraw: true }); toast('Copied.'); } return true; }
+  return false;
+}
+
+/** What the chosen item or section has of its own on one screen, as a list of path + value. */
+const SEC_OWN = ['pad_top', 'pad_bottom', 'min_height', 'align', 'box'];
+function ownKeys(id) {
+  if (S.tab === 'item') return Object.keys(ownPart(curEdit(), id));
+  const st = { style: sec()?.style || {} }; const out = [];
+  for (const n of SEC_OWN) { const v = get(st, secKey(n, id)); if (v === undefined) continue; if (n === 'box') out.push(...Object.keys(v)); else out.push(n); }
+  if (id === 't' ? st.style.hide_tablet || st.style.hide_desktop : id === 'm' ? st.style.hide_mobile : st.style.x?.[id]?.hide !== undefined) out.push('hide');
+  return out;
+}
+function clearOwn(id) {
+  const e = S.tab === 'item' ? curEdit() : sec().style; if (!e) return;
+  if (S.tab === 'item') { if (id === 'm') e.m = {}; else set(e, keyPath(id), undefined); return; }
+  if (id === 't' || id === 'm') { for (const n of SEC_OWN) delete e[`${n}_${id}`]; const v = shown(); v[id] = v.d; putShown(v); } else if (e.x) delete e.x[id];
+}
+function copyOwn(from, to) {
+  if (S.tab === 'item') { const e = curEdit(true); set(e, keyPath(to), { ...ownPart(e, to), ...clone(ownPart(e, from)) }); return; }
+  const o = { style: sec().style }; for (const n of SEC_OWN) { const v = get(o, secKey(n, from)); if (v !== undefined) set(o, secKey(n, to), clone(v)); }
+}
+/** On which screens the chosen item or section is shown: { d, t, m, x… }. */
+function shown() {
+  const v = {}; const st = sec()?.style || {};
+  const f = S.tab === 'item' ? curEdit() || {} : { s: { hide: st.hide_computer || st.hide_desktop }, t: { hide: !!(st.hide_tablet || st.hide_desktop) }, m: { hide: !!st.hide_mobile }, x: st.x };
+  v.d = !f.s?.hide; v.t = !(f.t?.hide ?? !v.d); v.m = !(f.m?.hide ?? !v.d);
+  for (const x of myScreens()) v[x.id] = !(f.x?.[x.id]?.hide ?? !v[x.band]);
+  return v;
+}
+function putShown(v) {
+  const item = S.tab === 'item'; const e = item ? curEdit(true) : (sec().style ||= {});
+  const flag = (o, k, on) => { if (on) o[k] = true; else delete o[k]; };
+  if (item) { flag(e.s, 'hide', !v.d); for (const k of ['t', 'm']) set(e, `${k}.hide`, v[k] === v.d ? undefined : !v[k]); } else { delete e.hide_desktop; flag(e, 'hide_computer', !v.d); flag(e, 'hide_tablet', !v.t); flag(e, 'hide_mobile', !v.m); }
+  for (const x of myScreens()) set(e, `x.${x.id}.hide`, v[x.id] === v[x.band] ? undefined : !v[x.id]);
+}
+/** The group "Responsive settings" of an item or a section. */
+function responsiveFields(can = true) {
+  const list = [['d', 'Computers', BANDS.d], ['t', 'Tablets', BANDS.t], ['m', 'Phones', BANDS.m], ...myScreens().map((x) => [x.id, x.name, x.range])];
+  const v = shown(); const e = S.tab === 'item' ? curEdit() : null; const fluid = S.tab === 'item' ? (e ? !!e.s.fluid : true) : (sec().style?.box ? !!sec().style.box.fluid : true);
+  const rows = list.map(([id, n, r]) => {
+    const c = id === 'd' ? 0 : ownKeys(id).length;
+    return `<li class="ds-scr ${id === scr() ? 'is-on' : ''}"><button type="button" class="ds-name" data-go-screen="${id}"><strong>${esc(n)}</strong><span class="small muted">${span(r)} · ${id === 'd' ? 'followed by the others' : c ? `${c} own setting${c > 1 ? 's' : ''}` : `follows ${BAND_NAME[BANDS[id] ? 'd' : bandOf(r[0])]}`}</span></button>
+      ${can ? `<label class="check small"><input type="checkbox" data-vis="${id}" ${v[id] ? 'checked' : ''}> Show</label>` : ''}
+      ${c ? `<button type="button" class="link small" data-follow="${id}" title="Clear this screen's own settings">Clear own</button>` : ''}</li>`;
+  }).join('');
+  return `<label class="check small"><input type="checkbox" data-k="${S.tab === 'item' ? 'edit.s' : 'style.box'}.fluid" data-bool="on" ${fluid ? 'checked' : ''}> Sizes adjust smoothly to every screen</label>
+    <p class="small muted mb-0">${fluid ? 'Text, spaces, positions and sizes grow and shrink with the width of the screen, between the screens too. Small text stays readable.' : 'Sizes in pixels stay the same on every screen.'}</p>
+    ${box('Screens', `<ol class="ds-layers">${rows}</ol><p class="small muted mb-0">Choose a screen to change its own settings. What is set on phones, tablets or your own sizes never changes the computer’s layout.</p>`)}
+    <div class="flex wrap-gap">${ownKeys('t').length ? '<button type="button" class="btn small ghost" data-copy-own="t" data-to="m">Copy tablet settings to phones</button>' : ''}${ownKeys('m').length ? '<button type="button" class="btn small ghost" data-copy-own="m" data-to="t">Copy phone settings to tablets</button>' : ''}</div>`;
+}
+/** The groups of the panel in which the chosen screen has something of its own. */
+const GROUP_KEYS = { layout: 'dx dy w h wp self pad pt pr pb pl mt mr mb ml minw maxw minh maxh lay dir nowrap jc ai gap cols rows span pad_top pad_bottom min_height', type: 'color font size weight italic upper underline align ls lh', border: 'border bw bs radius shadow', opacity: 'opacity', background: 'bg', responsive: 'hide' };
+function ownGroups() {
+  const k = devKey(); if (k === 's') return new Set();
+  const mine = ownKeys(k); return new Set(Object.keys(GROUP_KEYS).filter((g) => GROUP_KEYS[g].split(' ').some((x) => mine.includes(x) && !(S.tab === 'edit' && x === 'align' && g === 'layout'))));
 }
 
 // ----------------------------------------------------------- scrollbar --
@@ -308,6 +491,8 @@ function sheet(next) {
 
 // ------------------------------------------------------------- changes --
 let timer = null;
+/** Unpublished work stays in this browser. */
+function keepLocal() { try { localStorage.setItem(LOCAL, JSON.stringify({ user: ctx.profile?.id, work: S.work, at: Date.now() })); } catch { /* full */ } }
 /** Record a change: preview at once, undo step after a pause, kept in this browser. */
 function changed({ redraw = false, scroll = false, choose = null } = {}) {
   prune();
@@ -315,7 +500,7 @@ function changed({ redraw = false, scroll = false, choose = null } = {}) {
   timer = setTimeout(() => {
     const snap = JSON.stringify(S.work);
     if (S.undo.at(-1) !== snap) { S.undo.push(snap); if (S.undo.length > 60) S.undo.shift(); S.redo = []; }
-    try { localStorage.setItem(LOCAL, JSON.stringify({ user: ctx.profile?.id, work: S.work, at: Date.now() })); } catch { /* full */ }
+    keepLocal();
     state();
   }, 350);
   if (redraw) draw(); else state();
@@ -327,7 +512,7 @@ function undo(dir) {
   if (dir === 'redo' && !from.length) return;
   if (dir === 'undo') { to.push(from.pop()); S.work = JSON.parse(from.at(-1)); } else { const x = from.pop(); to.push(x); S.work = JSON.parse(x); }
   if (!S.work.sections.some((s) => s.id === S.selected)) S.selected = S.work.sections[0]?.id;
-  draw(); push();
+  keepLocal(); draw(); fit(); push();
 }
 const dirty = () => !same(S.work, S.rev?.data ? normal(S.rev.data) : S.live);
 
@@ -341,7 +526,8 @@ function state() {
 function draw() {
   $$('[data-tab]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === S.tab)));
   levels();
-  $$('[data-device]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.device === S.device)));
+  $$('[data-device]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.device === device())));
+  screenBar(); setFollow({ value: followed, from: followName() });
   const pane = $('[data-pane]');
   pane.innerHTML = S.tab === 'pages' ? pagesPane() : S.tab === 'sections' ? sectionsPane() : S.tab === 'item' ? itemPane() : S.tab === 'edit' ? editPane() : S.tab === 'theme' ? themePane() : aiPane();
   banner(); actions(); state();
@@ -500,22 +686,22 @@ function editPane() {
   if (!s) return '<p class="muted">Choose a section in the list or the preview.</p>';
   const ro = !editable(s);
   const st = s.style || {}; const b = st.box || {}; const colors = st.colors || {};
+  const B = secKey('box'); const o = get(s, B) || {}; const other = devKey() !== 's';
   const added = S.work.items.filter((x) => x.sec === s.id);
   const canvas = s.type === 'canvas';
   const parts = {
-    layout: layoutFields(s) + (canvas ? '' : arrangeFields('style.box', b)) + limits('style.box', b, true),
+    layout: layoutFields(s) + (canvas ? '' : arrangeFields(B, o, other ? followedBox() : {})) + limits(B, o, true),
     background: backgroundFields('style.bg', st.bg || {}, field('Surface', select('style.surface', st.surface || '', SURFACES)) + colourBtn('style.colors.bg', colors.bg, 'Background colour')),
     content: contentFields(s) + (canvas || ro ? '' : addContent('Goes into this section.')) + (ro ? '' : itemList(added)),
     type: `<div class="cp-fields">${SECTION_COLORS.filter(([k]) => k !== 'bg').map(([k, l]) => colourBtn(`style.colors.${k}`, colors[k], l)).join('')}</div>${contrastNotes(colors)}
       ${field('Headings', select('style.heading_font', st.heading_font || '', FONTS()))}${field('Text', select('style.body_font', st.body_font || '', FONTS()))}
-      ${field('Alignment', select('style.align', st.align || '', [['', 'As designed'], ['left', 'Left'], ['center', 'Centre'], ['right', 'Right']]))}
+      ${field('Alignment', select(secKey('align'), get(s, secKey('align')) || '', [['', 'As designed'], ['left', 'Left'], ['center', 'Centre'], ['right', 'Right']]))}
       <small class="muted">Empty colours and fonts keep the page’s own design. Upload fonts and set the whole website's type in <a href="${url('admin/fonts.html')}">Fonts &amp; typography</a>.</small>`,
     media: sectionPictures(s),
-    border: borderFields('style.box', b),
-    opacity: range('style.box.opacity', b.opacity, 0, 100, 1, '%', 'Whole section', 100) + '<p class="small muted mb-0">The background picture and each layer have their own opacity in Background.</p>',
-    layers: sectionLayers(b),
-    responsive: box('Spacing on phones', `${range('style.pad_top_m', st.pad_top_m, 0, 20, 0.5, 'rem', 'Above', 4)}${range('style.pad_bottom_m', st.pad_bottom_m, 0, 20, 0.5, 'rem', 'Below', 4)}`)
-      + (neverHidden(s) ? '' : check('style.hide_mobile', st.hide_mobile, 'Hide on phones') + check('style.hide_desktop', st.hide_desktop, 'Hide on computers and tablets')),
+    border: borderFields(B, o, other && !!followed(`${B}.shadow`)),
+    opacity: range(`${B}.opacity`, o.opacity, 0, 100, 1, '%', 'Whole section', 100) + '<p class="small muted mb-0">The background picture and each layer have their own opacity in Background.</p>',
+    layers: sectionLayers(b, B, o),
+    responsive: responsiveFields(!neverHidden(s)),
     advanced: field('Name in the section list', input('label', s.label, 'placeholder="Optional" maxlength="80"'))
       + (ctx.isAdmin() && !S.reviewing ? `<label class="check small"><input type="checkbox" data-sec-lock ${s.locked ? 'checked' : ''}> Lock this section (staff cannot change it)</label>` : '')
       + `<div class="flex wrap-gap">${s.type === 'builtin' ? '' : '<button type="button" class="btn small ghost" data-sec-dup>Duplicate section</button>'}<button type="button" class="btn small ghost" data-sec-reset>Back to its original look</button></div>
@@ -523,8 +709,9 @@ function editPane() {
   };
   return `<div class="ds-edit ${ro ? 'is-readonly' : ''}"><h2 class="h5 mb-0">${esc(sectionLabel(s))}</h2>
     <p class="small muted">${s.type === 'builtin' ? esc(OWN) : esc(TYPES[s.type])}${s.locked ? ' · locked by the administrator' : ''}. Changes here apply only to this section.</p>
+    ${screenNote()}
     ${ro && canEdit() && !S.reviewing ? '<p class="notice info small">The administrator locked this section. You can look, but not change it.</p>' : ''}
-    <fieldset ${ro ? 'disabled' : ''} class="ds-panel">${panel(parts)}</fieldset></div>`;
+    <fieldset ${ro ? 'disabled' : ''} class="ds-panel">${panel(parts, ownGroups())}</fieldset></div>`;
 }
 
 /** The pictures and videos the section shows now: click one to choose it on the page. */
@@ -537,11 +724,11 @@ function sectionPictures(s) {
   }).join('')}</div>`;
 }
 /** A whole section over or under the sections next to it. */
-function sectionLayers(b) {
+function sectionLayers(b, B, o) {
   const z = b.z ?? 2;
   return `${check('style.box.overlap', b.overlap, 'Enable overlap')}
     ${b.overlap ? `<p class="small mb-0">Layer <strong data-layer-no>${z}</strong> · higher layers are drawn on top.</p>${layerButtons(z)}
-      ${box('Move over its neighbours (computers and tablets)', `<div class="ds-sides">${numF('style.box.dx', b.dx, 'Across', 'px', -3000, 3000)}${numF('style.box.dy', b.dy, 'Down', 'px', -3000, 3000)}</div><p class="small muted mb-0">Only this section moves. The others keep their places.</p>`)}`
+      ${box('Move over its neighbours', `<div class="ds-sides">${numF(`${B}.dx`, o.dx, 'Across', 'px', -3000, 3000)}${numF(`${B}.dy`, o.dy, 'Down', 'px', -3000, 3000)}</div><p class="small muted mb-0">Only this section moves. The others keep their places.</p>`)}`
     : '<p class="small muted mb-0">Turn on to let this section lie over or under the sections next to it. To change the order of sections, drag them in Page → Sections.</p>'}`;
 }
 const layerButtons = (z) => `<div class="seg" role="group" aria-label="Layer"><button type="button" data-layer="up" title="Bring forward">Overlap up</button><button type="button" data-layer="down" title="Send backward" ${z <= 0 ? 'disabled' : ''}>Overlap down</button></div>
@@ -603,12 +790,22 @@ function contentFields(s) {
   }
 }
 
+/** What the chosen screen follows in the section's box, without what a phone arranges by itself. */
+const followedBox = () => ({ ...followedBy(boxPerScreen(sec()?.style), scr(), myScreens()), cols: undefined, rows: undefined });
+/** Which screens the panel is changing now (nothing to say on a computer). */
+function screenNote() {
+  const id = scr(); if (id === 'd') return '';
+  const n = ownKeys(id).length;
+  if (!S.every) return `<p class="notice info small">Only for ${esc(screenName(id))} (${span(rangeOf(id))}). Fields without a value of their own show what they follow. Wording, pictures, background layers, overlap and lock are the same on every screen.</p>`;
+  return `<p class="notice info small">For every screen.${n ? ` ${n === 1 ? 'One setting' : `${n} settings`} that ${esc(screenName(id))} already ${n === 1 ? 'has' : 'have'} of their own stay as they are.` : ''}</p>`;
+}
 function layoutFields(s) {
-  const st = s.style || {}; const b = st.box || {};
-  return box('Space inside', `${range('style.pad_top', st.pad_top, 0, 20, 0.5, 'rem', 'Above', 6)}${range('style.pad_bottom', st.pad_bottom, 0, 20, 0.5, 'rem', 'Below', 6)}
-      <div class="ds-sides">${numF('style.box.pl', b.pl, 'Left', 'px', 0, 500)}${numF('style.box.pr', b.pr, 'Right', 'px', 0, 500)}</div>`)
-    + sides('style.box', 'm', b, 'Space outside (px)')
-    + range('style.min_height', st.min_height, 0, 100, 5, 'vh', 'Minimum height (% of the screen)', 0)
+  const st = s.style || {}; const B = secKey('box'); const b = get(s, B) || {};
+  const f = (n, ...a) => range(secKey(n), get(s, secKey(n)), ...a);
+  return box('Space inside', `${f('pad_top', 0, 20, 0.5, 'rem', 'Above', 6)}${f('pad_bottom', 0, 20, 0.5, 'rem', 'Below', 6)}
+      <div class="ds-sides">${numF(`${B}.pl`, b.pl, 'Left', 'px', 0, 500)}${numF(`${B}.pr`, b.pr, 'Right', 'px', 0, 500)}</div>`)
+    + sides(B, 'm', b, 'Space outside (px)')
+    + f('min_height', 0, 100, 5, 'vh', 'Minimum height (% of the screen)', 0)
     + (s.type === 'canvas' ? '' : field('Width of the content', select('style.width', st.width || '', [['', 'Normal'], ['narrow', 'Narrow'], ['wide', 'Wide'], ['full', 'Full width']])));
 }
 
@@ -669,7 +866,8 @@ function wire() {
       const lv = t.closest('[data-level]'); if (lv) { S.tab = lv.dataset.level === 'section' ? 'edit' : lv.dataset.level === 'element' ? 'item' : lastPageTab; if ($('.studio').dataset.sheet === 'small') sheet('half'); return draw(); }
       if (t.closest("[data-sheet-toggle]")) return sheet();
       if (await onPagesClick(t)) return;
-      const dev = t.closest('[data-device]'); if (dev) { S.device = dev.dataset.device; draw(); fit(); return; }
+      const dev = t.closest('[data-device]'); if (dev) { [S.width] = DEVICES[dev.dataset.device]; draw(); fit(); return; }
+      if (await onScreenClick(t)) return;
       if (t.closest('[data-undo]')) return undo('undo');
       if (t.closest('[data-redo]')) return undo('redo');
       if (t.closest('[data-history]')) return historyPanel('site_settings', KEY, { title: `${P.name} design: version history`, onRestored: () => location.reload() });
@@ -686,8 +884,8 @@ function wire() {
       if (t.closest('[data-sec-dup]')) return duplicateSection(sec());
       if (t.closest('[data-sec-reset]')) { if (editable(sec()) && await confirmDialog('Go back to this section’s original look?', 'Its layout, background, colours, borders and spacing are cleared. You can undo this.', 'Clear')) { sec().style = {}; changed({ redraw: true }); } return; }
       if (t.closest('[data-lay], [data-lay-add], [data-slide], [data-shadow], [data-gradient], [data-icon], [data-add-item], [data-item-act]')) { if (blockEditable() && await onBlockClick(t, blockApi)) return; }
-      if (t.closest('[data-item-hide]')) { if (itemEditable()) { const e = curEdit(true); e[devKey()].hide = true; changed({ redraw: true }); } return; }
-      if (t.closest('[data-item-home]')) { const e = curEdit(); if (e) { delete e[devKey()].dx; delete e[devKey()].dy; } return changed({ redraw: true }); }
+      if (t.closest('[data-item-hide]')) { if (itemEditable()) { hideItem(); changed({ redraw: true }); } return; }
+      if (t.closest('[data-item-home]')) { const e = curEdit(); if (e) { for (const x of ['dx', 'dy']) set(e, `${keyPath(placeKey())}.${x}`, undefined); } return changed({ redraw: true }); }
       if (t.closest('[data-item-reset]')) { const e = curEdit(); if (e) S.work.edits.splice(S.work.edits.indexOf(e), 1); return changed({ redraw: true }); }
       const selb = t.closest('[data-select]'); if (selb) { S.selected = selb.dataset.select; S.item = null; S.tab = 'edit'; draw(); return push(true); }
       const row = t.closest('[data-row]');
@@ -777,23 +975,30 @@ function wire() {
       if (el.type === 'range') el.nextElementSibling.textContent = `${Math.round(v * 100)}%`;
       return changed();
     }
+    if (el.dataset.width !== undefined) return setWidth(el.value, { now: false });
+    if (el.dataset.widthNo !== undefined || el.dataset.widthCommon !== undefined) return;   // on change, below
+    if (el.dataset.vis) { const v = shown(); const id = el.dataset.vis; const was = { ...v }; v[id] = el.checked; myScreens().forEach((x) => { if (x.band === id && was[x.id] === was[id]) v[x.id] = el.checked; }); putShown(v); return changed({ redraw: true }); }
     if (onBlockSelect(el, blockApi)) return;
     const k = el.dataset.k; if (!k) return;
     let v;
     if (el.dataset.bool === 'on') v = el.checked;
+    else if (el.dataset.bool === 'follow') v = el.checked ? undefined : false;
     else if (el.dataset.bool !== undefined) v = el.checked || undefined;
     else if (el.dataset.num !== undefined) { v = el.value === '' ? undefined : +el.value; const o = el.nextElementSibling; if (o?.tagName === 'OUTPUT') o.textContent = `${v ?? ''}${el.dataset.unit || ''}`; }
     else if (el.dataset.url !== undefined) { v = el.value.trim() || undefined; if (v && !safeUrl(v)) { el.setCustomValidity('Use an https:// address or a path inside the website'); el.reportValidity(); return; } el.setCustomValidity(''); v = local(v); }
     else if (el.dataset.embed !== undefined) { const r = readEmbed(el.value); el.setCustomValidity(r.error || ''); if (r.error) { el.reportValidity(); return; } v = r.v; if (v && v !== el.value) el.value = v; }
     else v = el.value === '' ? undefined : el.value;
-    if (k === 'edit.s.weight' && v !== undefined) v = +v;
+    if (/^edit\..*\.weight$/.test(k) && v !== undefined) v = +v;
     if (k.endsWith('.pos') || k.endsWith('.pos_mobile')) { if (v === 'custom') v = '50% 50%'; set(target(k), path(k), v); return changed({ redraw: true }); }
+    if (/^style\.(box|x\.)/.test(k) && !k.endsWith('.fluid')) newBox();
     set(target(k), path(k), v);
     if (k === 'content.source') { delete sec().content.ref; return changed({ redraw: true }); }
-    if (el.tagName === 'SELECT' || el.type === 'checkbox') return changed({ redraw: k === 'style.surface' ? false : el.type !== 'checkbox' || ['edit.s.lock', 'edit.s.overlap', 'style.box.overlap', 'item.new_tab'].includes(k) });
+    if (el.tagName === 'SELECT' || el.type === 'checkbox') return changed({ redraw: k === 'style.surface' ? false : el.type !== 'checkbox' || /\.(lock|overlap|fluid|new_tab)$/.test(k) });
     changed();
   });
   root.addEventListener('change', (e) => {
+    if (e.target.matches('[data-width-no], [data-width-common]')) { if (e.target.value) setWidth(e.target.value); return; }
+    if (e.target.matches('[data-width]')) return setWidth(e.target.value);
     if (e.target.matches('[data-sec-lock]')) { sec().locked = e.target.checked; changed({ redraw: true }); return; }
     if (e.target.matches('[data-lock-theme]')) { S.work.lock_theme = e.target.checked; changed(); }
     if (e.target.dataset.num !== undefined) draw();   // show the "default" link and units
@@ -849,9 +1054,11 @@ function tgt() {
 function curEdit(create = false) {
   const t = tgt(); if (!t) return null;
   let e = S.work.edits.find((x) => x.sec === t.sec && x.sel === t.sel);
-  if (!e && create) { e = { sec: t.sec, sel: t.sel, s: {}, m: {} }; if (t.one) e.one = true; S.work.edits.push(e); }
+  if (!e && create) { e = { sec: t.sec, sel: t.sel, s: { fluid: true }, m: {} }; if (t.one) e.one = true; S.work.edits.push(e); }
   return e;
 }
+/** A section's box set for the first time adjusts to the screen; older ones stay as they were made. */
+function newBox() { const st = sec()?.style; if (st && !st.box) st.box = { fluid: true }; }
 /** The added item that is chosen, or null. */
 const curItem = () => (S.item?.item ? S.work.items.find((x) => x.id === S.item.item) || null : null);
 /** Ask the page to choose something: { sec, sel } a block, { sec, img } a picture, { item } an added item. */
@@ -870,7 +1077,7 @@ function duplicateSection(s) {
 const blockEditable = () => (S.tab === 'item' ? itemEditable() : editable(sec()));
 const blockApi = {
   work: () => S.work, item: curItem, draw: () => draw(), changed: (o) => changed(o), choose: (id) => toPage({ item: id }), remove: (id) => dropItem(id),
-  value: (k) => (k.startsWith('edit.') && !curEdit() ? undefined : get(target(k), k)), put: (k, v) => set(target(k), k, v),
+  value: (k) => (k.startsWith('edit.') && !curEdit() ? undefined : get(target(k), k)), put: (k, v) => { if (/^style\.(box|x\.)/.test(k)) newBox(); set(target(k), k, v); },
   /** Where new content goes: the chosen block, the block around the chosen item, or the section. */
   host: () => {
     const it = S.item;
@@ -884,13 +1091,21 @@ const blockApi = {
     return (await pickAndUpload('image/*', { multiple: true, section: 'design' })).map((r) => ({ src: local(r.url), ...(r.alt ? { alt: r.alt } : {}) }));
   },
 };
-/** Phones get their own place, size and visibility. */
-const devKey = () => (S.device === 'mobile' ? 'm' : 's');
+/** Hide the chosen item: on the chosen screen only, or everywhere. */
+function hideItem() {
+  const v = shown(); const id = devKey();
+  if (id === 's') for (const k of Object.keys(v)) v[k] = false; else { v[id] = false; for (const x of myScreens()) if (x.band === id) v[x.id] = false; }
+  putShown(v);
+}
 const itemEditable = () => S.item && editable(S.work.sections.find((x) => x.id === S.item.sec));
 function prune() {
-  for (const o of [...(S.work.edits || []).map((e) => e.s), ...S.work.sections.map((s) => s.style?.box)]) if (o?.shadow && !Object.keys(o.shadow).length) delete o.shadow;
-  for (const e of S.work.edits || []) if (e.bg && !Object.keys(e.bg).length) delete e.bg;
-  S.work.edits = (S.work.edits || []).filter((e) => e.bg || Object.keys(e.s || {}).length || Object.keys(e.m || {}).length || typeof e.text === 'string' || e.src);
+  const has = (o) => !!o && Object.keys(o).length > 0; const real = (o) => !!o && Object.keys(o).some((k) => k !== 'fluid');
+  const boxes = (st) => [st?.box, st?.box_t, st?.box_m, ...Object.values(st?.x || {}).map((v) => v.box)];
+  for (const o of [...(S.work.edits || []).flatMap((e) => [e.s, e.t, e.m, ...Object.values(e.x || {})]), ...S.work.sections.flatMap((s) => boxes(s.style))]) if (o?.shadow && !has(o.shadow)) delete o.shadow;
+  const tidy = (o) => { if (o.x) { for (const [k, v] of Object.entries(o.x)) { if (v.box && !has(v.box)) delete v.box; if (!has(v)) delete o.x[k]; } if (!has(o.x)) delete o.x; } };
+  for (const e of S.work.edits || []) { if (e.bg && !has(e.bg)) delete e.bg; if (e.t && !has(e.t)) delete e.t; tidy(e); }
+  for (const { style: st } of S.work.sections) { if (!st) continue; for (const k of ['box_t', 'box_m']) if (st[k] && !has(st[k])) delete st[k]; tidy(st); if (st.box && !real(st.box) && st.box.fluid !== false && !boxes(st).slice(1).some(has)) delete st.box; }
+  S.work.edits = (S.work.edits || []).filter((e) => e.bg || real(e.s) || e.s?.fluid === false || has(e.m) || e.t || e.x || typeof e.text === 'string' || e.src);
 }
 /** A message from the page in the preview: an element was chosen, dragged, resized or rewritten. */
 function onPage(m) {
@@ -904,12 +1119,14 @@ function onPage(m) {
   if (!itemEditable()) { toast(canEdit() ? 'The administrator locked this section.' : 'You can look, but changing the design needs permission.'); return push(); }
   const it = curItem();
   if (it && m.type === 'crdc-design-text') { it['label' in it || ['button', 'link'].includes(it.type) ? 'label' : 'text'] = m.text; return changed({ redraw: true }); }
-  if (it && m.type === 'crdc-design-hide') return dropItem(it.id);
-  const e = curEdit(true); const k = devKey();
-  if (m.type === 'crdc-design-move') { e[k].dx = m.dx; e[k].dy = m.dy; if (!m.dx) delete e[k].dx; if (!m.dy) delete e[k].dy; }
-  if (m.type === 'crdc-design-size') { e[k].w = m.w; if (m.h) { if (it?.type === 'box' && k === 's') e.s.minh = m.h; else e[k].h = m.h; } }
+  if (it && m.type === 'crdc-design-hide' && devKey() === 's') return dropItem(it.id);   // on one screen it is only hidden there
+  const e = curEdit(true); const at = keyPath(placeKey()); const put = (n, v) => set(e, `${at}.${n}`, v);
+  // the page speaks in pixels of the previewed screen; what adjusts to the screen is kept in the pixels of its own screen
+  const u = e.s.fluid ? unitAt(at === 's' ? 'd' : placeKey(), S.width, myScreens()) : 1; const px = (v) => Math.round(v / u);
+  if (m.type === 'crdc-design-move') { put('dx', px(m.dx) || (at === 's' ? undefined : 0)); put('dy', px(m.dy) || (at === 's' ? undefined : 0)); }
+  if (m.type === 'crdc-design-size') { put('w', px(m.w)); if (m.h) put(it?.type === 'box' ? 'minh' : 'h', px(m.h)); }
   if (m.type === 'crdc-design-text') { if (S.allLike && S.item.count > 1) return toast('Choose “Only this one” to rewrite a single text.'); e.text = m.text; e.one = true; }
-  if (m.type === 'crdc-design-hide') e[k].hide = true;
+  if (m.type === 'crdc-design-hide') hideItem();
   changed({ redraw: S.tab === 'item' });
 }
 
@@ -919,9 +1136,10 @@ function itemPane() {
   const s = S.work.sections.find((x) => x.id === it.sec);
   const e = curEdit(false) || { s: {}, m: {} };
   const ro = !itemEditable();
-  const phone = S.device === 'mobile';
-  const k = (x) => `edit.${phone ? 'm' : 's'}.${x}`;
-  const v = (x) => (phone ? e.m : e.s)?.[x];
+  const B = `edit.${keyPath(devKey())}`; const o = ownPart(e, devKey()); const other = devKey() !== 's';   // other: a screen with its own settings is being changed
+  const k = (x) => `${B}.${x}`; const v = (x) => o[x];
+  const P0 = `edit.${keyPath(placeKey())}`; const p = ownPart(e, placeKey()); const where = placeKey() === 's' ? '' : ` on ${screenName(placeKey())}`;
+  const follows = other ? { ...followedBy(e, scr(), myScreens()), cols: undefined, rows: undefined } : {};
   const single = it.count === 1 || !S.allLike;
   const added = curItem();
   const scope = it.count > 1 ? `<div class="seg mt-05" role="group" aria-label="Which items"><button type="button" data-scope="one" aria-pressed="${!S.allLike}">Only this one</button><button type="button" data-scope="all" aria-pressed="${S.allLike}">All ${it.count} like it</button></div>
@@ -934,39 +1152,38 @@ function itemPane() {
   const kids = it.holds && !it.canvas ? S.work.items.filter((x) => x.sec === it.sec && (x.in || '') === it.one) : [];
   const sized = range(k('size'), v('size'), 6, 120, 1, 'px', 'Text size', it.style.size)
     + field('Alignment', select(k('align'), v('align') || '', [['', 'As designed'], ['left', 'Left'], ['center', 'Centre'], ['right', 'Right'], ['justify', 'Justified']]));
-  const place = `<fieldset class="ds-group ds-fields" ${e.s.lock ? 'disabled' : ''}><p class="eyebrow mb-0">Position & size${phone ? ' on phones' : ''}</p>
-      <div class="ds-xywh">${numF(k('dx'), v('dx'), 'X', 'px across from its place', -3000, 3000)}${numF(k('dy'), v('dy'), 'Y', 'px down from its place', -3000, 3000)}
-        ${numF(k('w'), v('w'), 'Width', `px (now ${it.style.w})`, 10, 4000)}${numF(k('h'), v('h'), 'Height', `px (now ${it.style.h})`, 10, 4000)}</div>
-      <p class="small muted">${v('dx') || v('dy') ? `Moved ${v('dx') || 0} px across, ${v('dy') || 0} px down. <button type="button" class="link small" data-item-home>Back to its place</button>` : 'Drag it on the page, use the arrow keys, or type the numbers. Only this item moves: the others keep their places.'}</p>
-      ${phone ? '' : `${range('edit.s.wp', e.s.wp, 5, 100, 1, '%', 'Width as a share of its block', 100)}${field('Place across its block', select('edit.s.self', e.s.self || '', [['', 'As designed'], ['left', 'Left'], ['center', 'Centre'], ['right', 'Right']]))}`}</fieldset>`;
-  const hide = added && !phone ? '' : check(k('hide'), v('hide'), phone ? 'Hide on phones (delete from phones)' : 'Hide it (delete it from the page; untick to bring it back)');
+  const place = `<fieldset class="ds-group ds-fields" ${e.s.lock ? 'disabled' : ''}><p class="eyebrow mb-0">Position & size${esc(where)}</p>
+      <div class="ds-xywh">${numF(`${P0}.dx`, p.dx, 'X', 'px across from its place', -3000, 3000)}${numF(`${P0}.dy`, p.dy, 'Y', 'px down from its place', -3000, 3000)}
+        ${numF(`${P0}.w`, p.w, 'Width', `px (now ${it.style.w})`, 10, 4000)}${numF(`${P0}.h`, p.h, 'Height', `px (now ${it.style.h})`, 10, 4000)}</div>
+      <p class="small muted">${p.dx || p.dy ? `Moved ${p.dx || 0} px across, ${p.dy || 0} px down. <button type="button" class="link small" data-item-home>Back to its place</button>` : 'Drag it on the page, use the arrow keys, or type the numbers. Only this item moves: the others keep their places.'}</p>
+      ${range(`${P0}.wp`, p.wp, 5, 100, 1, '%', 'Width as a share of its block', 100)}${field('Place across its block', select(`${P0}.self`, p.self || '', [['', 'As designed'], ['left', 'Left'], ['center', 'Centre'], ['right', 'Right']]))}</fieldset>`;
   const parts = {
-    layout: place + (phone ? '' : (added ? itemPlace(added) : '') + sides('edit.s', 'p', e.s, 'Space inside (px)', it.now) + sides('edit.s', 'm', e.s, 'Space outside (px)', it.now)
-      + (it.holds && !it.canvas ? arrangeFields('edit.s', e.s) : '') + limits('edit.s', e.s)),
-    background: phone ? '' : it.holds ? backgroundFields('edit.bg', e.bg || {}, colourBtn('edit.s.bg', e.s.bg, 'Background colour'))
-      : `${colourBtn('edit.s.bg', e.s.bg, 'Background colour')}<p class="small muted mb-0">Pictures, gradients, textures and videos can be put behind a block: choose the block around this in “Inside” above.</p>`,
+    layout: place + (added && !other ? itemPlace(added) : '') + sides(B, 'p', o, 'Space inside (px)', it.now) + sides(B, 'm', o, 'Space outside (px)', it.now)
+      + (it.holds && !it.canvas ? arrangeFields(B, o, follows) : '') + limits(B, o),
+    background: it.holds ? backgroundFields('edit.bg', e.bg || {}, colourBtn(k('bg'), v('bg'), 'Background colour'))
+      : `${colourBtn(k('bg'), v('bg'), 'Background colour')}<p class="small muted mb-0">Pictures, gradients, textures and videos can be put behind a block: choose the block around this in “Inside” above.</p>`,
     content: words + (ro || it.canvas ? '' : it.card ? '<p class="small muted mb-0">Drawn from a record: content can be added to the block around it.</p>'
       : addContent(it.holds ? 'Goes into this block.' : 'Goes into the block around this item.') + itemList(kids)),
-    type: phone ? sized : `${it.holds ? `<div class="cp-fields">${colourBtn('edit.s.hc', e.s.hc, 'Headings in this block')}${colourBtn('edit.s.tc', e.s.tc, 'Text in this block')}</div>${field('Heading font', select('edit.s.hf', e.s.hf || '', FONTS()))}${field('Text font', select('edit.s.tf', e.s.tf || '', FONTS()))}`
-      : `<div class="cp-fields">${colourBtn('edit.s.color', e.s.color, added?.type === 'icon' ? 'Icon colour' : 'Text colour')}</div>${field('Font', select('edit.s.font', e.s.font || '', FONTS()))}`}
-      ${sized}${field('Weight', select('edit.s.weight', e.s.weight ? String(e.s.weight) : '', weights))}
-      ${check('edit.s.italic', e.s.italic, 'Italic')}${check('edit.s.upper', e.s.upper, 'Capitals')}${check('edit.s.underline', e.s.underline, 'Underline')}
-      ${range('edit.s.ls', e.s.ls, -0.1, 0.5, 0.01, 'em', 'Letter spacing', 0)}${range('edit.s.lh', e.s.lh, 0.8, 3, 0.05, '', 'Line height', 1.4)}`,
+    type: `${it.holds ? `<div class="cp-fields">${colourBtn('edit.s.hc', e.s.hc, 'Headings in this block')}${colourBtn('edit.s.tc', e.s.tc, 'Text in this block')}</div>${field('Heading font', select('edit.s.hf', e.s.hf || '', FONTS()))}${field('Text font', select('edit.s.tf', e.s.tf || '', FONTS()))}`
+      : `<div class="cp-fields">${colourBtn(k('color'), v('color'), added?.type === 'icon' ? 'Icon colour' : 'Text colour')}</div>${field('Font', select(k('font'), v('font') || '', FONTS()))}`}
+      ${sized}${field('Weight', select(k('weight'), v('weight') ? String(v('weight')) : '', weights))}
+      ${check(k('italic'), v('italic'), 'Italic')}${check(k('upper'), v('upper'), 'Capitals')}${check(k('underline'), v('underline'), 'Underline')}
+      ${range(k('ls'), v('ls'), -0.1, 0.5, 0.01, 'em', 'Letter spacing', 0)}${range(k('lh'), v('lh'), 0.8, 3, 0.05, '', 'Line height', 1.4)}`,
     media: pic,
-    border: phone ? '' : borderFields('edit.s', e.s),
-    opacity: phone ? '' : range('edit.s.opacity', e.s.opacity, 0, 100, 1, '%', 'Opacity', 100),
-    layers: phone ? '' : layerFields(e),
-    responsive: `${phone ? '' : '<p class="small muted mb-0">Choose “Mobile” above the page to give this item its own place, size and text size on phones.</p>'}${phone ? hide : check('edit.m.hide', e.m?.hide, 'Hide on phones')}`,
-    advanced: phone ? '' : hide + (curEdit(false) ? '<div><button type="button" class="btn small ghost" data-item-reset>Undo all changes to this item</button></div>' : ''),
+    border: borderFields(B, o, other && !!follows.shadow),
+    opacity: range(k('opacity'), v('opacity'), 0, 100, 1, '%', 'Opacity', 100),
+    layers: layerFields(e),
+    responsive: responsiveFields(),
+    advanced: curEdit(false) ? '<div><button type="button" class="btn small ghost" data-item-reset>Undo all changes to this item, on every screen</button></div>' : '',
   };
-  const drop = ro || e.s.lock ? '' : added ? '<button type="button" class="btn small ghost" data-item-dup>Duplicate</button><button type="button" class="btn small ghost danger" data-item-del>Delete</button>' : '<button type="button" class="btn small ghost danger" data-item-hide>Delete from the page</button>';
+  const drop = ro || e.s.lock ? '' : other ? `<button type="button" class="btn small ghost danger" data-item-hide>Hide on ${esc(screenName(devKey()))}</button>` : added ? '<button type="button" class="btn small ghost" data-item-dup>Duplicate</button><button type="button" class="btn small ghost danger" data-item-del>Delete</button>' : '<button type="button" class="btn small ghost danger" data-item-hide>Delete from the page</button>';
   return `<div class="ds-edit ${ro ? 'is-readonly' : ''}"><h2 class="h5 mb-0">${esc(added ? itemName(added) : it.kind)}</h2>
     ${trail}${it.count > 1 ? `<p class="small muted mb-0">${it.count} like it in this section</p>` : ''}${scope}
     ${ro && canEdit() ? '<p class="notice info small">The administrator locked this section.</p>' : ''}
-    ${phone ? '<p class="notice info small">Phone layout: place, size and visibility here apply to phones only. Everything else is shared with computers.</p>' : ''}
+    ${screenNote()}
     <fieldset ${ro ? 'disabled' : ''} class="ds-panel">
     <div class="ds-lockrow">${check('edit.s.lock', e.s.lock, 'Lock this item')} <span class="small muted">${e.s.lock ? '🔒 Locked: it cannot be moved, resized or hidden until you unlock it.' : 'A locked item stays exactly where it is while you work on the others.'}</span></div>
-    ${panel(parts)}
+    ${panel(parts, ownGroups())}
     </fieldset>
     <div class="flex wrap-gap mt-1">${drop}</div>
     ${added ? '' : '<p class="small muted">The page’s own items come from its records and settings, so they are hidden rather than truly deleted, and can always be brought back. Content you add can be duplicated and deleted.</p>'}</div>`;
@@ -983,7 +1200,7 @@ function layerFields(e) {
 /** Overlap up / down, to front / to back: only the chosen item's layer changes. */
 function layer(how) {
   const whole = S.tab === 'edit' ? sec() : null;   // a section among the sections, or an element among its section's elements
-  if (whole) { whole.style ||= {}; whole.style.box ||= {}; }
+  if (whole) { whole.style ||= {}; whole.style.box ||= { fluid: true }; }
   const e = whole ? null : curEdit(true); const o = whole ? whole.style.box : e?.s; if (!o) return;
   o.overlap = true;
   const z = o.z ?? 2;
@@ -998,9 +1215,10 @@ async function pickColour(btn) {
   const k = btn.dataset.colour;
   const isTheme = k.startsWith('theme.');
   if (isTheme ? !themeEditable() : !editable(sec())) return;
+  if (/^style\.(box|x\.)/.test(k)) newBox();
   const obj = target(k);
   const before = get(obj, k);
-  const picked = await openColorPicker(btn, before, {
+  const picked = await openColorPicker(btn, before ?? followed(k), {
     palettes: S.work.palettes.filter((p) => p.colors.length),
     onChange: (c) => { set(obj, k, c); push(); },
     onSavePalette: themeEditable() ? (c) => { if (!S.work.palettes.length) S.work.palettes.push({ name: 'Palette 1', colors: [] }); const p = S.work.palettes.at(-1); if (!p.colors.includes(c) && p.colors.length < 16) p.colors.push(c); } : null,

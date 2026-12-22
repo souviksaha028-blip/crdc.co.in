@@ -7,22 +7,39 @@ import { isColor } from '../design.js';
 
 export const canMediaHere = () => ctx.isAdmin() || ctx.can('design.media');
 
+/**
+ * What a field shows while it has no value of its own on the chosen screen: the value it follows (js/screens.js).
+ * js/admin/design.js sets it before it draws a panel. from: the words for where the value comes from.
+ */
+let follow = { value: () => undefined, from: '' };
+export function setFollow(f) { follow = f || { value: () => undefined, from: '' }; }
+const inh = (k) => follow.value(k);
+const isScreenKey = (k) => /^edit\.(t|m|x\.\w+)\.|^style\.(box_[tm]\.|x\.|\w+_[tm]$)/.test(k);
+
 export const field = (label, inner, hint = '') => `<label class="ds-field"><span>${esc(label)}</span>${inner}${hint ? `<small class="muted">${esc(hint)}</small>` : ''}</label>`;
 export const input = (k, v, attrs = '') => `<input data-k="${k}" value="${esc(v ?? '')}" ${attrs}>`;
 export const area_ = (k, v, rows = 4) => `<textarea data-k="${k}" rows="${rows}">${esc(v ?? '')}</textarea>`;
-export const select = (k, v, opts) => `<select data-k="${k}">${opts.map(([o, l]) => `<option value="${esc(o)}" ${String(v ?? '') === o ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
-export const check = (k, v, label) => `<label class="check small"><input type="checkbox" data-k="${k}" data-bool ${v ? 'checked' : ''}> ${esc(label)}</label>`;
+export const select = (k, v, opts) => {
+  const f = inh(k); const same = f !== undefined && f !== '' ? opts.find(([o]) => o === String(f)) : null;
+  const list = same ? [['', `${same[1]} (${follow.from})`], ...opts.filter(([o]) => o !== '')] : opts;
+  return `<select data-k="${k}">${list.map(([o, l]) => `<option value="${esc(o)}" ${String(v ?? '') === o ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
+};
+export const check = (k, v, label) => {
+  const f = !!inh(k);   // followed as "on": switching it off here has to be kept as "off"
+  return `<label class="check small"><input type="checkbox" data-k="${k}" data-bool="${f ? 'follow' : ''}" ${(v ?? f) ? 'checked' : ''}> ${esc(label)}</label>`;
+};
 /** A switch that is on unless it was turned off (the value kept is false, not empty). */
 export const checkOn = (k, v, label) => `<label class="check small"><input type="checkbox" data-k="${k}" data-bool="on" ${v !== false ? 'checked' : ''}> ${esc(label)}</label>`;
 export function range(k, v, lo, hi, step, unit, label, def = '') {
-  const has = typeof v === 'number';
-  return `<div class="ds-range"><span>${esc(label)}</span><input type="range" aria-label="${esc(label)}" min="${lo}" max="${hi}" step="${step}" value="${has ? v : def === '' ? lo : def}" data-k="${k}" data-num data-unit="${unit}">
-    <output>${has ? `${v}${unit}` : 'default'}</output>${has ? `<button type="button" class="link small" data-clear="${k}">default</button>` : ''}</div>`;
+  const has = typeof v === 'number'; const f = has ? undefined : inh(k); const at = typeof f === 'number' ? f : def === '' ? lo : def;
+  return `<div class="ds-range"><span>${esc(label)}</span><input type="range" aria-label="${esc(label)}" min="${lo}" max="${hi}" step="${step}" value="${has ? v : at}" data-k="${k}" data-num data-unit="${unit}">
+    <output>${has ? `${v}${unit}` : typeof f === 'number' ? `${f}${unit}` : 'default'}</output>${has ? `<button type="button" class="link small" data-clear="${k}">${isScreenKey(k) ? 'follow' : 'default'}</button>` : ''}</div>`;
 }
 /** A number box (empty = as the page has it; the grey number is what the page has now). */
-export const numF = (k, v, label, hint, lo, hi, now = '—') => `<label class="ds-num"><span>${esc(label)}</span><input type="number" inputmode="numeric" data-k="${k}" data-num min="${lo}" max="${hi}" step="1" value="${v ?? ''}" placeholder="${esc(String(now))}">${hint ? `<small class="muted">${esc(hint)}</small>` : ''}</label>`;
+export const numF = (k, v, label, hint, lo, hi, now = '—') => `<label class="ds-num"><span>${esc(label)}</span><input type="number" inputmode="numeric" data-k="${k}" data-num min="${lo}" max="${hi}" step="1" value="${v ?? ''}" placeholder="${esc(String(now === '—' ? inh(k) ?? now : now))}">${hint ? `<small class="muted">${esc(hint)}</small>` : ''}</label>`;
 export function colourBtn(k, v, label) {
-  return `<button type="button" class="cp-field" data-colour="${k}"><span class="cp-chip" style="--c:${esc(isColor(v) ? v : 'transparent')}"></span><span>${esc(label)}</span><code>${esc(v || 'default')}</code></button>`;
+  const f = v ? undefined : inh(k); const c = v || f;
+  return `<button type="button" class="cp-field" data-colour="${k}"><span class="cp-chip" style="--c:${esc(isColor(c) ? c : 'transparent')}"></span><span>${esc(label)}</span><code>${esc(v || (f ? follow.from : 'default'))}</code></button>`;
 }
 export function mediaPick(k, v, label, kind = 'image') {
   const ok = canMediaHere();
@@ -49,6 +66,6 @@ export const PANEL = [['layout', 'Layout'], ['background', 'Background'], ['cont
 const OPEN_KEY = 'crdc-design-open';
 const open = new Set((() => { try { return JSON.parse(localStorage.getItem(OPEN_KEY)) || ['layout', 'content']; } catch { return ['layout', 'content']; } })());
 export function setOpen(id, on) { if (on) open.add(id); else open.delete(id); try { localStorage.setItem(OPEN_KEY, JSON.stringify([...open])); } catch { /* full */ } }
-/** The groups as folding rows; parts: { layout: html, … }. A group without fields is left out. */
-export const panel = (parts) => PANEL.map(([id, title], i) => (parts[id] ? `<details class="ds-acc" data-acc="${id}" ${open.has(id) ? 'open' : ''}><summary><span class="ds-acc-n">${i + 1}</span>${title}</summary><div class="ds-acc-in">${parts[id]}</div></details>` : '')).join('');
+/** The groups as folding rows; parts: { layout: html, … }. A group without fields is left out. own: the groups in which the chosen screen has settings of its own. */
+export const panel = (parts, own = new Set()) => PANEL.map(([id, title], i) => (parts[id] ? `<details class="ds-acc" data-acc="${id}" ${open.has(id) ? 'open' : ''}><summary><span class="ds-acc-n">${i + 1}</span>${title}${own.has(id) ? '<span class="ds-own" title="This screen has its own settings here">own</span>' : ''}</summary><div class="ds-acc-in">${parts[id]}</div></details>` : '')).join('');
 export const box = (title, inner) => `<div class="ds-group"><p class="eyebrow mb-0">${esc(title)}</p>${inner}</div>`;

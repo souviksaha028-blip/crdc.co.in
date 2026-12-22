@@ -75,6 +75,8 @@ final class Design
         $d = is_array($d) ? $d : [];
         $builtin = self::builtinOf($page);
         $d = self::upgradeNames($d);
+        $screens = self::screens($d['screens'] ?? []);
+        self::$screens = array_column($screens, 'id');
         $out = ['v' => 2, 'theme' => self::theme($d['theme'] ?? []), 'lock_theme' => self::bool($d['lock_theme'] ?? false), 'sections' => [], 'palettes' => []];
         $seen = [];
         $builtinSeen = [];
@@ -94,6 +96,7 @@ final class Design
             $cols = array_values(array_filter(array_map([self::class, 'color'], array_slice(is_array($p['colors'] ?? null) ? array_values($p['colors']) : [], 0, 16))));
             if ($cols) $out['palettes'][] = ['name' => self::str($p['name'] ?? '', 60) ?? 'Palette', 'colors' => $cols];
         }
+        if ($screens) $out['screens'] = $screens;
         $out['items'] = self::items($d['items'] ?? [], $out['sections']);
         $out['edits'] = self::edits($d['edits'] ?? [], $out['sections'], $page);
         return $out;
@@ -186,7 +189,7 @@ final class Design
 
     // ------------------------------------------------- edits on the page --
     private const MAX_EDITS = 400;
-    /** Style values an element edit may hold: [kind, min, max]. 'm' (phones) holds only the place, size and visibility. */
+    /** Style values an element edit may hold: [kind, min, max]. 't' (tablets) and 'm' (phones) hold their own values over 's'. */
     private const EDIT_STYLE = [
         'color' => ['color'], 'bg' => ['color'], 'border' => ['color'], 'font' => ['font'],
         'size' => ['num', 6, 240], 'weight' => ['weight'], 'italic' => ['bool'], 'upper' => ['bool'], 'underline' => ['bool'],
@@ -194,7 +197,7 @@ final class Design
         'dx' => ['num', -3000, 3000], 'dy' => ['num', -3000, 3000], 'w' => ['num', 10, 4000], 'h' => ['num', 10, 4000],
         'pad' => ['num', 0, 200], 'radius' => ['num', 0, 500], 'opacity' => ['num', 0, 100], 'hide' => ['bool'],
         // Design Studio upgrade Phase 3: locked in place (the studio will not move or resize it), and its layer when it may overlap others
-        'lock' => ['bool'], 'overlap' => ['bool'], 'z' => ['num', 0, 999],
+        'lock' => ['bool'], 'fluid' => ['bool'], 'overlap' => ['bool'], 'z' => ['num', 0, 999],
         // Phase 4: margins, inner space, border, shadow, sizes, how a block arranges its content, and its own colours and fonts
         'mt' => ['num', -500, 500], 'mr' => ['num', -500, 500], 'mb' => ['num', -500, 500], 'ml' => ['num', -500, 500],
         'pt' => ['num', 0, 500], 'pr' => ['num', 0, 500], 'pb' => ['num', 0, 500], 'pl' => ['num', 0, 500],
@@ -207,8 +210,13 @@ final class Design
     ];
     /** What a whole section's box may hold (style.box). */
     private const SECTION_BOX = ['mt', 'mr', 'mb', 'ml', 'pl', 'pr', 'border', 'bw', 'bs', 'radius', 'shadow', 'opacity', 'overlap', 'z', 'dx', 'dy',
-        'maxw', 'minh', 'maxh', 'lay', 'dir', 'nowrap', 'jc', 'ai', 'gap', 'cols', 'rows'];
-    private const EDIT_PHONE = ['dx', 'dy', 'w', 'h', 'size', 'hide', 'align'];
+        'maxw', 'minh', 'maxh', 'lay', 'dir', 'nowrap', 'jc', 'ai', 'gap', 'cols', 'rows', 'fluid'];
+    /** Shared by every device: the lock, the layer, and a block's colours and fonts for what is inside it. */
+    private const EDIT_SHARED = ['fluid', 'lock', 'overlap', 'z', 'hc', 'tc', 'hf', 'tf'];
+    /** What a section's box may hold for tablets (box_t) and phones (box_m) alone. */
+    private const BOX_SHARED = ['fluid', 'overlap', 'z'];
+    /** The screen ranges of the design being cleaned (their ids), besides computers, tablets and phones. */
+    private static array $screens = [];
 
     /**
      * Changes made by clicking an element on the page (Edit Page Design): which element (a CSS selector inside one section,
@@ -229,9 +237,10 @@ final class Design
             $x = ['sec' => $sec, 'sel' => $sel];
             if (($l = self::str($e['label'] ?? null, 80)) !== null) $x['label'] = $l;
             $st = self::editStyle(is_array($e['s'] ?? null) ? $e['s'] : [], array_keys(self::EDIT_STYLE));
-            $m = self::editStyle(is_array($e['m'] ?? null) ? $e['m'] : [], self::EDIT_PHONE);
             if ($st) $x['s'] = $st;
-            if ($m) $x['m'] = $m;
+            $deviceKeys = array_diff(array_keys(self::EDIT_STYLE), self::EDIT_SHARED);
+            foreach (['t', 'm'] as $dev) if ($own = self::editStyle(is_array($e[$dev] ?? null) ? $e[$dev] : [], $deviceKeys)) $x[$dev] = $own;
+            foreach (self::$screens as $id) if (is_array($e['x'][$id] ?? null) && ($own = self::editStyle($e['x'][$id], $deviceKeys))) $x['x'][$id] = $own;
             if ($b = self::bg(is_array($e['bg'] ?? null) ? $e['bg'] : [])) $x['bg'] = $b;   // the block's own background
             if (!$ids[$sec] && self::bool($e['one'] ?? false)) {   // the records' own wording and pictures are never replaced
                 $x['one'] = true;
@@ -262,7 +271,7 @@ final class Design
             switch ($rule[0]) {
                 case 'color': if ($c = self::color($v)) $o[$k] = $c; break;
                 case 'font': if (self::font($v)) $o[$k] = $v; break;
-                case 'bool': if (self::bool($v)) $o[$k] = true; elseif ($v === false && in_array($k, ['italic', 'upper', 'underline', 'hide'], true)) $o[$k] = false; break;
+                case 'bool': if (self::bool($v)) $o[$k] = true; elseif ($v === false && in_array($k, ['italic', 'upper', 'underline', 'hide', 'nowrap', 'fluid'], true)) $o[$k] = false; break;
                 case 'pick': if (in_array($v, $rule[1], true)) $o[$k] = $v; break;
                 case 'weight': if (is_numeric($v) && (int) $v >= 100 && (int) $v <= 900) $o[$k] = (int) (round($v / 100) * 100); break;
                 case 'shadow': if ($h = self::shadow($v)) $o[$k] = $h; break;
@@ -339,6 +348,7 @@ final class Design
             case 'gallery':
                 $o['slides'] = self::slides($c['slides'] ?? null, 40);
                 $o['cols'] = self::num($c['cols'] ?? 3, 1, 6, 3, true); $o['gap'] = self::num($c['gap'] ?? 12, 0, 80, 12, true); $fit();
+                foreach (['cols_t', 'cols_m'] as $k) if (isset($c[$k]) && is_numeric($c[$k])) $o[$k] = self::num($c[$k], 1, 6, 2, true);
                 break;
             case 'slideshow':
                 $o['slides'] = self::slides($c['slides'] ?? null, 20);
@@ -359,6 +369,23 @@ final class Design
             case 'embed': if ($v = self::embed($c['src'] ?? null)) $o['src'] = $v; $text('alt', 200); if (in_array($c['ratio'] ?? '', self::RATIOS, true)) $o['ratio'] = $c['ratio']; break;
         }
         return $o;
+    }
+
+    /** Screen ranges the design adds (js/screens.js): each lies inside phones (to 700), tablets (701-1024) or computers. */
+    private static function screens(mixed $list): array
+    {
+        $out = [];
+        foreach (is_array($list) ? array_values($list) : [] as $x) {
+            if (count($out) >= 8 || !is_array($x) || !is_string($x['id'] ?? null) || !preg_match('/^x[a-z0-9]{2,10}$/', $x['id']) || isset($out[$x['id']]) || !is_numeric($x['from'] ?? null)) continue;
+            $from = self::num($x['from'], 1, 6000, 1, true);
+            $end = $from <= 700 ? 700 : ($from <= 1024 ? 1024 : 9999);
+            $to = is_numeric($x['to'] ?? null) ? self::num($x['to'], 1, $end, $end, true) : $end;
+            if ($to < $from) continue;
+            $o = ['id' => $x['id'], 'name' => self::str($x['name'] ?? null, 40) ?? 'Screen', 'from' => $from];
+            if ($to < 9999) $o['to'] = $to;
+            $out[$x['id']] = $o;
+        }
+        return array_values($out);
     }
 
     /** Pictures of a slideshow or gallery. */
@@ -455,7 +482,7 @@ final class Design
         if (in_array($o['type'], ['image', 'video', 'slideshow'], true) && ($p = self::position($l['pos'] ?? null))) $o['pos'] = $p;
         if (isset($l['opacity']) && is_numeric($l['opacity'])) $o['opacity'] = self::num($l['opacity'], 0, 100, 100);
         if (in_array($l['blend'] ?? '', self::BLENDS, true) && $l['blend'] !== 'normal') $o['blend'] = $l['blend'];
-        if (self::bool($l['hide'] ?? false)) $o['hide'] = true;
+        foreach (['hide', 'off_d', 'off_t', 'off_m'] as $k) if (self::bool($l[$k] ?? false)) $o[$k] = true;   // off_*: left out on computers, tablets or phones
         return $o;
     }
 
@@ -535,11 +562,20 @@ final class Design
         if ($cols) $o['colors'] = $cols;
         if ($b = self::bg(is_array($s['bg'] ?? null) ? $s['bg'] : [])) $o['bg'] = $b;
         if ($x = self::editStyle(is_array($s['box'] ?? null) ? $s['box'] : [], self::SECTION_BOX)) $o['box'] = $x;
-        foreach (['pad_top', 'pad_bottom', 'pad_top_m', 'pad_bottom_m'] as $k) if (isset($s[$k]) && is_numeric($s[$k])) $o[$k] = self::num($s[$k], 0, 20, 0);
-        if (isset($s['min_height']) && is_numeric($s['min_height'])) $o['min_height'] = self::num($s['min_height'], 0, 100, 0, true);
-        if (in_array($s['align'] ?? '', ['left', 'center', 'right'], true)) $o['align'] = $s['align'];
+        foreach (['box_t', 'box_m'] as $k) if ($x = self::editStyle(is_array($s[$k] ?? null) ? $s[$k] : [], array_diff(self::SECTION_BOX, self::BOX_SHARED))) $o[$k] = $x;
+        foreach (['pad_top', 'pad_bottom', 'pad_top_t', 'pad_bottom_t', 'pad_top_m', 'pad_bottom_m'] as $k) if (isset($s[$k]) && is_numeric($s[$k])) $o[$k] = self::num($s[$k], 0, 20, 0);
+        foreach (['min_height', 'min_height_t', 'min_height_m'] as $k) if (isset($s[$k]) && is_numeric($s[$k])) $o[$k] = self::num($s[$k], 0, 100, 0, true);
+        foreach (['align', 'align_t', 'align_m'] as $k) if (in_array($s[$k] ?? '', ['left', 'center', 'right'], true)) $o[$k] = $s[$k];
         if (in_array($s['width'] ?? '', ['narrow', 'normal', 'wide', 'full'], true)) $o['width'] = $s['width'];
-        foreach (['hide_mobile', 'hide_desktop'] as $k) if (self::bool($s[$k] ?? false)) $o[$k] = true;
+        foreach (['hide_mobile', 'hide_tablet', 'hide_computer', 'hide_desktop'] as $k) if (self::bool($s[$k] ?? false)) $o[$k] = true;
+        foreach (self::$screens as $id) {   // what an added screen range has of its own
+            $v = is_array($s['x'][$id] ?? null) ? $s['x'][$id] : []; $x = [];
+            foreach (['pad_top' => 20, 'pad_bottom' => 20, 'min_height' => 100] as $k => $hi) if (isset($v[$k]) && is_numeric($v[$k])) $x[$k] = self::num($v[$k], 0, $hi, 0);
+            if (in_array($v['align'] ?? '', ['left', 'center', 'right'], true)) $x['align'] = $v['align'];
+            if (is_bool($v['hide'] ?? null)) $x['hide'] = $v['hide'];
+            if ($b = self::editStyle(is_array($v['box'] ?? null) ? $v['box'] : [], array_diff(self::SECTION_BOX, self::BOX_SHARED))) $x['box'] = $b;
+            if ($x) $o['x'][$id] = $x;
+        }
         foreach (['heading_font', 'body_font'] as $k) if (self::font($s[$k] ?? null)) $o[$k] = $s[$k];   // this section only
         return $o;
     }
@@ -948,7 +984,7 @@ final class Design
             throw $e;
         }
         $design = self::keepWhatAiMayNotChange($current, self::clean($proposal));
-        $design = self::clean([...$design, "edits" => $current["edits"] ?? [], "items" => $current["items"] ?? []]);   // edits made on the page and added content stay as they are
+        $design = self::clean([...$design, "screens" => $current["screens"] ?? [], "edits" => $current["edits"] ?? [], "items" => $current["items"] ?? []]);   // edits made on the page and added content stay as they are
         Db::run('UPDATE ai_jobs SET seconds = ? WHERE id = ?', [round(microtime(true) - $t0, 1), $jobId]);
         Activity::log(['action' => 'design.ai', 'section' => 'design', 'entity' => 'ai_jobs', 'entity_id' => $jobId, 'detail' => ['prompt' => mb_substr($prompt, 0, 300), 'model' => $model, 'provider' => $provider]]);
         return ['job_id' => $jobId, 'summary' => $summary, 'design' => $design, 'model' => $model, 'used' => self::used(), 'limit' => self::limit()];
@@ -976,9 +1012,9 @@ final class Design
                 // A free-layout section is arranged by hand: the assistant may move, hide or restyle it, never change what is in it.
                 if ($s['type'] === 'canvas') $s['content'] = isset($cur[$s['id']]) ? $cur[$s['id']]['content'] : self::canvas([]);
                 // Background layers and the section's box (margins, border, shadow, arrangement) are set by hand: kept as they are.
-                unset($s['style']['bg']['layers'], $s['style']['box']);
+                unset($s['style']['bg']['layers']);
+                foreach (['box', 'box_t', 'box_m', 'x'] as $k) { unset($s['style'][$k]); if (isset($cur[$s['id']]['style'][$k])) $s['style'][$k] = $cur[$s['id']]['style'][$k]; }
                 if (isset($cur[$s['id']]['style']['bg']['layers'])) $s['style']['bg']['layers'] = $cur[$s['id']]['style']['bg']['layers'];
-                if (isset($cur[$s['id']]['style']['box'])) $s['style']['box'] = $cur[$s['id']]['style']['box'];
                 if (isset($s['style']['bg']) && !$s['style']['bg']) unset($s['style']['bg']);
             }
             $have[$s['id']] = true;

@@ -229,6 +229,7 @@ Logic used by many pages.
 | **550** | [`js/pages/artwork-redirect.js`](../js/pages/artwork-redirect.js) | Old artwork-details address → artwork.html (external file so no inline script is needed) | #126 | 1 KB |
 | **551** | [`js/sitepages.js`](../js/sitepages.js) | Every public page for the Design Studio's page panel (design ids, groups); in step with Design::SITE_PAGES | #733 #535 | 4 KB |
 | **552** | [`js/blocks.js`](../js/blocks.js) | Design Studio blocks on the page: background layers, borders, shadows, flex and grid, added content, embeds from four allowed sites | #535 #754 | 30 KB |
+| **553** | [`js/screens.js`](../js/screens.js) | Design Studio screens: what computers, tablets, phones and added width ranges have of their own, what they follow, where things are hidden, sizes that follow the screen | #535 #552 #733 | 8 KB |
 
 ## 6 · JAVASCRIPT — PUBLIC PAGE CODE (600–699) — folder js/pages/
 
@@ -288,7 +289,7 @@ One file per group of public pages.
 | **730** | [`js/admin/collaborators.js`](../js/admin/collaborators.js) | Collaboration Management: profiles, story, photographs, rename & merge categories | #320 | 11.0 KB |
 | **731** | [`js/admin/students.js`](../js/admin/students.js) | Student Community: review work, moderate, students, modes, suspend | #321 | 14.2 KB |
 | **732** | [`js/admin/bills.js`](../js/admin/bills.js) | GST & Invoice: bills (type first, draft, issue, cancel, copy), HSN/SAC codes, CSV import | #322 | 33.2 KB |
-| **733** | [`js/admin/design.js`](../js/admin/design.js) | Design Studio of every page: section and element panels in ten groups, AI assistant, draft/publish, versions | #323 #753 #754 #552 | 90 KB |
+| **733** | [`js/admin/design.js`](../js/admin/design.js) | Design Studio of every page: section and element panels in ten groups, preview in any width with own settings per screen, AI assistant, draft/publish, versions | #323 #753 #754 #552 #553 | 110 KB |
 | **734** | [`js/admin/colorpicker.js`](../js/admin/colorpicker.js) | Full colour picker (HSB square, HEX/RGB/HSL, opacity, palettes, recent colours) | #733 | 11.5 KB |
 | **735** | [`js/admin/consultants.js`](../js/admin/consultants.js) | Consultants: profile, services they lead, staff account, daily limit, automatic assignment | #324 | 4.6 KB |
 | **736** | [`js/admin/structure.js`](../js/admin/structure.js) | Site structure: main headings, subheadings, menu, publish, reorder | #325 | 8 KB |

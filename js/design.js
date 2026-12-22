@@ -20,6 +20,7 @@ import { canvasHTML, canvasCss, canvasFonts, startSlides, stopSlides } from './c
 import { fontStack, ensureFonts } from './typography.js';
 import { SITE_PAGES, isCustomId } from './sitepages.js';
 import { hasBg, bgRules, bgElement, boxDecl, wideDecl, arrangeRules, sectionBox, itemsOf, itemOfSel, itemRules, blockDrawer, resetBlocks, upgradeNames } from './blocks.js';
+import { screensOf, perScreen, hiddenRanges, wrapMq, mqOf, unitRule, fluidDecl } from './screens.js';
 
 /** The homepage's own sections, in their order in index.html (folio numbers follow the order shown). */
 export const BUILTIN = [
@@ -111,12 +112,17 @@ function colorRules(scope, c = {}) {
   return r;
 }
 
+/** On which screens a section is hidden, in the form hiddenRanges() reads. (hide_desktop: computers and tablets, from older designs.) */
+export const sectionHide = (st = {}) => ({ s: { hide: !!(st.hide_desktop || st.hide_computer) }, t: { hide: !!(st.hide_desktop || st.hide_tablet) }, m: { hide: !!st.hide_mobile }, x: st.x });
+
 /** All CSS for a design. */
 export function designCss(d, manifest = fontManifest) {
   d = upgradeNames(d);
   const r = [];
   const t = d.theme || {};
   const c = t.colors || {};
+  const screens = screensOf(d);
+  if ([...(d.edits || []).map((e) => e?.s), ...(d.sections || []).map((x) => x.style?.box)].some((x) => x?.fluid)) r.push(unitRule(screens));
   r.push(...colorRules('#main', { ...c, bg: null }));
   if (col(c.bg)) r.push(`body { background-color: ${col(c.bg)}; } #main > .section:not(.is-ivory):not(.is-parchment):not(.is-dark):not(.is-lapis) { background-color: ${col(c.bg)}; }`);
   if (col(c.nav_bg)) r.push(`.site-header.is-solid, .site-header.is-solid.on-dark { background: ${col(c.nav_bg)}; }`);
@@ -131,7 +137,7 @@ export function designCss(d, manifest = fontManifest) {
     const sel = `#main [data-ds="${s.id}"]`;
     r.push(...colorRules(sel, st.colors));
     r.push(...bgRules(sel, st.bg));
-    if (st.box && typeof st.box === 'object') r.push(...sectionBox(sel, st.box));
+    r.push(...sectionBox(sel, st, screens));
     if (fontCss(st.heading_font, manifest)) r.push(`${sel} h1, ${sel} h2, ${sel} h3, ${sel} h4, ${sel} blockquote { font-family: ${fontCss(st.heading_font, manifest)}; }`);
     if (fontCss(st.body_font, manifest)) r.push(`${sel} { font-family: ${fontCss(st.body_font, manifest)}; }`);
     if (s.type === 'canvas') r.push(canvasCss(s.content || {}, sel, { manifest }));
@@ -145,14 +151,21 @@ export function designCss(d, manifest = fontManifest) {
     if (st.align === 'right') r.push(`${sel} .flex, ${sel} .ds-btns { justify-content: flex-end; } ${sel} .ds-text > * { margin-left: auto; }`);
     const w = { narrow: '860px', normal: null, wide: '1600px', full: 'none' }[st.width];
     if (w) r.push(`${sel} .wrap { max-width: ${w === 'none' ? 'none' : `calc(${w} + 2 * var(--gutter))`}; }`);
-    const m = [];
-    if (num(st.pad_top_m, 0, 20) !== null) m.push(`padding-top: ${st.pad_top_m}rem`);
-    if (num(st.pad_bottom_m, 0, 20) !== null) m.push(`padding-bottom: ${st.pad_bottom_m}rem`);
-    if (st.hide_mobile) m.push('display: none !important');
-    if (m.length) r.push(`@media (max-width: 700px) { ${sel} { ${m.join('; ')}; } }`);
-    if (st.hide_desktop) r.push(`@media (min-width: 701px) { ${sel} { display: none !important; } }`);
+    // every screen may have its own spacing, height and alignment
+    const mine = (dev) => ({ pad_top: st[`pad_top_${dev}`], pad_bottom: st[`pad_bottom_${dev}`], min_height: st[`min_height_${dev}`], align: st[`align_${dev}`] });
+    for (const [range, v] of [['t', mine('t')], ['m', mine('m')], ...screens.map((x) => [x.range, st.x?.[x.id] || {}])]) {
+      const o = [];
+      if (num(v.pad_top, 0, 20) !== null) o.push(`padding-top: ${v.pad_top}rem`);
+      if (num(v.pad_bottom, 0, 20) !== null) o.push(`padding-bottom: ${v.pad_bottom}rem`);
+      if (num(v.min_height, 0, 100) !== null) o.push(`min-height: ${v.min_height}vh`);
+      const a = ['left', 'center', 'right'].includes(v.align) ? v.align : null; if (a) o.push(`text-align: ${a}`);
+      const rules = o.length ? [`${sel} { ${o.join('; ')}; }`] : [];
+      if (a) rules.push(`${sel} .flex, ${sel} .ds-btns { justify-content: ${{ left: 'flex-start', center: 'center', right: 'flex-end' }[a]}; } ${sel} .section-head h2, ${sel} .ds-text > * { margin-left: ${a === 'left' ? '0' : 'auto'}; margin-right: ${a === 'center' ? 'auto' : '0'}; }`);
+      r.push(...wrapMq(range, rules));
+    }
+    for (const x of hiddenRanges(sectionHide(st), screens)) r.push(`${mqOf(x)} { ${sel} { display: none !important; } }`);
   }
-  r.push(...itemRules(d), ...editsCss(d, manifest));
+  r.push(...itemRules(d), ...editsCss(d, manifest, screens));
   return r.join('\n');
 }
 
@@ -161,7 +174,7 @@ export function designCss(d, manifest = fontManifest) {
 export const safeSelector = (s) => typeof s === 'string' && s.length <= 300 && /^[a-z0-9 .>_:()-]+$/i.test(s)
   && !/[:()]/.test(s.replace(/:nth-of-type\(\d{1,3}\)/g, '')) && !/(^|[ >])-?\d/.test(s.replace(/:nth-of-type\(\d{1,3}\)/g, ''));
 const SAFE_ID = /^[a-z][a-z0-9_-]{0,39}$/i;
-function editDecl(s = {}, manifest) {
+function editDecl(s = {}, manifest, own = {}) {
   const o = [];
   const n = (k, lo, hi) => num(s[k], lo, hi);
   if (col(s.color)) o.push(`color: ${col(s.color)}`);
@@ -181,31 +194,38 @@ function editDecl(s = {}, manifest) {
   if (n('w', 10, 4000) !== null) o.push(`width: ${s.w}px`, 'max-width: none');
   if (n('h', 10, 4000) !== null) o.push(`height: ${s.h}px`, 'object-fit: cover');
   if (n('pad', 0, 200) !== null) o.push(`padding: ${s.pad}px`);
-  o.push(...boxDecl(s));   // border, shadow, margins and inner space of each side
+  o.push(...boxDecl(s, own));   // border, shadow, margins and inner space of each side
   if (n('radius', 0, 500) !== null) o.push(`border-radius: ${s.radius}px`, 'overflow: hidden');
   if (n('opacity', 0, 100) !== null) o.push(`opacity: ${s.opacity / 100}`);
   return o;
 }
 const BUTTON_LOOK = ['color', 'bg', 'border', 'bw', 'bs', 'font', 'size', 'weight', 'italic', 'upper', 'underline', 'ls', 'lh', 'pad', 'pt', 'pr', 'pb', 'pl', 'radius', 'shadow'];
-function editsCss(d, manifest) {
+/** The rules of one element for its look: s are the settings, own the ones a device has of its own. */
+function lookRules(sel, s, item, manifest, own = {}, unit = {}) {
+  const r = []; const rest = { ...s };
+  const f = (list) => (s.fluid ? fluidDecl(list, unit) : list);
+  if (item?.type === 'button') {   // an added button: its look belongs to the button itself, its place to the item around it
+    const look = {}; for (const k of BUTTON_LOOK) if (k in rest) { look[k] = rest[k]; delete rest[k]; }
+    const bd = f(editDecl(look, manifest, own)); if (bd.length) r.push(`${sel} > .btn { ${bd.join('; ')}; }`);
+  }
+  const dd = f(editDecl(rest, manifest, own));
+  if (dd.length) r.push(`${sel} { ${dd.join('; ')}; }`);
+  if (item) {   // the words inside an added item follow what is set on the item, not the section's own rules
+    const keep = [['color', 'color'], ['font', 'font-family'], ['size', 'font-size'], ['weight', 'font-weight'], ['italic', 'font-style'], ['ls', 'letter-spacing'], ['lh', 'line-height'], ['align', 'text-align']].filter(([k]) => k in rest).map(([, x]) => `${x}: inherit`);
+    if (keep.length) r.push(`${sel} > .ds-t { ${keep.join('; ')}; }`);
+  }
+  return r;
+}
+function editsCss(d, manifest, screens) {
   const r = [];
   const items = new Map(itemsOf(d).map((it) => [it.id, it]));
   for (const e of Array.isArray(d.edits) ? d.edits : []) {
     if (!SAFE_ID.test(e.sec || '') || !safeSelector(e.sel)) continue;
     const sel = `#main [data-ds="${e.sec}"] > ${e.sel}`;
-    // Moves and box sizes made on a computer stay on computers and tablets; phones have their own (e.m).
+    // Moves and box sizes made on a computer stay on computers and tablets; tablets (e.t) and phones (e.m) may have their own.
     const { dx, dy, w, h, ...rest } = e.s || {};
     const item = items.get(itemOfSel(e.sel));
-    if (item?.type === 'button') {   // an added button: its look belongs to the button itself, its place to the item around it
-      const look = {}; for (const k of BUTTON_LOOK) if (k in rest) { look[k] = rest[k]; delete rest[k]; }
-      const bd = editDecl(look, manifest); if (bd.length) r.push(`${sel} > .btn { ${bd.join('; ')}; }`);
-    }
-    const dd = editDecl(rest, manifest);
-    if (dd.length) r.push(`${sel} { ${dd.join('; ')}; }`);
-    if (item) {   // the words inside an added item follow what is set on the item, not the section's own rules
-      const keep = [['color', 'color'], ['font', 'font-family'], ['size', 'font-size'], ['weight', 'font-weight'], ['italic', 'font-style'], ['ls', 'letter-spacing'], ['lh', 'line-height'], ['align', 'text-align']].filter(([k]) => k in rest).map(([, x]) => `${x}: inherit`);
-      if (keep.length) r.push(`${sel} > .ds-t { ${keep.join('; ')}; }`);
-    }
+    r.push(...lookRules(sel, rest, item, manifest));
     if (e.bg) r.push(...bgRules(sel, e.bg));
     r.push(...arrangeRules(sel, e.s));
     // a block's own colours and fonts for everything inside it
@@ -214,16 +234,14 @@ function editsCss(d, manifest) {
     if (fontCss(e.s?.hf, manifest)) r.push(`${sel} :is(h1, h2, h3, h4, h5, h6, blockquote) { font-family: ${fontCss(e.s.hf, manifest)}; }`);
     if (fontCss(e.s?.tf, manifest)) r.push(`${sel}, ${sel} :is(p, li, dd, dt, figcaption, .ds-it-text > .ds-t) { font-family: ${fontCss(e.s.tf, manifest)}; }`);
     const layer = { overlap: e.s?.overlap, z: e.s?.z };   // the layer holds on every screen size
-    const place = [...editDecl({ dx, dy, w, h, ...layer }, manifest), ...wideDecl(e.s)];
+    let place = [...editDecl({ dx, dy, w, h, ...layer }, manifest), ...wideDecl(e.s)]; if (e.s?.fluid) place = fluidDecl(place);
     if (place.length) r.push(`@media (min-width: 701px) { ${sel} { ${place.join('; ')}; } }`);
-    if (e.s?.hide) {
-      const rule = `html:not(.ds-preview) ${sel} { display: none !important; } html.ds-preview ${sel} { opacity: .3; outline: 1px dashed #9a3e2d; }`;
-      r.push(e.m?.hide === false ? `@media (min-width: 701px) { ${rule} }` : rule);   // shown on phones only
-    }
     if (typeof e.text === 'string' && e.text.includes('\n')) r.push(`${sel} { white-space: pre-line; }`);
-    const m = Object.keys(e.m || {}).length ? editDecl({ ...e.m, ...layer }, manifest) : [];
-    if (e.m?.hide) r.push(`@media (max-width: 700px) { html:not(.ds-preview) ${sel} { display: none !important; } html.ds-preview ${sel} { opacity: .3; } }`);
-    if (m.length) r.push(`@media (max-width: 700px) { ${sel} { ${m.join('; ')}; } }`);
+    for (const v of perScreen(e, screens)) {
+      let wide = wideDecl(v.style); if (v.style.fluid) wide = fluidDecl(wide, v.unit);
+      r.push(...wrapMq(v.range, [...lookRules(sel, v.style, item, manifest, v.own, v.unit), ...(wide.length ? [`${sel} { ${wide.join('; ')}; }`] : []), ...arrangeRules(sel, v.style, v.phone ? v.own : null, v.unit)]));
+    }
+    for (const x of hiddenRanges(e, screens)) r.push(...wrapMq(x, [`html:not(.ds-preview) ${sel} { display: none !important; } html.ds-preview ${sel} { opacity: .3; outline: 1px dashed #9a3e2d; }`]));
   }
   return r;
 }

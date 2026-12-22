@@ -8,6 +8,7 @@
                   on top of it: colour, gradient, picture, texture, video or slideshow. They are drawn in
                   a <ds-bg> element that fills the block and never leaves it.
      box          margins, inner space, border, shadow, minimum and maximum size, flex or grid.
+     screens      every one of these may differ by screen size (js/screens.js).
      items        content added inside a section or block: <ds-item class="it-xxxx">. An item is styled,
                   moved, locked and layered exactly like the page's own elements (design.edits).
 
@@ -16,6 +17,7 @@
 
    Every value is checked here and again on the server (api/lib/Design.php): never HTML, scripts or CSS text.
    ========================================================================== */
+import { DEVICE_MQ, wrapMq, perScreen, fluidDecl } from './screens.js';
 import { $$, esc, url } from './components.js';
 import { isColor, safeUrl } from './design.js';
 import { elementHTML } from './canvas.js';
@@ -103,6 +105,7 @@ export function bgRules(sel, bg = {}) {
     }
     if (l.type === 'image') d.push(`background-image: url("${url(safeUrl(l.src))}"); background-position: ${pos(l.pos) || 'center'}; background-size: ${bgSize(l)}; background-repeat: ${pick(l.repeat, REPEATS.map(([k]) => k), 'no-repeat')};${l.fixed ? ' background-attachment: fixed;' : ''}`);
     r.push(`${s} { ${d.join(' ')} }`);
+    for (const dev of ['d', 't', 'm']) if (l[`off_${dev}`] === true) r.push(`${DEVICE_MQ[dev]} { ${s} { display: none; } }`);   // a layer may be left out on a device
     if (l.type === 'image' && l.fixed) r.push(`@media (max-width: 700px) { ${s} { background-attachment: scroll; } }`);
     if (['video', 'slideshow'].includes(l.type) && pos(l.pos)) r.push(`${s} video, ${s} img { object-position: ${pos(l.pos)}; }`);
   });
@@ -159,15 +162,15 @@ export const FLEX_DIRS = [['row', 'Side by side'], ['column', 'One below the oth
 const JC = { start: 'flex-start', center: 'center', end: 'flex-end', 'space-between': 'space-between', 'space-around': 'space-around', 'space-evenly': 'space-evenly' };
 const AI = { stretch: 'stretch', start: 'flex-start', center: 'center', end: 'flex-end', baseline: 'baseline' };
 
-/** Border, shadow and spacing that hold on every screen size. */
-export function boxDecl(s = {}) {
+/** Border, shadow and spacing that hold on every screen size. own: the settings a device has of its own (kept exactly). */
+export function boxDecl(s = {}, own = {}) {
   const o = [];
   const bw = num(s.bw, 0, 60); const bs = pick(s.bs, ['solid', 'dashed', 'dotted', 'double']);
   if (col(s.border) || bw !== null || bs) o.push(`border: ${bw ?? 1}px ${bs || 'solid'} ${col(s.border) || 'currentColor'}`);
   for (const [k, p] of [['mt', 'margin-top'], ['mb', 'margin-bottom']]) if (num(s[k], -500, 500) !== null) o.push(`${p}: ${num(s[k], -500, 500)}px`);
   for (const [k, p] of [['pt', 'padding-top'], ['pb', 'padding-bottom']]) if (num(s[k], 0, 500) !== null) o.push(`${p}: ${num(s[k], 0, 500)}px`);
   // side spaces shrink on narrow screens, so a phone keeps room for the words
-  for (const [k, p] of [['pl', 'padding-left'], ['pr', 'padding-right']]) if (num(s[k], 0, 500) !== null) o.push(`${p}: min(${num(s[k], 0, 500)}px, 12vw)`);
+  for (const [k, p] of [['pl', 'padding-left'], ['pr', 'padding-right']]) if (num(s[k], 0, 500) !== null) o.push(`${p}: ${k in own ? `${num(s[k], 0, 500)}px` : `min(${num(s[k], 0, 500)}px, 12vw)`}`);
   if (num(s.maxw, 10, 4000) !== null) o.push(`max-width: ${num(s.maxw, 10, 4000)}px`);
   if (num(s.maxh, 10, 4000) !== null) o.push(`max-height: ${num(s.maxh, 10, 4000)}px`, 'overflow: hidden');
   const h = s.shadow;
@@ -187,41 +190,52 @@ export function wideDecl(s = {}) {
   if (num(s.span, 1, 12) !== null) o.push(`grid-column: span ${Math.round(num(s.span, 1, 12))}`);
   return o;
 }
-/** How a block arranges what is inside it. sel: the block (or the content part of a section). */
-export function arrangeRules(sel, s = {}) {
+/** How a block arranges what is inside it. sel: the block (or the content part of a section); phone: a phone's own settings. */
+export function arrangeRules(sel, s = {}, phone = null, unit = {}) {
   const lay = pick(s.lay, ['flex', 'grid']); if (!lay) return [];
   const d = [`display: ${lay}`];
   const gap = num(s.gap, 0, 300);
-  d.push(`gap: ${gap ?? 24}px`);
+  d.push(...(s.fluid ? fluidDecl([`gap: ${gap ?? 24}px`], unit) : [`gap: ${gap ?? 24}px`]));
   if (JC[s.jc]) d.push(`justify-content: ${JC[s.jc]}`);
   if (AI[s.ai]) d.push(`align-items: ${AI[s.ai]}`);
   const r = [];
   if (lay === 'flex') {
     const dir = pick(s.dir, FLEX_DIRS.map(([k]) => k), 'row');
-    r.push(`${sel} { ${[...d, `flex-direction: ${dir}`, `flex-wrap: ${s.nowrap ? 'nowrap' : 'wrap'}`].join('; ')}; }`);
-    if (dir.startsWith('row')) r.push(`${sel} > * { min-width: 0; }`, `@media (max-width: 700px) { ${sel} { flex-wrap: wrap; } }`);
+    r.push(`${sel} { ${[...d, `flex-direction: ${dir}`, `flex-wrap: ${(phone ? phone.nowrap : s.nowrap) ? 'nowrap' : 'wrap'}`].join('; ')}; }`);
+    if (dir.startsWith('row')) r.push(`${sel} > * { min-width: 0; }`, ...(phone ? [] : [`@media (max-width: 700px) { ${sel} { flex-wrap: wrap; } }`]));
   } else {
+    if (phone) s = { ...s, cols: phone.cols ?? (phone.lay ? 2 : 1), rows: phone.rows };   // one column, unless the phone has its own
     d.push(`grid-template-columns: repeat(${Math.round(num(s.cols, 1, 12) ?? 2)}, minmax(0, 1fr))`);
     if (num(s.rows, 1, 12) !== null) d.push(`grid-template-rows: repeat(${Math.round(num(s.rows, 1, 12))}, auto)`);
-    r.push(`${sel} { ${d.join('; ')}; }`, `@media (max-width: 700px) { ${sel} { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; } }`);
+    r.push(`${sel} { ${d.join('; ')}; }`, ...(phone ? [] : [`@media (max-width: 700px) { ${sel} { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; } }`]));
+    if (phone && phone.rows === undefined) r.push(`${sel} { grid-template-rows: none; }`);
   }
   r.push(`${sel} > ds-item { margin-top: 0; margin-bottom: 0; }`);
   return r;
 }
 
-/** A whole section's box (style.box). */
-export function sectionBox(sel, b = {}) {
-  const r = [];
-  const d = boxDecl(b); const wide = wideDecl(b);
-  if (num(b.radius, 0, 500) !== null) d.push(`border-radius: ${num(b.radius, 0, 500)}px`, 'overflow: hidden');
-  if (num(b.opacity, 0, 100) !== null) d.push(`opacity: ${num(b.opacity, 0, 100) / 100}`);
-  if (b.overlap === true) {
-    d.push('position: relative', `z-index: ${Math.round(num(b.z, 0, 999) ?? 2)}`);
-    if (num(b.dx, -3000, 3000) || num(b.dy, -3000, 3000)) wide.push(`translate: ${num(b.dx, -3000, 3000) ?? 0}px ${num(b.dy, -3000, 3000) ?? 0}px`);
-  }
+/** A section's box as an element with settings per screen: { s, t, m, x }. */
+export const boxPerScreen = (st = {}) => ({ s: st.box || {}, t: st.box_t, m: st.box_m, x: Object.fromEntries(Object.entries(st.x || {}).map(([id, o]) => [id, o?.box])) });
+/** A whole section's box (style.box), and what other screens have of their own. */
+export function sectionBox(sel, st = {}, screens = []) {
+  const b = st.box || {};
+  const f = (list, unit) => (b.fluid ? fluidDecl(list, unit) : list);
+  const look = (x, o = {}) => {
+    const d = boxDecl(x, o);
+    if (num(x.radius, 0, 500) !== null) d.push(`border-radius: ${num(x.radius, 0, 500)}px`, 'overflow: hidden');
+    if (num(x.opacity, 0, 100) !== null) d.push(`opacity: ${num(x.opacity, 0, 100) / 100}`);
+    return d;
+  };
+  const wide = (x) => { const d = wideDecl(x); if (b.overlap === true && (num(x.dx, -3000, 3000) !== null || num(x.dy, -3000, 3000) !== null)) d.push(`translate: ${num(x.dx, -3000, 3000) ?? 0}px ${num(x.dy, -3000, 3000) ?? 0}px`); return d; };
+  const r = []; const d = f(look(b)); const w = f(wide(b));
+  if (b.overlap === true) d.push('position: relative', `z-index: ${Math.round(num(b.z, 0, 999) ?? 2)}`);
   if (d.length) r.push(`${sel} { ${d.join('; ')}; }`);
-  if (wide.length) r.push(`@media (min-width: 701px) { ${sel} { ${wide.join('; ')}; } }`);
+  if (w.length) r.push(`@media (min-width: 701px) { ${sel} { ${w.join('; ')}; } }`);
   r.push(...arrangeRules(`${sel} > .wrap`, b));
+  for (const v of perScreen(boxPerScreen(st), screens)) {
+    const dd = f([...look(v.style, v.own), ...wide(v.style)], v.unit);
+    r.push(...wrapMq(v.range, [...(dd.length ? [`${sel} { ${dd.join('; ')}; }`] : []), ...arrangeRules(`${sel} > .wrap`, v.style, v.phone ? v.own : null, v.unit)]));
+  }
   return r;
 }
 
@@ -296,7 +310,7 @@ export function itemRules(d) {
     if (it.type === 'icon') r.push(`${s} { width: 56px; height: 56px; }`, `${s} svg { stroke-width: ${num(it.stroke, 0.5, 4) ?? 1.4}; }`);
     if (it.type === 'image') r.push(`${s} img { object-fit: ${pick(it.fit, ['cover', 'contain'], 'cover')};${ratio ? ` aspect-ratio: ${ratio};` : ''}${pos(it.pos) ? ` object-position: ${pos(it.pos)};` : ''} }`);
     if (it.type === 'gallery') r.push(`${s} .ds-gal { grid-template-columns: repeat(${Math.round(num(it.cols, 1, 6) ?? 3)}, minmax(0, 1fr)); gap: ${num(it.gap, 0, 80) ?? 12}px; }`, `${s} .ds-gal img { aspect-ratio: ${ratio || '1 / 1'}; object-fit: ${pick(it.fit, ['cover', 'contain'], 'cover')}; }`,
-      ...(num(it.cols, 1, 6) === 1 ? [] : [`@media (max-width: 700px) { ${s} .ds-gal { grid-template-columns: repeat(2, minmax(0, 1fr)); } }`]));
+      ...['t', 'm'].flatMap((dev) => { const n = num(it[`cols_${dev}`], 1, 6) ?? (dev === 'm' && num(it.cols, 1, 6) !== 1 ? 2 : null); return n === null ? [] : [`${DEVICE_MQ[dev]} { ${s} .ds-gal { grid-template-columns: repeat(${Math.round(n)}, minmax(0, 1fr)); } }`]; }));
     if (['slideshow', 'video', 'embed'].includes(it.type)) r.push(`${s} { width: 100%; aspect-ratio: ${ratio || '16 / 9'}; }`, `${s} img, ${s} video { object-fit: ${pick(it.fit, ['cover', 'contain'], 'cover')}; }`);
     if (it.free && typeof it.free === 'object') r.push(`@media (min-width: 701px) { ${s} { position: absolute !important; left: ${num(it.free.x, -50, 150) ?? 10}%; top: ${num(it.free.y, -50, 150) ?? 10}%; margin: 0; max-width: none; z-index: 1; } }`);
   }

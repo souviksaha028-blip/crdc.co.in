@@ -3106,7 +3106,7 @@ await step('Edit Page Design: the Artwork and Gallery pages keep their records; 
     assert.deepEqual(list.content, [], 'nor rewritten');
     assert.equal(list.style.surface, 'parchment'); assert.equal(list.style.pad_top, 20, 'but it can be restyled');
     assert.deepEqual(d.edits, [
-      { sec: 'hero', sel: 'div.wrap > h1', s: { color: '#7a1f2b', font: 'sans', size: 240, weight: 700, dx: 40, dy: -12 }, m: { dy: 8 }, one: true, text: 'Rewritten' },
+      { sec: 'hero', sel: 'div.wrap > h1', s: { color: '#7a1f2b', font: 'sans', size: 240, weight: 700, dx: 40, dy: -12 }, m: { dy: 8, color: '#000' }, one: true, text: 'Rewritten' },
       { sec: 'listing', sel: 'section.section > div.wrap > div.grid > a.work-card > h3', s: { upper: true } },
       { sec: 'pic', sel: 'img', s: { radius: 12 }, one: true },
     ], 'element edits: only known looks; never CSS text or odd selectors; the records keep their own wording and pictures');
@@ -3303,11 +3303,32 @@ await step('Design Studio element tools: lock, overlap and layer kept as plain v
   ok(await boss.from('site_settings').upsert({ key: 'design:contact', value }));
   const d = ok(await anon.from('site_settings').select('value').eq('key', 'design:contact').single()).value;
   assert.deepEqual(d.edits[0].s, { dx: 10, lock: true, overlap: true, z: 999 }, 'lock, overlap and a layer within 0-999');
-  assert.equal(d.edits[0].m, undefined, 'phones keep only place, size and visibility');
+  assert.equal(d.edits[0].m, undefined, 'lock, overlap and layer belong to every screen');
   assert.deepEqual(d.edits[1].s, { z: 0 }, 'odd values dropped or clamped');
   const els = d.sections.find((x) => x.id === 'free').content.elements;
   assert.equal(els[0].locked, true); assert.equal(els[1].locked, undefined);
   ok(await boss.from('site_settings').delete().eq('key', 'design:contact'));
+});
+
+await step('Design Studio screens: own settings for tablets, phones and added width ranges; sizes that follow the screen; the design assistant leaves them alone', async () => {
+  const key = 'design:contact'; const read = async () => ok(await anon.from('site_settings').select('value').eq('key', key).single()).value;
+  const put = async (value) => { ok(await boss.from('site_settings').upsert({ key, value })); return read(); };
+  const secs = [{ id: 'hero', type: 'builtin', key: 'hero' }, { id: 'listing', type: 'builtin', key: 'listing' }];
+  const d = await put({ v: 2, screens: [{ id: 'xtv', name: 'Gallery TV', from: 1800, to: 2200 }, { id: 'xtall', name: 'Over two devices', from: 900, to: 1500 }, { id: 'xtv', from: 1 }, { id: '}body{', from: 5 }, { id: 'xbig', name: 'Wall', from: 2400 }, { id: 'xback', from: 600, to: 300 }],
+    sections: [{ ...secs[0], style: { pad_top: 4, pad_top_t: 3, pad_top_m: 99, min_height_t: 60, align_m: 'center', align_t: 'evil', hide_tablet: true, hide_computer: true, box: { fluid: true, pl: 40 }, box_t: { pl: 30, fluid: true, z: 4 }, box_m: { pl: 9999, lay: 'grid', cols: 2 },
+      x: { xtv: { pad_top: 9, align: 'right', hide: false, box: { pl: 80, overlap: true }, evil: 1 }, xnone: { pad_top: 1 } }, bg: { layers: [{ type: 'color', color: '#112233', off_m: true, off_t: 'x' }] } } }, secs[1]],
+    items: [{ id: 'iaaaa1', type: 'gallery', sec: 'listing', cols: 4, cols_t: 3, cols_m: 99, slides: [] }],
+    edits: [{ sec: 'hero', sel: 'div.wrap > h1', one: true, s: { fluid: true, size: 80, hide: true }, t: { size: 50, hide: false, color: '#112233', lock: true }, m: { size: 34, italic: false, lay: 'grid', cols: 1 }, x: { xtv: { size: 999, dx: 12, fluid: true }, xnone: { size: 9 }, xbig: { evil: 1 } } }] });
+  assert.deepEqual(d.screens, [{ id: 'xtv', name: 'Gallery TV', from: 1800, to: 2200 }, { id: 'xtall', name: 'Over two devices', from: 900, to: 1024 }, { id: 'xbig', name: 'Wall', from: 2400 }], 'a range stays within one device; odd ones are dropped');
+  const e = d.edits[0];
+  assert.deepEqual(e.s, { fluid: true, size: 80, hide: true }); assert.deepEqual(e.t, { size: 50, hide: false, color: '#112233' }, 'shown on tablets though hidden on computers; the lock is shared');
+  assert.deepEqual(e.m, { size: 34, italic: false, lay: 'grid', cols: 1 }); assert.deepEqual(e.x, { xtv: { size: 240, dx: 12 } }, 'only ranges the design has');
+  const st = d.sections[0].style;
+  assert.deepEqual([st.pad_top, st.pad_top_t, st.pad_top_m, st.min_height_t, st.align_m, st.align_t, st.hide_tablet, st.hide_computer], [4, 3, 20, 60, 'center', undefined, true, true]);
+  assert.deepEqual([st.box, st.box_t, st.box_m], [{ fluid: true, pl: 40 }, { pl: 30 }, { pl: 500, lay: 'grid', cols: 2 }]); assert.deepEqual(st.x, { xtv: { pad_top: 9, align: 'right', hide: false, box: { pl: 80 } } });
+  assert.equal(st.bg.layers[0].off_m, true); assert.equal(st.bg.layers[0].off_t, undefined); assert.deepEqual([d.items[0].cols_t, d.items[0].cols_m], [3, 6]);
+  assert.deepEqual(await put(d), d, 'saving again changes nothing');
+  ok(await boss.from('site_settings').delete().eq('key', key));
 });
 
 await step('Design Studio blocks: added content, background layers and box settings are plain checked values; embeds from four sites only; locks and media permission cover them; older designs keep their choices', async () => {
@@ -3338,7 +3359,7 @@ await step('Design Studio blocks: added content, background layers and box setti
   assert.deepEqual([item('iaaaa2').href, item('iaaaa2').new_tab, item('iaaaa2').style], [undefined, undefined, 'solid'], 'no script links');
   assert.deepEqual([item('iaaaa3').src, item('iaaaa5').src], [undefined, undefined], 'other websites cannot be embedded'); assert.match(item('iaaaa4').src, /youtube/);
   assert.equal(item('iaaaa9').cols, 6); assert.equal(item('iaaaa9').slides.length, 1); assert.equal(item('iaaaa9').free.x, 150);
-  assert.deepEqual(d.edits[0].s, { pt: 20, lay: 'grid', cols: 12, hc: '#abcdef', self: 'center' }); assert.equal(d.edits[0].bg.layers.length, 1); assert.deepEqual(d.edits[0].m, { dy: 3 });
+  assert.deepEqual(d.edits[0].s, { pt: 20, lay: 'grid', cols: 12, hc: '#abcdef', self: 'center' }); assert.equal(d.edits[0].bg.layers.length, 1); assert.deepEqual(d.edits[0].m, { pt: 5, dy: 3 });
   assert.deepEqual(await put(d), d, 'saving again changes nothing');
   // staff: a new picture in an added item or a layer needs design.media; a locked section keeps what was added to it
   ok(await manage(boss, { action: 'update', user_id: ninaId, category: 'design', actions: ['design.view', 'design.edit'] }));
