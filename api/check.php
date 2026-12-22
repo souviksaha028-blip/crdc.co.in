@@ -38,7 +38,10 @@ try {
 
     $url = rtrim((string) $cfg['site_url'], '/');
     $expect = ['/' => 200, '/api/auth/v1/settings' => 200, '/api/rest/v1/services?select=id&limit=1' => 200,
-        '/api/lib/Db.php' => 404, '/api/setup.php' => 404, '/database/mysql/schema.sql' => 404, '/api/private/.htaccess' => 404];
+        '/api/lib/Db.php' => 404, '/api/setup.php' => 404, '/database/mysql/schema.sql' => 404,
+        '/api/backup.php' => 404, '/api/restore-check.php' => 404,
+        // the web server refuses hidden files itself (403) before the site's own rules (404): both mean "not served"
+        '/api/private/.htaccess' => [403, 404]];
     foreach ($expect as $path => $want) {
         $ch = curl_init($url . $path);
         curl_setopt_array($ch, [\CURLOPT_RETURNTRANSFER => true, \CURLOPT_TIMEOUT => 20]);
@@ -46,7 +49,8 @@ try {
         $code = (int) curl_getinfo($ch, \CURLINFO_RESPONSE_CODE);
         $err = curl_error($ch);
         curl_close($ch);
-        $line($code === $want, "GET $path -> $code (want $want)" . ($err !== '' ? " [$err]" : ''));
+        $ok = in_array($code, (array) $want, true);
+        $line($ok, "GET $path -> $code (want " . implode(' or ', (array) $want) . ')' . ($err !== '' ? " [$err]" : ''));
     }
 } catch (\Throwable $e) {
     $line(false, 'check stopped: ' . $e->getMessage());
