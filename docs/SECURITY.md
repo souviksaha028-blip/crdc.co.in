@@ -31,6 +31,7 @@ Admin > Activity log > Section "Security events": failed sign-ins (visitors and 
 
 ## Backups
 - `php api/backup.php` writes `backups/crdc-<date>.sql` next to the settings file (outside public_html).
+- `php api/maillog.php 20` prints the newest lines of the email log with shortened addresses; it changes nothing.
 - `php api/restore-check.php` loads the newest backup into a **scratch** database (settings file: `'restore_test' => ['name' => …, 'user' => …, 'pass' => …]`), compares every table (rows + checksum) with live, then drops the scratch tables again. It refuses to run against the live database.
 
 ## Needs the owner's approval (never done automatically)

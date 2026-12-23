@@ -72,4 +72,5 @@ new MutationObserver((list) => list.forEach((m) => m.addedNodes.forEach((n) => {
   reveal();
   bindLightbox();
   trackView();
+  if (compared) compared.drawn = true;   // js/admin/compare.js waits for this
 })();

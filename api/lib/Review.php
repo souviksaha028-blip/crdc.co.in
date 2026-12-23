@@ -158,6 +158,7 @@ final class Review
         foreach (Db::all("SELECT id FROM profiles WHERE role = 'admin' AND is_active = 1") as $a) {
             Ctx::asService(fn() => Hooks::notify($a['id'], 'Waiting for your approval: ' . ($out['title'] ?? 'a change'), "$who submitted a change for approval.", 'admin/approvals.html#' . $out['id']));
         }
+        TeamChat::submitted($out);   // also in Messages, in their conversation with the administrator
         $changes = $out['op'] === 'update' && !Design::isKey((string) $out['target_id']) ? self::fieldChanges($out['base'], $out['data']) : [];
         Notify::approval('review.submitted', 'Waiting for your approval: ' . ($out['title'] ?? 'a change'), [
             ['Submitted by', $who], ['Section', Access::CATALOG[$out['section']][0] ?? $out['section']],

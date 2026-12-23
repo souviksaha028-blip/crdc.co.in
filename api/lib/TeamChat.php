@@ -334,6 +334,26 @@ final class TeamChat
         return (string) Db::value('SELECT id FROM team_chats WHERE person_id = ?', [$person]);
     }
 
+    /**
+     * A staff member submitted a change: it also stands in their conversation with the administrator, with the change attached,
+     * and counts as an unread message there. Review::submit() sends the email and the notice, so none are sent here.
+     * Never throws: a message must not undo the submission.
+     */
+    public static function submitted(array $rev): void
+    {
+        try {
+            $me = (string) Ctx::uid();
+            if (Ctx::isAdmin() || !Ctx::isStaff()) return;
+            $chat = self::direct($me, $me);
+            $what = ['create' => 'something new', 'delete' => 'a request to delete this item', 'import' => 'the starter content'][$rev['op']] ?? 'changes';
+            $note = trim((string) ($rev['author_comment'] ?? ''));
+            $text = 'I submitted ' . $what . ' for your approval: ' . ($rev['title'] ?? 'a change') . ($note !== '' ? "\n\n" . mb_substr($note, 0, 2000) : '');
+            Db::run('INSERT INTO team_messages (chat_id, sender_id, sender_name, body, files, revision_id) VALUES (?, ?, ?, ?, ?, ?)', [$chat, $me, self::nameOf($me), $text, '[]', $rev['id']]);
+        } catch (\Throwable $e) {
+            error_log('[crdc] submission message: ' . $e->getMessage());
+        }
+    }
+
     // ----------------------------------------------------------- messages --
     /** The newest messages, the ones after {after}, or the ones before {before}. Opening marks them as seen. */
     private static function open(string $me, string $id, array $b): array
