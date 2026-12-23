@@ -22,7 +22,7 @@ import { PAGES, NEVER_HIDDEN, builtinsOf, pageDef, FEEDS, TYPES, SURFACES, defau
 import { GROUPS, SITE_PAGES, isCustomId } from '../sitepages.js';
 import { openColorPicker, contrast } from './colorpicker.js';
 import { fontChoices } from '../typography.js';
-import { upgradeNames, boxPerScreen, ITEM_TYPES } from '../blocks.js';
+import { upgradeNames, boxPerScreen, ownBg, ITEM_TYPES } from '../blocks.js';
 import { screensOf, screenAt, bandOf, followedBy, unitAt, BANDS, MAX_SCREENS } from '../screens.js';
 import { pictures, find as findOnPage, contentPath, capture, hold } from '../pageedit.js';
 import { putClip, getClip, packItem, packSection, pasteBlock, pasteSection, snapshot, lookOf, wearLook } from './blockkit.js';
@@ -84,6 +84,11 @@ function frameHero() {
 }
 /** The picture the page itself has in its heading (js/design.js withOwnPic). */
 function ownPicture() { try { return $('[data-frame]').contentDocument.querySelector('.page-hero')?.dsOwn || null; } catch { return null; } }
+/** Before a background setting of such a heading changes: from now on its own picture follows them (js/blocks.js ownBg). */
+function ownFollows(k) {
+  if (!/^style\.bg\./.test(k) || sec()?.key !== 'hero' || !ownPicture()) return;
+  const bg = ownBg(sec().style.bg); if (typeof bg.own !== 'boolean') sec().style.bg = { ...bg, own: true };
+}
 /** One of the site's surfaces, or blank, has its own colour: an earlier choice does not cover it. "Any colour" starts with one. */
 function surfaceChosen(s) {
   if (s.style.surface === 'color') { if (!s.style.colors?.bg) set(s, 'style.colors.bg', '#ffffff'); } else if (!['own', 'texture'].includes(s.style.surface || '')) { set(s, 'style.colors.bg', undefined); }
@@ -795,7 +800,7 @@ function editPane() {
   const canvas = s.type === 'canvas';
   const parts = {
     layout: layoutFields(s) + (canvas ? '' : arrangeFields(B, o, other ? followedBox() : {})) + limits(B, o, true),
-    background: backgroundFields('style.bg', st.bg || {}, surfaceFields(st, SURFACES), { opening: HOME && s.key === 'opening', own: s.key === 'hero' ? ownPicture() : null }),
+    background: backgroundFields('style.bg', s.key === 'hero' && ownPicture() ? ownBg(st.bg) : st.bg || {}, surfaceFields(st, SURFACES), { opening: HOME && s.key === 'opening', own: s.key === 'hero' ? ownPicture() : null }),
     content: contentFields(s) + (canvas || ro ? '' : addContent('Goes into this section.') + templateAdd()) + (ro ? '' : itemList(added)),
     type: `<div class="cp-fields">${SECTION_COLORS.filter(([k]) => k !== 'bg').map(([k, l]) => colourBtn(`style.colors.${k}`, colors[k], l)).join('')}</div>${contrastNotes(colors)}
       ${field('Headings', select('style.heading_font', st.heading_font || '', FONTS()))}${field('Text', select('style.body_font', st.body_font || '', FONTS()))}
@@ -1030,8 +1035,8 @@ function wire() {
       }
       const rs = t.closest('[data-restore]'); if (rs) { const s = S.removed.splice(+rs.dataset.restore, 1)[0]; S.work.sections.push(s); S.selected = s.id; return changed({ redraw: true, scroll: true }); }
       // ----- section editor
-      const clr = t.closest('[data-clear]'); if (clr) { set(target(clr.dataset.clear), path(clr.dataset.clear), undefined); if (clr.dataset.clear === 'style.bg.image' && ownPicture()) set(sec(), 'style.bg.own', false); return changed({ redraw: true }); }
-      const op = t.closest('[data-own-pic]'); if (op) { set(sec(), 'style.bg.image', undefined); set(sec(), 'style.bg.own', op.dataset.ownPic === 'on' ? undefined : false); return changed({ redraw: true }); }
+      const clr = t.closest('[data-clear]'); if (clr) { ownFollows(clr.dataset.clear); set(target(clr.dataset.clear), path(clr.dataset.clear), undefined); if (clr.dataset.clear === 'style.bg.image' && ownPicture()) set(sec(), 'style.bg.own', false); return changed({ redraw: true }); }
+      const op = t.closest('[data-own-pic]'); if (op) { ownFollows('style.bg.own'); set(sec(), 'style.bg.image', undefined); set(sec(), 'style.bg.own', op.dataset.ownPic === 'on'); return changed({ redraw: true }); }
       if (t.closest('[data-btn-add]')) { const c = sec().content; c.buttons = [...(c.buttons || []), { label: 'Read more', href: 'pages/about/about.html', style: 'solid' }]; return changed({ redraw: true }); }
       const brm = t.closest('[data-btn-rm]'); if (brm) { sec().content.buttons.splice(+brm.dataset.btnRm, 1); return changed({ redraw: true }); }
       if (t.closest('[data-canvas-open]')) {
@@ -1081,7 +1086,7 @@ function wire() {
     if (el.matches('[data-ai-prompt]')) { S.aiPrompt = el.value; return; }
     if (el.matches('[data-page-filter]')) { S.pageFilter = el.value; draw(); const f = $('[data-page-filter]'); f.focus(); f.setSelectionRange(f.value.length, f.value.length); return; }
     const xy = el.closest('[data-xy]');
-    if (xy) { set(target(xy.dataset.xy), path(xy.dataset.xy), `${$('[data-x]', xy).value}% ${$('[data-y]', xy).value}%`); return changed(); }
+    if (xy) { ownFollows(xy.dataset.xy); set(target(xy.dataset.xy), path(xy.dataset.xy), `${$('[data-x]', xy).value}% ${$('[data-y]', xy).value}%`); return changed(); }
     if (el.dataset.tk) {
       const v = el.dataset.tk === 'scale' ? +el.value : el.value || undefined;
       if (v === undefined) delete S.work.theme[el.dataset.tk]; else S.work.theme[el.dataset.tk] = v;
@@ -1093,6 +1098,7 @@ function wire() {
     if (el.dataset.vis) { const v = shown(); const id = el.dataset.vis; const was = { ...v }; v[id] = el.checked; myScreens().forEach((x) => { if (x.band === id && was[x.id] === was[id]) v[x.id] = el.checked; }); putShown(v); return changed({ redraw: true }); }
     if (onBlockSelect(el, blockApi)) return;
     const k = el.dataset.k; if (!k) return;
+    ownFollows(k);
     let v;
     if (el.dataset.bool === 'on') v = el.checked;
     else if (el.dataset.bool === 'follow') v = el.checked ? undefined : false;
@@ -1462,6 +1468,7 @@ async function pickColour(btn) {
   const isTheme = k.startsWith('theme.');
   if (isTheme ? !themeEditable() : !editable(sec())) return;
   if (/^style\.(box|x\.)/.test(k)) newBox();
+  ownFollows(k);
   const obj = target(k);
   const before = get(obj, k);
   const picked = await openColorPicker(btn, before ?? followed(k), {
@@ -1479,6 +1486,7 @@ async function upload(k, kind) {
   const { pickAndUpload } = await import('../editor/media.js');
   const res = await pickAndUpload(kind === 'video' ? 'video/*' : 'image/*', { section: 'design' });
   const r = res[0]; if (!r) return;
+  ownFollows(k);
   set(target(k), k, local(r.url));
   if (k === 'style.surf.src' && !get(sec(), 'style.surf.text') && await isDarkPicture(r.url)) set(sec(), 'style.surf.text', 'light');
   if (kind === 'image' && k === 'content.src' && r.alt && !sec().content.alt) sec().content.alt = r.alt;

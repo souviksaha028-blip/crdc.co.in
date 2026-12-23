@@ -19,7 +19,7 @@ import { $, $$, esc, url, thumb, icon, reveal, fmtDate } from './components.js';
 import { canvasHTML, canvasCss, canvasFonts, startSlides, stopSlides } from './canvas.js';
 import { fontStack, ensureFonts } from './typography.js';
 import { SITE_PAGES, isCustomId } from './sitepages.js';
-import { hasBg, bgRules, bgElement, putUnder, picShown, putSurface, surfaceRules, surfaceWords, boxDecl, wideDecl, arrangeRules, sectionBox, itemsOf, itemOfSel, itemRules, blockDrawer, resetBlocks, upgradeNames } from './blocks.js';
+import { hasBg, bgRules, bgElement, putUnder, picShown, ownBg, followsOwn, putSurface, surfaceRules, surfaceWords, boxDecl, wideDecl, arrangeRules, sectionBox, itemsOf, itemOfSel, itemRules, blockDrawer, resetBlocks, upgradeNames } from './blocks.js';
 import { screensOf, perScreen, hiddenRanges, wrapMq, mqOf, unitRule, fluidDecl } from './screens.js';
 
 /** The homepage's own sections, in their order in index.html (folio numbers follow the order shown). */
@@ -440,7 +440,8 @@ function withOwnPic(el, bg, d, id) {
   const cs = getComputedStyle(img); const swapped = (d.edits || []).find((e) => e.sec === id && e.src && /hero-img > img$/.test(e.sel || ''))?.src;
   const own = { src: swapped || img.getAttribute('src').replace(/^(\.\.\/)+/, ''), opacity: Math.round(cs.opacity * 100), pos: cs.objectPosition, size: cs.objectFit === 'contain' ? 'contain' : 'cover' };
   el.dsOwn = own;
-  if (!bg || !Object.keys(bg).length) return bg;
+  if (!followsOwn(bg)) return bg;
+  bg = ownBg(bg);
   const out = { ...bg, image: safeUrl(bg.image) || (bg.own === false ? undefined : own.src), opacity: bg.opacity ?? own.opacity, pos: bg.pos || own.pos.replace(/(\d+)\.\d+%/g, '$1%'), size: bg.size || own.size, through: bg.through ?? true };
   el.classList.add('ds-own-off');
   // nothing left to look at: an ordinary heading, as pages without a picture have it

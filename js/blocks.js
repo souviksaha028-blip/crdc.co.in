@@ -89,11 +89,22 @@ const seeThrough = (l) => !!l.blend || (num(l.opacity, 0, 100) ?? 100) < 100;
 export const isThrough = (bg = {}, opening = false) => (typeof bg?.through === 'boolean' ? bg.through : opening || slideLayers(bg).some(seeThrough));
 /** Is the main picture drawn? */
 export const picShown = (bg = {}, opening = false) => !!(safeUrl(bg?.image) || safeUrl(bg?.image_mobile)) && bg.pic_on !== false && (isThrough(bg, opening) || !(opening || slideLayers(bg).length));
+/**
+ * A page heading's own picture follows its background settings from the first change made for it in the studio (own: true or false).
+ * Designs saved before that could hold a position or fit that had no picture to act on: those are left out, so a published
+ * page keeps its look. Layers count without the mark: they lie over the picture.
+ */
+const PIC_KEYS = ['pos', 'pos_mobile', 'size', 'scale', 'repeat', 'fixed', 'blur', 'brightness', 'contrast', 'saturate', 'opacity'];
+export function ownBg(bg = {}) {
+  if (typeof bg.own === 'boolean' || bg.image || bg.image_mobile) return bg;
+  return Object.fromEntries(Object.entries(bg).filter(([k]) => !PIC_KEYS.includes(k)));
+}
+export const followsOwn = (bg = {}) => typeof bg.own === 'boolean' || !!(bg.image || bg.image_mobile) || layersOf(bg).length > 0;
 const mixOf = (bg) => pick(bg.mix, MIXES.map(([k]) => k), 'overlay');
 
 /** The parts a design could always have: picture, overlay colour, gradient. */
 export const hasMainBg = (bg = {}) => !!(safeUrl(bg?.image) || safeUrl(bg?.image_mobile) || col(bg?.overlay) || (bg?.gradient && col(bg.gradient.from) && col(bg.gradient.to)));
-export const hasBg = (bg = {}) => hasMainBg(bg) || layersOf(bg).some(layerReady);
+export const hasBg = (bg = {}) => hasMainBg(bg) || layersOf(bg).length > 0;
 
 /** CSS of a background; sel is the block that holds the <ds-bg>. opening: the picture lies under the opening's slideshow. */
 export function bgRules(sel, bg = {}, { opening = false } = {}) {
