@@ -414,11 +414,25 @@ await step('employee: signs in with email, password and code; sees only what was
   await staffSignIn(emma, 'emma@example.com', EMMA_PW);
   const me = ok(await emma.functions.invoke('my-access', { body: {} }));
   assert.equal(me.is_admin, false);
-  assert.equal(me.password_change_required, true, 'first sign-in asks for a new password');
+  assert.deepEqual(me.password, { pending_at: null, decided: null, decided_at: null }, 'they work with the password they were given');
   assert.deepEqual(me.permissions.filter((p) => p.startsWith('orders.')), ['orders.view', 'orders.status']);
   await denied(emma.functions.invoke('change-password', { body: { current_password: 'wrong one 123', new_password: 'emma own password 2' } }), 'current password required');
   ok(await emma.functions.invoke('change-password', { body: { current_password: EMMA_PW, new_password: 'emma own password 2' } }));
-  assert.equal(ok(await emma.functions.invoke('my-access', { body: {} })).password_change_required, false);
+  assert.ok(ok(await emma.functions.invoke('my-access', { body: {} })).password.pending_at, 'the change waits for the administrator');
+  assert.equal((await client().auth.signInWithPassword({ email: 'emma@example.com', password: 'emma own password 2' })).error?.code, 'invalid_credentials', 'and does not work yet');
+  await denied(emma.auth.updateUser({ password: 'around the back 9' }), 'no way around the approval');
+  const pwOf = async (id) => ok(await manage(boss, { action: 'list' })).find((p) => p.id === id).password;
+  assert.equal(ok(await manage(boss, { action: 'password_show', user_id: emmaId })).password, EMMA_PW, 'the administrator can look up the password they gave');
+  assert.ok(!(await mysql(`SELECT given_enc FROM staff_passwords WHERE user_id = '${emmaId}'`)).includes('emma'), 'kept encrypted');
+  await denied(manage(emma, { action: 'password_show', user_id: colinId }), 'only the administrator');
+  await denied(manage(boss, { action: 'password_decide', user_id: emmaId, request_id: colinId, approve: true }), 'the answer belongs to one request');
+  const wait1 = (await pwOf(emmaId)).pending;
+  assert.equal(wait1.how, 'change');
+  ok(await manage(boss, { action: 'password_decide', user_id: emmaId, request_id: wait1.id, approve: true }));
+  assert.equal((await pwOf(emmaId)).given, false, 'approved: the given password is gone');
+  await denied(manage(boss, { action: 'password_show', user_id: emmaId }), 'their own password is locked');
+  assert.ok((await emma.functions.invoke('my-access', { body: {} })).error, 'signed out everywhere');
+  await staffSignIn(emma, 'emma@example.com', 'emma own password 2');
   assert.equal((await client().auth.signInWithPassword({ email: 'emma@example.com', password: EMMA_PW })).error?.code, 'invalid_credentials', 'old password no longer works');
 
   // Administrator-only: roles & permissions, passwords and Face ID, bank & payment details
@@ -443,6 +457,54 @@ await step('employee: signs in with email, password and code; sees only what was
   const pay = await mysql(`SELECT id FROM payments WHERE ref_id = '${bookingId}'`);
   await denied(emma.functions.invoke('admin-refund', { body: { payment_id: pay } }), 'refunds are administrator-only');
   assert.equal(ok(await emma.from('payments').select('raw')).every((p) => p.raw === null), true, 'raw payment data hidden');
+});
+
+/** The newest reset email to an address since t0: its link. */
+const resetLink = async (to, t0) => {
+  for (let i = 0; i < 40; i++) {
+    const list = await (await fetch(`${MAIL}/api/v1/search?query=${encodeURIComponent('to:' + to)}`)).json();
+    const m = (list.messages || []).find((x) => Date.parse(x.Created) >= t0 && /Reset your CRDC password/.test(x.Subject));
+    if (m) return (await (await fetch(`${MAIL}/api/v1/message/${m.ID}`)).json()).HTML.match(/href="([^"]+)"/)[1].replace(/&amp;/g, '&');
+    await new Promise((res) => setTimeout(res, 250));
+  }
+  return null;
+};
+
+await step('forgot password: each account opens its own window; staff wait for approval, nobody is signed in by the link', async () => {
+  const SITE = BASE.replace(/\/api$/, '');
+  const anon = client();
+  const ask = async (email, page) => { const t0 = Date.now() - 300; ok(await anon.auth.resetPasswordForEmail(email, { redirectTo: SITE + page })); return resetLink(email, t0); };
+  const use = (body) => client().functions.invoke('team-reset', { body });
+  const link = await ask('colin@example.com', '/customer/reset.html');   // asked on the visitors' page
+  assert.match(link, /\/collaborator\/reset\.html#t=/, 'a collaborator gets the collaborator window');
+  const token = link.split('#t=')[1];
+  const old = await fetch(`${BASE}/auth/v1/verify?token=${token}&type=recovery&redirect_to=${encodeURIComponent(SITE + '/customer/reset.html')}`, { redirect: 'manual' });
+  assert.ok(!/access_token/.test(old.headers.get('location')) && /collaborator\/reset\.html/.test(old.headers.get('location')), 'the link never signs them in');
+  assert.equal(ok(await use({ token })).window, 'collab');
+  await denied(use({ token, password: 'short' }), 'weak passwords are refused');
+  assert.equal(ok(await use({ token, password: 'colin chose this 5' })).pending, true);
+  await denied(use({ token, password: 'colin chose this 6' }), 'a link works once');
+  const st = async () => ok(await manage(boss, { action: 'list' })).find((p) => p.id === colinId).password;
+  const wait = (await st()).pending;
+  assert.equal(wait.how, 'reset');
+  assert.equal(ok(await boss.functions.invoke('my-access', { body: {} })).password_requests, 1);
+  ok(await manage(boss, { action: 'password_decide', user_id: colinId, request_id: wait.id, approve: false }));
+  assert.equal((await client().auth.signInWithPassword({ email: 'colin@example.com', password: 'colin chose this 5' })).error?.code, 'invalid_credentials', 'declined: the new one never works');
+  assert.equal(ok(await manage(boss, { action: 'password_show', user_id: colinId })).password, COLIN_PW, 'the given one stays');
+
+  assert.match(await ask('erin@example.com', '/customer/reset.html'), /\/admin\/administrator-reset\.html#t=/, 'the administrator window');
+  const bobLink = await ask('bob@example.com', '/customer/reset.html');
+  assert.match(bobLink, /auth\/v1\/verify.*customer/, 'a visitor keeps the visitor window');
+  assert.equal(await mysql(`SELECT COUNT(*) FROM staff_passwords WHERE pending_id IS NOT NULL`), '0');
+
+  // The administrator gives a new password, and holds an account
+  ok(await manage(boss, { action: 'password_set', user_id: colinId, password: 'given again 77' }));
+  assert.equal((await client().auth.signInWithPassword({ email: 'colin@example.com', password: COLIN_PW })).error?.code, 'invalid_credentials');
+  ok(await manage(boss, { action: 'password_set', user_id: colinId, password: COLIN_PW }));
+  const list = await (await fetch(`${MAIL}/api/v1/search?query=${encodeURIComponent('to:colin@example.com')}`)).json();
+  for (const m of list.messages) { const h = (await (await fetch(`${MAIL}/api/v1/message/${m.ID}`)).json()).HTML; assert.ok(!h.includes(COLIN_PW) && !h.includes('given again 77'), 'no email holds a password'); }
+  assert.ok(!(await mysql("SELECT GROUP_CONCAT(COALESCE(detail, '')) FROM audit_log")).includes('given again 77'), 'nor the activity log');
+  await denied(manage(boss, { action: 'password_show', user_id: bossId }), 'not for the administrator account');
 });
 
 await step('employee: every action is checked on the server, one by one', async () => {
@@ -639,7 +701,7 @@ await step('activity log: every action recorded with who, where, before and afte
   ok(await emma.functions.invoke('activity', { body: { action: 'visit', page: 'admin-content', section: 'content' } }));
   const rows = ok(await boss.from('audit_log').select('action, actor_name, actor_email, actor_type, section, outcome, status, old_value, new_value, detail').eq('actor_email', 'emma@example.com').order('id'));
   const acts = rows.map((r) => r.action);
-  for (const a of ['login', 'password.change', 'draft.create', 'draft.update', 'draft.submit', 'denied', 'visit']) assert.ok(acts.includes(a), `${a} is recorded`);
+  for (const a of ['login', 'password.requested', 'draft.create', 'draft.update', 'draft.submit', 'denied', 'visit']) assert.ok(acts.includes(a), `${a} is recorded`);
   assert.ok(rows.every((r) => r.actor_name === 'Emma' && r.actor_type === 'employee'));
   assert.ok(rows.some((r) => r.outcome === 'denied' && r.section === 'web_about'), 'refused attempts are recorded with their section');
   assert.ok(rows.some((r) => r.action === 'update' && r.section === 'orders' && r.old_value?.status === 'paid' && r.new_value?.status === 'processing'), 'old and new values');

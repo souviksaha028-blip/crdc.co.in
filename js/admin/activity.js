@@ -28,12 +28,14 @@ const TYPES = {
   refused: ['Refused or failed attempts', null],
 };
 const LABEL = {
-  login: 'Signed in', logout: 'Signed out', login_failed: 'Sign-in failed', login_blocked: 'Sign-in blocked (deactivated)', visit: 'Opened',
+  login: 'Signed in', logout: 'Signed out', login_failed: 'Sign-in failed', login_blocked: 'Sign-in blocked (on hold)', visit: 'Opened',
   create: 'Created', update: 'Changed', delete: 'Deleted', price_change: 'Changed artwork price', 'draft.create': 'Started a draft', 'draft.update': 'Saved a draft',
   'draft.submit': 'Submitted for approval', 'draft.withdraw': 'Withdrew a submission', 'draft.discard': 'Discarded a draft', 'review.approve': 'Approved & published',
   'review.reject': 'Rejected', 'review.changes': 'Requested corrections', 'review.admin_draft': 'Saved as admin draft', 'version.restore': 'Restored a version',
   upload: 'Uploaded a file', 'file.remove': 'Removed a file', denied: 'Refused (no permission)', failed: 'Failed', function: 'Action',
-  'staff.create': 'Added a person', 'staff.update': 'Changed permissions or details', 'staff.deactivate': 'Deactivated an account', 'staff.reactivate': 'Reactivated an account',
+  'staff.create': 'Added a person', 'staff.update': 'Changed permissions or details', 'staff.deactivate': 'Put an account on hold', 'staff.reactivate': 'Released an account from hold',
+  'staff.password_given': 'Gave a new password', 'staff.password_seen': 'Looked at the password they gave', 'staff.password_approved': 'Approved a password change', 'staff.password_declined': 'Declined a password change',
+  'password.requested': 'Asked for a new password (needs approval)', 'password.withdrawn': 'Took back a password change',
   'staff.remove': 'Removed access', 'password.change': 'Changed own password', 'payment.refund': 'Refunded a payment',
   rate_limited: 'Too many attempts (locked for a while)', 'password.changed': 'Password changed', 'password.reset_requested': 'Asked for a password reset link',
   'sessions.ended': 'Signed out of other browsers', 'passkey.added': 'Added Face ID / fingerprint', 'passkey.removed': 'Removed Face ID / fingerprint',

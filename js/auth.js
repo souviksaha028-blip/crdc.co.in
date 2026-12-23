@@ -1,17 +1,16 @@
 // FILE #512 · Sign in / register / reset password · see docs/FILE-MAP.md
 /* ==========================================================================
    CRDC — Sign in, registration and password reset
-   (customer/login.html, customer/register.html, customer/reset.html,
-    admin/login.html)
-   Authentication is handled entirely by Supabase Auth: passwords are sent
-   over HTTPS to Supabase and stored only as salted bcrypt hashes. CRDC code
-   never stores or logs a password.
+   Four windows, each with its own sign-in and "Forgot password?" page:
+   customer/ (visitors & students), collaborator/, admin/login + reset (staff),
+   admin/administrator + administrator-reset. Passwords go over HTTPS to the
+   server, which checks them and decides which window an account belongs to.
    ========================================================================== */
 import { $, esc, url, qs, validate, setBusy, notice, showError, configNotice, confirmDialog } from './components.js';
 import { supabase, must, getSetting, saveSetting, invoke, listEntries, listArtworks, artCover } from './database.js';
 import { isConfigured } from './config.js';
 import { captchaToken } from './captcha.js';
-import { currentProfile, nextUrl } from './session.js';
+import { currentProfile, nextUrl, rememberWindow } from './session.js';
 import { passkeysAvailable, signInWithPasskey } from './passkey.js';
 import { markSignedIn } from './idle.js';
 
@@ -137,11 +136,12 @@ function setBackground(bg) {
   const src = bg && new URL(/^(https?:)?\//.test(bg) ? bg : url(bg), location.href).href;   // site pictures are kept as site paths
   if (src) sheet.style.setProperty('--auth-bg', `url("${src.replace(/["\\\s]/g, '')}")`); else sheet.style.removeProperty('--auth-bg');
 }
-async function applyLayout(kind) {
+async function applyLayout(kind, words = true) {
   let saved = {};
   try { saved = isConfigured() ? (await getSetting('login_layout')) || {} : {}; } catch { /* the usual page */ }
   const p = saved[kind]; if (!p) return;
-  setWords(p.text); setBackground(p.bg);
+  if (words) setWords(p.text);   // the writing was made for the sign-in form
+  setBackground(p.bg);
   if (LINK_KEYS(p).length) { setLinks(p); addEventListener('resize', () => { if (!document.body.classList.contains('auth-arranging')) setLinks(p); }); }
 }
 
@@ -273,6 +273,7 @@ function wireShow() {
 /* ---------------------------------------------------------------- login -- */
 const WINDOWS = { customer: 'customer/login.html', collab: 'collaborator/login.html', staff: 'admin/login.html', admin: 'admin/administrator.html' };
 /** Which sign-in window an account belongs to (the same accounts and checks everywhere; only the door differs). */
+const RESETS = { customer: 'customer/reset.html', collab: 'collaborator/reset.html', staff: 'admin/reset.html', admin: 'admin/administrator-reset.html' };
 const windowOf = (p) => (!p || p.role === 'customer' ? 'customer' : p.role === 'admin' ? 'admin' : p.staff_type === 'collaborator' ? 'collab' : 'staff');
 
 /** A wrong-window message carries a link to the right window. */
@@ -297,7 +298,7 @@ async function login(kind) {
     <form class="form" novalidate data-login>
       <div class="field auth-ic auth-ic-mail"><label for="email">Email address</label><input id="email" name="email" type="email" required autocomplete="email" placeholder="Email address"></div>
       ${pw('password', 'Password', 'current-password').replace('minlength="10"', 'placeholder="Password"').replace('class="field"', 'class="field auth-ic auth-ic-lock"')}
-      <div class="auth-row small"><label class="auth-remember"><input type="checkbox" name="remember" data-remember> Remember me</label><a href="${url('customer/reset.html')}">Forgot password?</a></div>
+      <div class="auth-row small"><label class="auth-remember"><input type="checkbox" name="remember" data-remember> Remember me</label><a href="${url(RESETS[kind])}">Forgot password?</a></div>
       ${admin ? '' : `<p class="auth-create"><a href="${url('customer/register.html')}${location.search}">Create an account.</a></p>`}
       <div class="field" data-mfa-field hidden><label for="mfa_code">6-digit code from the email</label><input id="mfa_code" name="mfa_code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6"></div>
       <div data-status aria-live="polite"></div>
@@ -337,14 +338,14 @@ async function login(kind) {
   const afterSignIn = async (db) => {
     const profile = await currentProfile();
     const belongs = windowOf(profile);
-    if (admin && belongs !== kind) {
-      // Each team window is for its own accounts; the customer window lets everyone in and sends them on.
+    if (belongs !== kind) {   // each window is for its own accounts
       await db.auth.signOut({ scope: 'local' });
       const where = { customer: ['the visitor & student sign-in', WINDOWS.customer], collab: ['the artist collaborator sign-in', WINDOWS.collab], staff: ['the staff sign-in', WINDOWS.staff], admin: ['the administrator sign-in', WINDOWS.admin] }[belongs];
-      const e = new Error(belongs === 'customer' ? 'This account does not have CRDC team access.' : `This account signs in through ${where[0]}.`);
+      const e = new Error(belongs === 'customer' && admin ? 'This account does not have CRDC team access.' : `This account signs in through ${where[0]}.`);
       e.html = `${esc(e.message)} <a href="${url(where[1])}">Open ${esc(where[0])}</a>`;
       throw e;
     }
+    rememberWindow(WINDOWS[kind]);   // after a sign-out this browser goes back to the same window
     markSignedIn(!!$('[data-remember]')?.checked);   // this browser session only, unless "Remember me" (js/idle.js)
     if (belongs === 'customer') await db.rpc('claim_requests'); // link earlier form submissions made with this email
     location.replace(await homeFor(profile));
@@ -524,8 +525,60 @@ async function reset() {
   });
 }
 
+/* Staff, artist collaborators and the administrator, each in their own window. The link in the email (#t=…) only opens
+   this form; it signs nobody in. A staff member's or collaborator's new password works once the administrator approves it. */
+async function teamReset(kind) {
+  const needsApproval = kind !== 'admin';
+  const token = new URLSearchParams(location.hash.slice(1)).get('t');
+  let expired = false;
+  if (token && isConfigured()) {
+    history.replaceState(null, '', location.pathname);   // the secret does not stay in the address or the history
+    try { await invoke('team-reset', { token }); } catch (err) { expired = err.message || 'That link does not work.'; }
+  }
+  const choose = token && !expired;
+  view().innerHTML = card(choose ? 'Choose a new password' : 'Reset your password',
+    choose ? (needsApproval ? 'It will work after the CRDC administrator approves it. Until then your present password stays valid.' : '')
+      : `We will email you a secure link to choose a new password.${needsApproval ? ' The administrator approves it before it works.' : ''}`, choose ? `
+    <form class="form" novalidate data-newpw>${pw('password', 'New password (at least 10 characters)', 'new-password')}${pw('password2', 'Repeat password', 'new-password')}
+      <div data-status aria-live="polite"></div><button class="btn full-w" type="submit">${needsApproval ? 'Send for approval' : 'Save password'}</button></form>` : `
+    <form class="form" novalidate data-request>
+      <div class="field auth-ic auth-ic-mail"><label for="email">Email address</label><input id="email" name="email" type="email" required autocomplete="email" placeholder="Email address"></div>
+      <div data-status aria-live="polite"></div><button class="btn full-w" type="submit" ${isConfigured() ? '' : 'disabled'}>Send reset link</button>
+      <p class="small"><a href="${url(WINDOWS[kind])}">Back to sign in</a></p></form>`, kind);
+  wireShow();
+  slideshow();
+  if (kind === 'collab') alignSide();
+  applyLayout(kind, false);
+  const back = `<p class="mt-1"><a class="btn" href="${url(WINDOWS[kind])}">Go to sign in</a></p>`;
+  if (expired) $('[data-status]').innerHTML = notice('error', '', expired);
+  const req = $('[data-request]');
+  req?.addEventListener('submit', async (e) => {
+    e.preventDefault(); if (!validate(req)) return;
+    const btn = $('button[type=submit]', req); setBusy(btn, true, 'Sending…');
+    try {
+      const db = await supabase();
+      const { error } = await db.auth.resetPasswordForEmail(req.email.value.trim(), { redirectTo: new URL(url(RESETS[kind]), location.href).href, captchaToken: await captchaToken(req) });
+      if (error) throw new Error(error.message);
+      req.innerHTML = notice('success', 'Email sent. ', 'If an account exists for that address, a reset link is on its way. The link expires after one hour.') + back;
+    } catch (err) { showError(err, $('[data-status]', req)); setBusy(btn, false); }
+  });
+  const np = $('[data-newpw]');
+  np?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    np.password2.setCustomValidity(np.password.value === np.password2.value ? '' : 'Passwords do not match');
+    if (!validate(np)) return;
+    const btn = $('button[type=submit]', np); setBusy(btn, true, 'Saving…');
+    try {
+      const r = await invoke('team-reset', { token, password: np.password.value });
+      np.innerHTML = (r.pending ? notice('success', 'Sent for approval. ', 'The administrator has been told. We email you when your new password works; until then use your present one.')
+        : notice('success', 'Password updated. ', 'Sign in with your new password.')) + back;
+    } catch (err) { showError(err, $('[data-status]', np)); setBusy(btn, false); }
+  });
+}
+
 export async function render(page) {
   if (page === 'customer-register') return register();
   if (page === 'customer-reset') return reset();
+  if (page.endsWith('-reset')) return teamReset(page === 'staff-reset' ? 'staff' : page === 'administrator-reset' ? 'admin' : 'collab');
   return login(page === 'admin-login' ? 'staff' : page === 'administrator-login' ? 'admin' : page === 'collaborator-login' ? 'collab' : 'customer');
 }

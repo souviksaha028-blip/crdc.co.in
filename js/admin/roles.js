@@ -2,9 +2,10 @@
 /* ==========================================================================
    CRDC Admin — Roles & permissions
    The administrator adds employees and collaborators (email, name,
-   designation, type, initial password), then opens each permission category
-   on its own page and ticks exactly what that person may do. People can be
-   edited, deactivated, reactivated or have their access removed.
+   designation, type, the password they will give them), then opens each
+   permission category on its own page and ticks exactly what that person may
+   do. People can be edited, given a new password, put on hold or have their
+   access removed. The Staff directory opens the same page for one person.
 
    Everything here goes through functions/v1/staff-manage, which refuses
    anyone but the administrator. The server checks every permission again on
@@ -13,9 +14,11 @@
 import { $, $$, esc, url, fmtDate, toast, showError, confirmDialog } from '../components.js';
 import { invoke } from '../database.js';
 import { STAFF_TYPES, staffTypeLabel } from './shell.js';
+import { passwordState, passwordClick, passwordCard, wirePasswordCard, suggest } from './staffpassword.js';
 
 let catalog = [];
 let pane;
+let leave = null;   // opened from another screen for one person: where "back" goes
 const api = (action, body = {}) => invoke('staff-manage', { action, ...body });
 const typeLabel = staffTypeLabel;
 const catOf = (key) => catalog.find((c) => c.key === key);
@@ -40,8 +43,16 @@ const levelOf = (c, perms) => {
 const levelName = (c, perms) => LEVELS.find(([k]) => k === levelOf(c, perms))[1];
 const actionLabel = (key) => { for (const c of catalog) { const a = c.actions.find((x) => x.key === key); if (a) return `${c.label}: ${a.label}`; } return key; };
 
-export async function roles(target) {
+/** Open one person's page (details, password, permissions, hold) in another screen; back() returns there. */
+export async function openPerson(target, person, back) {
   pane = target;
+  if (!catalog.length) catalog = await api('catalog');
+  leave = back;
+  personForm(person);
+}
+
+export async function roles(target) {
+  pane = target; leave = null;
   pane.innerHTML = '<p class="muted">Loading…</p>';
   try {
     if (!catalog.length) catalog = await api('catalog');
@@ -51,6 +62,7 @@ export async function roles(target) {
 
 /* ------------------------------------------------------------- team list -- */
 async function list() {
+  if (leave) { const back = leave; leave = null; return back(); }
   const people = await api('list');
   const admin = people.find((p) => p.is_admin);
   const team = people.filter((p) => !p.is_admin);
@@ -64,15 +76,16 @@ async function list() {
     <div class="table-wrap mt-1"><table class="data roles-table"><thead><tr><th>Person</th><th>Designation</th><th>Account type</th><th>Status</th><th>Access</th></tr></thead><tbody>
       ${admin ? `<tr><td><strong>${esc(admin.full_name || '—')}</strong><div class="small muted">${esc(admin.email)}</div></td><td>${esc(admin.designation || '')}</td><td>Super Administrator</td><td><span class="badge ok">Active</span></td><td class="small">Full access</td></tr>` : ''}
       ${team.map((p) => `<tr data-row="${esc(p.id)}">
-        <td><strong>${esc(p.full_name || '—')}</strong><div class="small muted">${esc(p.email)}</div>${p.password_change_required ? '<div class="small muted">Has not chosen own password yet</div>' : ''}</td>
+        <td><strong>${esc(p.full_name || '—')}</strong><div class="small muted">${esc(p.email)}</div><div class="small nw">${passwordState(p)}</div></td>
         <td>${esc(p.designation || '—')}</td><td>${typeLabel(p.staff_type)}</td>
-        <td>${p.is_active ? '<span class="badge ok">Active</span>' : '<span class="badge sold">Inactive</span>'}</td>
+        <td>${p.is_active ? '<span class="badge ok">Active</span>' : '<span class="badge sold">On hold</span>'}</td>
         <td class="small roles-access">${catalog.filter((c) => countIn(p.permissions, c)).map((c) => esc(c.label)).join(', ') || '<span class="muted">Nothing yet</span>'}
           <div class="muted">${p.last_sign_in_at ? 'Last signed in ' + esc(fmtDate(p.last_sign_in_at, { dateStyle: 'medium' })) : 'Never signed in'}</div>
           <div class="mt-05 flex"><button class="btn small ghost" data-edit="${esc(p.id)}" aria-label="Edit permissions for ${esc(p.full_name || p.email)}">Edit permissions</button><a class="link small" href="${url('admin/activity.html?person=' + p.id)}">Activity</a></div></td></tr>`).join('')}
       ${team.length ? '' : '<tr><td colspan="5" class="muted">No employees or collaborators yet. Use “Add person”.</td></tr>'}
     </tbody></table></div>`;
   $('[data-add]', pane).onclick = () => personForm(null);
+  $('.roles-table', pane).onclick = (e) => passwordClick(e, (id) => team.find((p) => p.id === id), () => list().catch(showError));
   pane.querySelectorAll('[data-edit]').forEach((b) => { b.onclick = () => personForm(team.find((p) => p.id === b.dataset.edit)); });
 }
 
@@ -80,11 +93,11 @@ async function list() {
 /** person = null: Add person (draft kept here until "Create account"). Otherwise: edit, each part saved on its own. */
 function personForm(person, draft = null) {
   const isNew = !person;
-  const d = draft || (isNew ? { email: '', full_name: '', designation: '', staff_type: 'employee', password: '', password2: '', permissions: [] } : { ...person });
+  const d = draft || (isNew ? { email: '', full_name: '', designation: '', staff_type: 'employee', password: '', permissions: [] } : { ...person });
   pane.innerHTML = `
-    <p><button class="link small" data-back>← Roles & permissions</button></p>
+    <p><button class="link small" data-back>← ${leave ? 'Staff directory' : 'Roles & permissions'}</button></p>
     <h2 class="h3">${isNew ? 'Add a person' : esc(person.full_name || person.email)}</h2>
-    ${!isNew ? `<p class="small muted">${esc(person.email)} · ${typeLabel(person.staff_type)} · ${person.is_active ? '<span class="badge ok">Active</span>' : '<span class="badge sold">Inactive</span>'}</p>` : ''}
+    ${!isNew ? `<p class="small muted">${esc(person.email)} · ${typeLabel(person.staff_type)} · ${person.is_active ? '<span class="badge ok">Active</span>' : '<span class="badge sold">On hold</span>'}</p>` : ''}
     <form class="form card-lite" data-details novalidate>
       <h3 class="h5">Account details</h3>
       <div class="form-grid">
@@ -92,13 +105,14 @@ function personForm(person, draft = null) {
         <div class="field"><label for="pf-name">Full name</label><input id="pf-name" name="full_name" required value="${esc(d.full_name || '')}"></div>
         <div class="field"><label for="pf-des">Designation</label><input id="pf-des" name="designation" placeholder="e.g. Conservator, Writer, Studio manager" value="${esc(d.designation || '')}"></div>
         <div class="field"><label for="pf-type">Account type</label><select id="pf-type" name="staff_type">${STAFF_TYPES.map(([t, l]) => `<option value="${t}" ${d.staff_type === t ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
-        ${isNew ? `<div class="field"><label for="pf-pw">Initial password (at least 10 characters)</label><input id="pf-pw" name="password" type="password" minlength="10" autocomplete="new-password" value="${esc(d.password || '')}"></div>
-        <div class="field"><label for="pf-pw2">Confirm password</label><input id="pf-pw2" name="password2" type="password" minlength="10" autocomplete="new-password" value="${esc(d.password2 || '')}"></div>` : ''}
+        ${isNew ? `<div class="field"><label for="pf-pw">Password you give them (at least 10 characters)</label>
+          <div class="flex pw-give"><input id="pf-pw" name="password" type="text" minlength="10" maxlength="72" autocomplete="off" autocapitalize="none" spellcheck="false" value="${esc(d.password || '')}"><button type="button" class="btn small ghost" data-suggest>Suggest one</button></div></div>` : ''}
       </div>
-      ${isNew ? '<p class="small muted">Tell the person their initial password yourself (in person or by phone). It is never emailed and you cannot see it again. They will be asked to choose their own password when they first sign in. If the email already has a CRDC account, leave the password empty: they keep their own password.</p>'
-        : '<p class="small muted">Passwords are never shown. The person changes their own password in My account, or resets it by email from the sign-in page.</p>'}
+      ${isNew ? '<p class="small muted">Give the person this password yourself, in person or with their offer letter. It is never emailed. You can see it again in the Staff directory. If they later choose their own, it works only after you approve it, and nobody can see it. If the email already has a CRDC account, leave the password empty: they keep their own password.</p>' : ''}
       ${isNew ? '' : '<div class="flex"><button class="btn small" type="submit">Save details</button></div>'}
     </form>
+
+    ${isNew ? '' : passwordCard(person)}
 
     <h3 class="h5 mt-2">Permissions</h3>
     <p class="small muted">Open each category and choose exactly what ${isNew ? 'this person' : esc(person.full_name || 'they')} can do. Access to one action never gives access to the rest of the category.</p>
@@ -112,14 +126,14 @@ function personForm(person, draft = null) {
 
     ${isNew ? `<div class="flex mt-2 sticky-save"><button class="btn" data-create>Create account</button><button class="btn ghost" data-back>Cancel</button></div>`
       : `<div class="card-lite mt-2"><h3 class="h5">Account</h3><div class="flex">
-          ${person.is_active ? '<button class="btn small ghost" data-active="0">Deactivate account</button>' : '<button class="btn small" data-active="1">Reactivate account</button>'}
+          ${person.is_active ? '<button class="btn small ghost" data-active="0">Hold account</button>' : '<button class="btn small" data-active="1">Release account</button>'}
           <button class="btn small ghost danger" data-remove>Remove all access</button>
           <a class="btn small ghost" href="${url('admin/activity.html?person=' + person.id)}">Activity history</a></div>
-          <p class="small muted">Deactivating signs them out everywhere at once and stops them signing in, keeping their permissions for later. Removing access turns them back into a normal customer account.</p></div>`}`;
+          <p class="small muted">Holding signs them out everywhere at once and stops them signing in until you release the account. Their permissions are kept. Removing access turns the account back into a normal visitor & student account.</p></div>`}`;
 
   const f = $('[data-details]', pane);
   const read = () => ({ ...d, email: f.email.value.trim(), full_name: f.full_name.value.trim(), designation: f.designation.value.trim(), staff_type: f.staff_type.value,
-    ...(isNew ? { password: f.password.value, password2: f.password2.value } : {}) });
+    ...(isNew ? { password: f.password.value } : {}) });
   pane.querySelectorAll('[data-back]').forEach((b) => { b.onclick = async () => {
     if (isNew && (f.email.value || d.permissions.length) && !(await confirmDialog('Discard this new person?', 'Nothing has been saved yet.', 'Discard'))) return;
     list().catch(showError);
@@ -127,23 +141,25 @@ function personForm(person, draft = null) {
   pane.querySelectorAll('[data-cat]').forEach((b) => { b.onclick = () => categoryPage(person, read(), b.dataset.cat); });
 
   if (isNew) {
+    $('[data-suggest]', pane).onclick = () => { f.password.value = suggest(); };
     $('[data-create]', pane).onclick = async (e) => {
+      const btn = e.currentTarget;   // gone from the event once a question was asked
       const v = read();
       if (!f.email.checkValidity() || !v.email) return toast('Enter a valid email address.', 'error');
       if (!v.full_name) return toast('Enter their full name.', 'error');
-      if (v.password && v.password.length < 10) return toast('The initial password needs at least 10 characters.', 'error');
-      if (v.password !== v.password2) return toast('The two passwords do not match.', 'error');
+      if (v.password && v.password.length < 10) return toast('The password needs at least 10 characters.', 'error');
       if (!v.permissions.length && !(await confirmDialog('No permissions chosen', `${v.email} will be able to sign in but will see only an empty dashboard.`, 'Create anyway'))) return;
-      e.currentTarget.disabled = true;
+      btn.disabled = true;
       try {
-        const r = await api('create', { email: v.email, full_name: v.full_name, designation: v.designation, staff_type: v.staff_type, password: v.password || null, password_confirm: v.password2 || null, permissions: v.permissions });
-        toast(r.created ? `Account created for ${v.email}. They have been emailed the sign-in link (not the password).` : `${v.email} now has access with their existing password.`, 'success');
+        const r = await api('create', { email: v.email, full_name: v.full_name, designation: v.designation, staff_type: v.staff_type, password: v.password || null, permissions: v.permissions });
+        toast(r.created ? `Account created for ${v.email}. They have been emailed their sign-in page, not the password: give it to them yourself.` : `${v.email} now has access with their existing password.`, 'success');
         personForm(r.person);
-      } catch (err) { showError(err); e.currentTarget.disabled = false; }
+      } catch (err) { showError(err); btn.disabled = false; }
     };
     return;
   }
 
+  wirePasswordCard(pane, person, personForm);
   f.onsubmit = async (e) => {
     e.preventDefault();
     const v = read();
@@ -152,11 +168,11 @@ function personForm(person, draft = null) {
   };
   $('[data-active]', pane).onclick = async (e) => {
     const on = e.currentTarget.dataset.active === '1';
-    if (!on && !(await confirmDialog(`Deactivate ${person.full_name || person.email}?`, 'They are signed out everywhere immediately and cannot sign in until you reactivate the account. Their permissions are kept.', 'Deactivate'))) return;
-    try { const r = await api('set_active', { user_id: person.id, active: on }); toast(on ? 'Account reactivated.' : 'Account deactivated and signed out.', 'success'); personForm(r.person); } catch (err) { showError(err); }
+    if (!on && !(await confirmDialog(`Put ${person.full_name || person.email} on hold?`, 'They are signed out everywhere immediately and cannot sign in or reset their password until you release the account. Their permissions are kept.', 'Hold account'))) return;
+    try { const r = await api('set_active', { user_id: person.id, active: on }); toast(on ? 'Account released.' : 'Account on hold and signed out.', 'success'); personForm(r.person); } catch (err) { showError(err); }
   };
   $('[data-remove]', pane).onclick = async () => {
-    if (!(await confirmDialog(`Remove all access for ${person.full_name || person.email}?`, 'They lose every permission and can no longer open the administration area. Their account stays as a normal customer account.', 'Remove access'))) return;
+    if (!(await confirmDialog(`Remove all access for ${person.full_name || person.email}?`, 'They lose every permission and can no longer open the administration area. Their account stays as a normal visitor & student account.', 'Remove access'))) return;
     try { await api('remove', { user_id: person.id }); toast('Access removed.', 'success'); await list(); } catch (err) { showError(err); }
   };
 }

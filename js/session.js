@@ -25,9 +25,14 @@ export async function currentProfile() {
   return data ? { ...data, email: data.email || user.email } : { id: user.id, email: user.email, role: 'customer' };
 }
 
+/** The team window (staff, administrator, artist collaborator) this browser last signed in through. */
+const TEAM = ['admin/login.html', 'admin/administrator.html', 'collaborator/login.html'];
+export function rememberWindow(page) { if (TEAM.includes(page)) try { localStorage.setItem('crdc-team-window', page); } catch { /* the staff window then */ } }
+export function teamWindow() { try { const w = localStorage.getItem('crdc-team-window'); return TEAM.includes(w) ? w : TEAM[0]; } catch { return TEAM[0]; } }
+
 /** Where to come back to after signing in. */
 export const loginUrl = (area = 'customer') =>
-  url(`${area}/login.html`) + '?next=' + encodeURIComponent(location.pathname + location.search + location.hash);
+  url(area === 'admin' ? teamWindow() : `${area}/login.html`) + '?next=' + encodeURIComponent(location.pathname + location.search + location.hash);
 
 /** Redirect to sign-in if nobody is signed in. Returns the user otherwise. */
 export async function requireUser(area = 'customer') {

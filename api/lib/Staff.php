@@ -7,9 +7,11 @@ namespace Crdc;
 /**
  * functions/v1/staff-manage   administrator only: list, create, update, deactivate / reactivate, remove access
  * functions/v1/my-access      anyone signed in: what they may do (the admin sidebar is built from this)
- * functions/v1/change-password  anyone signed in: change their OWN password (current password required)
+ * functions/v1/change-password  anyone signed in: change their OWN password (current password required).
+ *                               Staff and collaborators: the new one works after the administrator approves it.
  *
- * Passwords are hashed with password_hash() (bcrypt) and never stored, returned or emailed in plain text.
+ * Passwords are hashed with password_hash() (bcrypt) and never emailed. The one password the administrator can look
+ * up is the one they gave themselves (StaffPasswords.php).
  */
 final class Staff
 {
@@ -43,6 +45,9 @@ final class Staff
             'create' => self::create($cfg, $me, $b),
             'update' => self::update($me, $b),
             'set_active' => self::setActive($me, $b),
+            'password_show' => self::showPassword($cfg, $me, $b),
+            'password_set' => self::setPassword($cfg, $me, $b),
+            'password_decide' => self::decidePassword($me, $b),
             'remove' => self::remove($me, $b),
             default => throw new HttpError(400, 'Unknown action'),
         };
@@ -62,9 +67,10 @@ final class Staff
     /** Everyone who is not a customer, with their permissions. */
     private static function people(): array
     {
-        $rows = Db::all("SELECT p.id, p.email, p.full_name, p.role, p.permissions, p.designation, p.staff_type, p.is_active, p.password_change_required,
+        $rows = Db::all("SELECT p.id, p.email, p.full_name, p.role, p.permissions, p.designation, p.staff_type, p.is_active,
                 p.created_at, u.last_sign_in_at FROM profiles p JOIN users u ON u.id = p.id WHERE p.role <> 'customer' ORDER BY p.role = 'admin' DESC, p.full_name, p.email");
-        return array_map(fn($r) => self::person($r), $rows);
+        $pw = StaffPasswords::states();
+        return array_map(fn($r) => self::person($r, $pw), $rows);
     }
 
     /**
@@ -107,17 +113,18 @@ final class Staff
             'detail' => is_array($r['detail']) ? $r['detail'] : (json_decode((string) $r['detail'], true) ?: null)], $rows)];
     }
 
-    private static function person(array $r): array
+    private static function person(array $r, array $passwords): array
     {
         $admin = $r['role'] === 'admin';
         return [
             'id' => $r['id'], 'email' => $r['email'], 'full_name' => $r['full_name'], 'role' => $r['role'],
             'designation' => $r['designation'], 'staff_type' => $r['staff_type'] ?: ($admin ? null : 'employee'),
             'is_active' => (string) $r['is_active'] !== '0', 'is_admin' => $admin,
-            'password_change_required' => (string) ($r['password_change_required'] ?? '0') === '1',
             'permissions' => $admin ? Access::all() : ($r['permissions'] !== null ? Access::parse((string) $r['permissions']) : Access::roleDefaults((string) $r['role'])),
             'last_sign_in_at' => $r['last_sign_in_at'] ? Db::isoOut((string) $r['last_sign_in_at']) : null,
             'created_at' => Db::isoOut((string) $r['created_at']),
+            // given: still the password the administrator gave. Otherwise it is the person's own, which nobody can see.
+            'password' => $admin ? null : ($passwords[$r['id']] ?? ['given' => false, 'given_at' => null, 'pending' => null]),
         ];
     }
 
@@ -133,7 +140,7 @@ final class Staff
     private static function one(string $id): array
     {
         $r = Db::one('SELECT p.*, u.last_sign_in_at FROM profiles p JOIN users u ON u.id = p.id WHERE p.id = ?', [$id]);
-        return self::person($r);
+        return self::person($r, StaffPasswords::states());
     }
 
     // ------------------------------------------------------------ create --
@@ -158,10 +165,11 @@ final class Staff
             $p = Db::find('profiles', 'id', $u['id']);
             if ($p && $p['role'] === 'admin') throw new HttpError(400, 'This email belongs to the administrator');
             if ($p && $p['role'] !== 'customer') throw new HttpError(400, 'This person is already on the team. Use Edit permissions instead.');
-            // An existing CRDC account keeps its own password: the administrator never sets or sees it.
-            if ($password !== null && $u['password_hash']) throw new HttpError(400, 'This email already has a CRDC account with its own password. Leave the password empty to give them access; they sign in with their existing password.');
+            // An existing CRDC account keeps its own password, so nobody's password is replaced by accident.
+            if ($password !== null && $u['password_hash']) throw new HttpError(400, 'This email already has a CRDC account with its own password. Leave the password empty to give them access. You can give them a new password afterwards.');
+            if ($password === null && !$u['password_hash']) throw new HttpError(400, 'This email has a CRDC account without a password. Please set the password you will give them (at least 10 characters)');
         } else {
-            if ($password === null) throw new HttpError(400, 'Please set an initial password (at least 10 characters)');
+            if ($password === null) throw new HttpError(400, 'Please set the password you will give them (at least 10 characters)');
             $id = Db::uuid();
             Db::tx(function () use ($id, $email, $name, $password) {
                 Db::run('INSERT INTO users (id, email, password_hash, user_metadata, email_confirmed_at) VALUES (?, ?, ?, ?, UTC_TIMESTAMP(6))',
@@ -171,26 +179,29 @@ final class Staff
             $u = Db::find('users', 'id', $id);
             $created = true;
         }
-        $setPw = $password !== null && $created;
-        Db::run("UPDATE profiles SET role = 'staff', permissions = ?, designation = ?, staff_type = ?, full_name = COALESCE(?, full_name), is_active = 1, password_change_required = ? WHERE id = ?",
-            [implode(',', $perms), $designation, $type, $name, $setPw ? 1 : 0, $u['id']]);
+        Db::run("UPDATE profiles SET role = 'staff', permissions = ?, designation = ?, staff_type = ?, full_name = COALESCE(?, full_name), is_active = 1, password_change_required = 0 WHERE id = ?",
+            [implode(',', $perms), $designation, $type, $name, $u['id']]);
+        if ($password !== null) {
+            StaffPasswords::give($cfg, $u['id'], $password, $me['id']);
+            Db::run('UPDATE users SET email_confirmed_at = COALESCE(email_confirmed_at, UTC_TIMESTAMP(6)) WHERE id = ?', [$u['id']]);
+        } else {
+            StaffPasswords::forget($u['id']);   // their own password
+        }
         Payments::audit($me['id'], 'staff.create', 'profile', $u['id'], ['email' => $email, 'type' => $type, 'permissions' => $perms, 'new_account' => $created]);
-        self::welcome($cfg, $u['id'], $email, $name, $type, $setPw, !$created && !$u['password_hash']);
+        self::welcome($u['id'], $email, $name, $type, $password !== null);
         Http::send(['person' => self::one($u['id']), 'created' => $created]);
     }
 
-    /** Email the new person how to sign in. The password itself is never emailed: the administrator tells them in person. */
-    private static function welcome(array $cfg, string $userId, string $email, string $name, string $type, bool $initialPassword, bool $needsPassword): void
+    /** Email the new person where to sign in. The password itself is never emailed: the administrator gives it to them in person or with their offer letter. */
+    private static function welcome(string $userId, string $email, string $name, string $type, bool $given): void
     {
-        $site = rtrim((string) $cfg['site_url'], '/');
-        if ($needsPassword) { Auth::sendStaffInvite($cfg, $userId, $email, true); return; }
         $role = $type === 'collaborator' ? 'a collaborator' : 'an employee';
         Mail::about('staff.account');
         Mail::send($email, 'Your CRDC administration account', '<p>Dear ' . Mail::esc($name) . ',</p><p>The CRDC administrator has added you as ' . $role
             . '. Sign in with this email address (' . Mail::esc($email) . ')'
-            . ($initialPassword ? ' and the initial password the administrator gives you. You will be asked to choose your own password the first time you sign in.' : ' and your existing CRDC password.')
-            . '</p>' . Mail::button($site . '/admin/login.html', 'Open staff sign in')
-            . '<p>Each sign-in also asks for a code we email you. If you forget your password, use “Forgotten your password?” on the sign-in page.</p>');
+            . ($given ? ' and the password the administrator gives you in person or with your offer letter. We never send passwords by email.' : ' and your existing CRDC password.')
+            . '</p>' . Mail::button(Mail::siteUrl(StaffPasswords::loginPage($userId)), 'Open my sign-in page')
+            . '<p>Each sign-in also asks for a code we email you. You can choose another password in My account or with “Forgot password?” on your sign-in page; it works after the administrator approves it.</p>');
     }
 
     // ------------------------------------------------------------ update --
@@ -238,8 +249,39 @@ final class Staff
         Ctx::asService(fn() => Store::update('profiles', $p['id'], ['role' => 'customer', 'permissions' => null, 'is_active' => true, 'password_change_required' => false]));
         Db::run('DELETE FROM auth_sessions WHERE user_id = ?', [$p['id']]);
         Db::run('DELETE FROM passkeys WHERE user_id = ?', [$p['id']]);
+        StaffPasswords::forget($p['id']);
         Payments::audit($me['id'], 'staff.remove', 'profile', $p['id']);
         Http::send(['ok' => true]);
+    }
+
+    // --------------------------------------------------------- passwords --
+    /** The password the administrator gave this person. Each look is recorded; a password the person chose cannot be shown. */
+    private static function showPassword(array $cfg, array $me, array $b): never
+    {
+        $p = self::target($b);
+        $given = StaffPasswords::given($cfg, $p['id']);
+        if ($given === null) throw new HttpError(409, 'This password is locked: the person chose it, or it was set before CRDC kept given passwords. You can give them a new one.');
+        Payments::audit($me['id'], 'staff.password_seen', 'profile', $p['id']);
+        Http::send(['password' => $given]);
+    }
+
+    private static function setPassword(array $cfg, array $me, array $b): never
+    {
+        $p = self::target($b);
+        StaffPasswords::give($cfg, $p['id'], (string) ($b['password'] ?? ''), $me['id']);
+        Payments::audit($me['id'], 'staff.password_given', 'profile', $p['id']);
+        Notify::user($p['id'], 'staff.password_given', 'You have a new CRDC password',
+            'The CRDC administrator has set a new password for your account and will give it to you in person. The earlier one no longer works.', StaffPasswords::loginPage($p['id']));
+        Http::send(['person' => self::one($p['id'])]);
+    }
+
+    private static function decidePassword(array $me, array $b): never
+    {
+        $p = self::target($b);
+        $yes = filter_var($b['approve'] ?? false, FILTER_VALIDATE_BOOLEAN);
+        StaffPasswords::decide($p['id'], (string) ($b['request_id'] ?? ''), $yes);
+        Payments::audit($me['id'], $yes ? 'staff.password_approved' : 'staff.password_declined', 'profile', $p['id']);
+        Http::send(['person' => self::one($p['id'])]);
     }
 
     // --------------------------------------------------------- own access --
@@ -252,7 +294,8 @@ final class Staff
             'is_staff' => Ctx::isStaff(), 'is_admin' => Ctx::isAdmin(), 'role' => $p['role'] ?? 'customer',
             'staff_type' => $p['staff_type'] ?? null, 'designation' => $p['designation'] ?? null,
             'is_teacher' => Completion::isTeacher($u['id']),   // linked to a consultant: sees My classes
-            'password_change_required' => (string) ($p['password_change_required'] ?? '0') === '1',
+            'password' => Ctx::isStaff() && !Ctx::isAdmin() ? StaffPasswords::mine($u['id']) : null,
+            'password_requests' => Ctx::isAdmin() ? StaffPasswords::waiting() : 0,
             'permissions' => Ctx::perms(),
             'catalog' => Ctx::isStaff() ? self::catalog() : [],
         ]);
@@ -263,6 +306,11 @@ final class Staff
     {
         $u = Ctx::requireUser();
         $b = Http::json();
+        $approval = Ctx::isStaff() && !Ctx::isAdmin();
+        if ($approval && ($b['action'] ?? null) === 'withdraw') {
+            if (StaffPasswords::withdraw($u['id'])) Payments::audit($u['id'], 'password.withdrawn', 'user', $u['id']);
+            Http::send(['ok' => true]);
+        }
         $ip = 'pwchange:' . $u['id'];
         Auth::throttlePublic($ip, 10, 900);
         $current = (string) ($b['current_password'] ?? '');
@@ -273,8 +321,12 @@ final class Staff
         if (!$ok) throw new HttpError(400, 'Your current password is not correct');
         if ($new === $current) throw new HttpError(400, 'Choose a new password that is different from the current one');
         Auth::checkPassword($cfg, $new, Ctx::isStaff());
+        if ($approval) {
+            StaffPasswords::request($u['id'], $new, 'change');
+            Http::send(['ok' => true, 'pending' => true]);
+        }
         Db::run('UPDATE users SET password_hash = ? WHERE id = ?', [password_hash($new, PASSWORD_BCRYPT, ['cost' => 10]), $u['id']]);
-        Db::run('UPDATE profiles SET password_change_required = 0 WHERE id = ?', [$u['id']]);
+        StaffPasswords::forget($u['id']);
         Db::run('DELETE FROM auth_sessions WHERE user_id = ? AND id <> ?', [$u['id'], Ctx::$sessionId]);   // other browsers are signed out
         Payments::audit($u['id'], 'password.change', 'user', $u['id']);
         Security::event('password.changed', 'ok', ['note' => 'other browsers signed out'], $u['id']);

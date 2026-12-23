@@ -17,6 +17,7 @@
 import { isConfigured } from './config.js';
 import { supabase, invoke } from './database.js';
 import { url, esc } from './components.js';
+import { teamWindow } from './session.js';
 
 const LAST = 'crdc-last-activity';     // shared by every tab of this site
 const PING_EVERY = 60e3;
@@ -35,13 +36,13 @@ const hasCookie = () => document.cookie.split(';').some((c) => c.trim().startsWi
 const clearCookie = () => { document.cookie = `${COOKIE}=; path=/; max-age=0; SameSite=Lax`; };
 const last = () => Number(localStorage.getItem(LAST)) || Date.now();
 
+const signInPage = () => /-login$|-register$|-reset$/.test(document.body.dataset.page || '');
 /** Where a signed-out person on this page should go: the sign-in page of its area, or nowhere on public pages. */
 function loginFor(timedOut) {
   const area = document.body.dataset.area;
-  const page = document.body.dataset.page || '';
-  if (/-login$|-register$|-reset$/.test(page)) return null;
+  if (signInPage()) return null;
   const back = (timedOut ? '?timeout=1&' : '?') + 'next=' + encodeURIComponent(location.pathname + location.search + location.hash);
-  if (area === 'admin') return url(page.startsWith('collaborator') ? 'collaborator/login.html' : 'admin/login.html') + back;
+  if (area === 'admin') return url(teamWindow()) + back;
   if (area === 'customer') return url('customer/login.html') + back;
   return null;
 }
@@ -54,7 +55,7 @@ async function end(reason) {
   clearCookie();
   const to = loginFor(reason !== 'browser-closed' && reason !== 'chosen');
   if (to) location.replace(to);
-  else if (reason !== 'browser-closed') showEnded();
+  else if (reason !== 'browser-closed' && !signInPage()) showEnded(reason);   // someone signing in again is not interrupted
 }
 
 function noteActivity() {
@@ -101,11 +102,11 @@ function showWarning() {
 }
 function hideWarning() { box?.remove(); box = null; }
 
-function showEnded() {
+function showEnded(reason) {
   const n = document.createElement('div');
   n.className = 'idle-warn';
   n.setAttribute('role', 'alertdialog'); n.setAttribute('aria-modal', 'true'); n.setAttribute('aria-labelledby', 'idle-end');
-  n.innerHTML = `<div class="idle-card"><h2 id="idle-end" class="h3">You have been signed out</h2><p>You were signed out after ${esc(String(policy.idle_minutes))} minutes without activity. Sign in again to continue.</p>
+  n.innerHTML = `<div class="idle-card"><h2 id="idle-end" class="h3">You have been signed out</h2><p>${reason === 'idle' ? `You were signed out after ${esc(String(policy.idle_minutes))} minutes without activity.` : 'Your sign-in on this browser has ended.'} Sign in again to continue.</p>
     <div class="flex"><a class="btn" href="${url('customer/login.html')}?next=${encodeURIComponent(location.pathname + location.search)}">Sign in</a><button class="btn ghost" type="button" data-close>Close</button></div></div>`;
   document.body.append(n);
   n.querySelector('[data-close]').onclick = () => n.remove();

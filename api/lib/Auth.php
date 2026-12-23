@@ -192,7 +192,7 @@ final class Auth
         }
         if (!self::isActiveAccount($u['id'])) {
             Activity::logFor($u['id'], 'login_blocked', 'denied', ['reason' => 'account deactivated']);
-            self::fail(400, 'user_banned', 'This account has been deactivated. Please contact the CRDC administrator.');
+            self::fail(400, 'user_banned', 'This account is on hold. Please contact the CRDC administrator.');
         }
         // Staff accounts sign in in two steps: the right password only sends a code by email.
         if (self::isStaffAccount($u['id'])) {
@@ -210,7 +210,7 @@ final class Auth
         $hash = hash('sha256', $token);
         $s = Db::one('SELECT *, ' . Sessions::IDLE_SQL . ' AS idle_for FROM auth_sessions WHERE token_hash = ? AND expires_at > UTC_TIMESTAMP(6)', [$hash]);
         if (!$s || Sessions::endIfIdle($s)) self::fail(400, 'refresh_token_not_found', 'Invalid Refresh Token: Refresh Token Not Found');
-        if (!self::isActiveAccount($s['user_id'])) self::fail(400, 'user_banned', 'This account has been deactivated. Please contact the CRDC administrator.');
+        if (!self::isActiveAccount($s['user_id'])) self::fail(400, 'user_banned', 'This account is on hold. Please contact the CRDC administrator.');
         $new = self::randomToken();
         Db::run('UPDATE auth_sessions SET token_hash = ?, last_seen_at = UTC_TIMESTAMP(6), expires_at = ? WHERE id = ?',
             [hash('sha256', $new), Db::utc(new \DateTimeImmutable('+' . self::SESSION_TTL . ' seconds')), $s['id']]);
@@ -220,7 +220,7 @@ final class Auth
     /** Create a session row and return the Supabase-shaped session object. */
     public static function startSession(array $cfg, string $userId): array
     {
-        if (!self::isActiveAccount($userId)) self::fail(400, 'user_banned', 'This account has been deactivated. Please contact the CRDC administrator.');
+        if (!self::isActiveAccount($userId)) self::fail(400, 'user_banned', 'This account is on hold. Please contact the CRDC administrator.');
         $refresh = self::randomToken();
         $sid = Db::uuid();
         Db::run('INSERT INTO auth_sessions (id, user_id, token_hash, user_agent, ip, expires_at, active_at) VALUES (?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(6))', [
@@ -318,26 +318,6 @@ final class Auth
         ];
     }
 
-    /** Email a new staff member: a link to set their password (or a note if they already have one). */
-    public static function sendStaffInvite(array $cfg, string $userId, string $email, bool $needsPassword): void
-    {
-        $site = rtrim($cfg['site_url'], '/');
-        if (!$needsPassword) {
-            Mail::about('staff.access');
-            Mail::send($email, 'You now have CRDC staff access', '<p>An administrator has given you access to the CRDC administration area.</p>'
-                . Mail::button($site . '/admin/login.html', 'Open staff sign in') . '<p>Sign in with your usual password and the code we email you.</p>');
-            return;
-        }
-        $token = self::randomToken();
-        Db::run('INSERT INTO auth_tokens (id, user_id, purpose, token_hash, expires_at) VALUES (?, ?, ?, ?, ?)', [
-            Db::uuid(), $userId, 'reset_password', hash('sha256', $token), Db::utc(new \DateTimeImmutable('+72 hours')),
-        ]);
-        $link = $site . '/api/auth/v1/verify?' . http_build_query(['token' => $token, 'type' => 'recovery', 'redirect_to' => $site . '/customer/reset.html']);
-        Mail::about('staff.invite');
-        Mail::send($email, 'Set up your CRDC staff account', '<p>An administrator has added you as CRDC staff. Choose a password to finish setting up your account. The link works for 3 days.</p>'
-            . Mail::button($link, 'Choose my password') . '<p>Afterwards, sign in at ' . htmlspecialchars($site) . '/admin/login.html with your password and the code we email you.</p>');
-    }
-
     // ------------------------------------------------- links in emails --
     private static function sendLink(array $cfg, string $userId, string $email, string $purpose, string $redirect): void
     {
@@ -351,6 +331,8 @@ final class Auth
         ]);
         $type = $purpose === 'confirm_email' ? 'signup' : 'recovery';
         $link = rtrim($cfg['site_url'], '/') . '/api/auth/v1/verify?' . http_build_query(['token' => $token, 'type' => $type, 'redirect_to' => $redirect]);
+        // The account decides which window opens, not the page the reset was asked on. A team link only opens the form.
+        if ($purpose === 'reset_password' && self::isStaffAccount($userId)) $link = StaffPasswords::pageUrl($cfg, StaffPasswords::resetPage($userId), $redirect) . '#t=' . $token;
         if ($purpose === 'confirm_email') {
             Mail::about('account.confirm');
             Mail::send($email, 'Confirm your CRDC account', '<p>Thank you for creating a CRDC account. Please confirm your email address to finish.</p>'
@@ -358,7 +340,7 @@ final class Auth
         } else {
             Mail::about('account.reset');
             Mail::send($email, 'Reset your CRDC password', '<p>We received a request to reset your password. The link works for one hour.</p>'
-                . Mail::button($link, 'Choose a new password') . '<p>If you did not ask for this, you can ignore this email.</p>');
+                . Mail::button($link, 'Choose a new password') . (in_array(StaffPasswords::windowOf($userId), ['staff', 'collab'], true) ? '<p>The new password works after the CRDC administrator approves it.</p>' : '') . '<p>If you did not ask for this, you can ignore this email.</p>');
         }
     }
 
@@ -375,8 +357,12 @@ final class Auth
                 'error' => 'access_denied', 'error_code' => 'otp_expired', 'error_description' => 'Email link is invalid or has expired',
             ], '', '&', PHP_QUERY_RFC3986)]);
         }
+        // A link alone never signs a team account in (they sign in in two steps): a reset opens the form of their own window.
+        $team = self::isStaffAccount($row['user_id']);
+        if ($team && $purpose === 'reset_password') Http::send(null, 303, ['Location' => StaffPasswords::pageUrl($cfg, StaffPasswords::resetPage($row['user_id']), $redirect) . '#t=' . $_GET['token']]);
         Db::run('UPDATE auth_tokens SET used_at = UTC_TIMESTAMP(6) WHERE id = ?', [$row['id']]);
         Db::run('UPDATE users SET email_confirmed_at = COALESCE(email_confirmed_at, UTC_TIMESTAMP(6)) WHERE id = ?', [$row['user_id']]);
+        if ($team) Http::send(null, 303, ['Location' => StaffPasswords::pageUrl($cfg, StaffPasswords::loginPage($row['user_id']), $redirect)]);
         Accounts::verified($row['user_id']);   // the link proves the address: link what CRDC made for it
         $s = self::startSession($cfg, $row['user_id']);
         Http::send(null, 303, ['Location' => $redirect . '#' . http_build_query([
@@ -425,7 +411,7 @@ final class Auth
     }
 
     /** Staff (any role other than customer) use two-step sign-in. */
-    /** False only for an employee or collaborator the administrator has deactivated. */
+    /** False only for an employee or collaborator whose account the administrator holds. */
     public static function isActiveAccount(string $userId): bool
     {
         return (string) (Db::value('SELECT is_active FROM profiles WHERE id = ?', [$userId]) ?? '1') !== '0';
@@ -494,7 +480,7 @@ final class Auth
         self::throttle('recover:ip:' . (Http::clientIp() ?? '-'), 10, 3600);
         self::attempt('recover:ip:' . (Http::clientIp() ?? '-'), false);
         $u = $email !== '' ? Db::one('SELECT id, email FROM users WHERE email = ?', [$email]) : null;
-        if ($u) self::sendLink($cfg, $u['id'], $u['email'], 'reset_password', self::safeRedirect($cfg, $_GET['redirect_to'] ?? null));
+        if ($u && self::isActiveAccount($u['id'])) self::sendLink($cfg, $u['id'], $u['email'], 'reset_password', self::safeRedirect($cfg, $_GET['redirect_to'] ?? null));
         if ($email !== '') Security::event('password.reset_requested', 'ok', ['email' => Security::maskEmail($email), 'account' => $u ? 'yes' : 'no account'], $u['id'] ?? null);
         Http::send(new \stdClass());   // same answer whether or not the address exists
     }
@@ -514,10 +500,11 @@ final class Auth
             Db::run('UPDATE users SET user_metadata = ? WHERE id = ?', [json_encode((object) $meta, JSON_UNESCAPED_UNICODE), $u['id']]);
         }
         if (isset($b['password'])) {
+            if (Ctx::isStaff() && !Ctx::isAdmin()) self::fail(403, 'approval_needed', 'Please change your password in My account. The administrator approves it before it works.');
             $p = (string) $b['password'];
             self::checkPassword($cfg, $p, self::isStaffAccount($u['id']));
             Db::run('UPDATE users SET password_hash = ? WHERE id = ?', [password_hash($p, PASSWORD_BCRYPT, ['cost' => 10]), $u['id']]);
-            Db::run('UPDATE profiles SET password_change_required = 0 WHERE id = ?', [$u['id']]);
+            StaffPasswords::forget($u['id']);
             // Sign out every other browser after a password change.
             Db::run('DELETE FROM auth_sessions WHERE user_id = ? AND id <> ?', [$u['id'], Ctx::$sessionId]);
             Security::event('password.changed', 'ok', ['note' => 'other browsers signed out'], $u['id']);

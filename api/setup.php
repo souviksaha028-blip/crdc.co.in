@@ -591,6 +591,13 @@ try {
     $hadDrafts = (int) $pdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'design_drafts'")->fetchColumn();
     $hadSaved = (int) $pdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'design_saved'")->fetchColumn();   // Saved Designs (page drafts, templates and versions)
     $pdo->exec((string) file_get_contents(dirname(__DIR__) . '/database/mysql/designtools.sql'));
+    // The passwords the administrator gives staff, and password changes waiting for approval.
+    $hadStaffPw = (int) $pdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'staff_passwords'")->fetchColumn();
+    $pdo->exec((string) file_get_contents(dirname(__DIR__) . '/database/mysql/staffpasswords.sql'));
+    if (!$hadStaffPw) {
+        $pdo->exec('UPDATE profiles SET password_change_required = 0');   // nobody is asked to choose their own password at the first sign-in any more
+        $say('database upgraded: staff passwords given by the administrator');
+    }
     if (!$hadDrafts) $say('database upgraded: Design Studio drafts and templates');
     if (!$hadSaved) $say('database upgraded: Saved Designs of the Design Studio');
     if (!$hadReviews) $say('database upgraded: client reviews and ratings');

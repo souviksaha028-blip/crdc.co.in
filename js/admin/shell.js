@@ -87,7 +87,7 @@ async function loadStructure() {
 function menuHTML(page) {
   const here = NAV.find(([p]) => p === page)?.[4] || page;
   const me = location.pathname.split('/').pop() + location.search + location.hash;
-  const link = (href, label, current) => `<a href="${url('admin/' + href)}" ${current ? 'aria-current="page"' : ''}>${esc(label)}${href === 'approvals.html' ? ' <span class="nav-count" data-pending hidden></span>' : ''}</a>`;
+  const link = (href, label, current) => `<a href="${url('admin/' + href)}" ${current ? 'aria-current="page"' : ''}>${esc(label)}${href === 'approvals.html' ? ' <span class="nav-count" data-pending hidden></span>' : href === 'people.html' ? ` <span class="nav-count" data-pw-waiting title="Password changes waiting for you" ${ctx.access?.password_requests ? '' : 'hidden'}>${ctx.access?.password_requests || 0}</span>` : ''}</a>`;
   const fixed = (ids) => ids.map((p) => NAV.find(([x]) => x === p)).filter((n) => n && canOpen(n[3])).map(([p, h, l]) => link(h, l, p === here));
   const group = (title, links, open) => (links.length ? (title ? `<details class="nav-group" ${open ? 'open' : ''}><summary>${esc(title)}</summary>${links.join('')}</details>` : links.join('')) : '');
   let used = false;
@@ -217,8 +217,6 @@ export async function boot(page) {
     if (error || !access?.is_staff) { await ctx.db.auth.signOut(); location.replace(loginUrl('admin')); return; }
     ctx.access = access;
     ctx.perms = new Set(access.permissions || []);
-    // Signed in with the initial password the administrator set: choose their own first.
-    if (access.password_change_required && page !== 'admin-account') { location.replace(url('admin/account.html') + '?first=1'); return; }
     const need = NAV.find(([p]) => p === page)?.[3];
     await loadStructure();
     frame(page, title, '<p class="muted">Loading…</p>');

@@ -113,7 +113,7 @@ CREATE TABLE IF NOT EXISTS profiles (
   designation      VARCHAR(120) NULL,           -- staff only: job title shown in the admin area
   staff_type       VARCHAR(20)  NULL,           -- staff only: 'employee' or 'collaborator'
   is_active        TINYINT(1)   NOT NULL DEFAULT 1,   -- 0 = deactivated by the administrator: cannot sign in
-  password_change_required TINYINT(1) NOT NULL DEFAULT 0,  -- 1 = signed in with the initial password the administrator set
+  password_change_required TINYINT(1) NOT NULL DEFAULT 0,  -- no longer used (staff keep the password the administrator gave; see staff_passwords)
   marketing_opt_in TINYINT(1)   NOT NULL DEFAULT 0,
   created_at       DATETIME(6)  NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
   updated_at       DATETIME(6)  NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),

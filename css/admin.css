@@ -236,6 +236,7 @@ dialog.side-panel form { display: grid; grid-template-rows: auto 1fr auto; heigh
 fieldset.plain { border: 0; padding: 0; margin: 0; min-width: 0; }
 fieldset.plain:disabled { opacity: .8; }
 .nav-count { display: inline-block; min-width: 1.3rem; padding: 0 .35rem; margin-left: .3rem; border-radius: 1rem; background: var(--gold); color: var(--midnight); font: 600 .7rem/1.3rem var(--f-sans); text-align: center; }
+.nav-count[hidden] { display: none; }
 .card.is-attention { box-shadow: inset 3px 0 0 var(--gold); }
 .review-head { display: flex; justify-content: space-between; gap: 1rem; align-items: start; }
 .review-actions { background: #fff; border-left: 3px solid var(--gold); }
@@ -961,3 +962,10 @@ dialog.modal.sd-dialog { max-width: min(860px, calc(100vw - 1.2rem)); }
 .sd-hows label { display: flex; gap: .55rem; align-items: flex-start; padding: .35rem 0; cursor: pointer; }
 .sd-hows input { margin-top: .2rem; flex: none; } .sd-hows small { display: block; color: var(--muted); line-height: 1.3; }
 @media (max-width: 700px) { .st-narrow { display: inline; } .sd-use { grid-template-columns: 1fr; } .sd-use-pic { max-width: 260px; } .sd-title, .sd > p { display: none; } }
+
+/* Staff passwords (js/admin/staffpassword.js) */
+.pw-give { flex-wrap: wrap; }
+.pw-give input { flex: 1 1 12rem; min-width: 0; font-family: ui-monospace, Consolas, monospace; }
+.pw-plain { font-size: .95rem; user-select: all; }
+.pw-wait { margin-top: .8rem; }
+.pw-wait .mt-05 { margin-top: .6rem; }

@@ -24,6 +24,7 @@ const typeLabel = (t, role) => (role === 'admin' || t === 'administrator' ? 'Adm
 
 export async function render() {
   area().innerHTML = `<p class="muted">Work submitted by employees and collaborators. Nothing they do reaches the website until you approve it here.</p>
+    ${ctx.access?.password_requests ? `<p class="notice mt-1">${ctx.access.password_requests === 1 ? 'A password change is' : `${ctx.access.password_requests} password changes are`} waiting for you in the <a href="people.html">Staff directory</a>.</p>` : ''}
     <div class="filters mt-1">${TABS.map(([k, l]) => `<button class="chip ${k === tab ? 'is-active' : ''}" data-tab="${k}">${esc(l)}</button>`).join('')}</div>
     <div class="flex between mt-1" data-filters><div class="flex"><select data-f-section><option value="">All sections</option></select><select data-f-person><option value="">Everyone</option></select></div>
       <button class="btn small gold" data-bulk hidden>Approve selected</button></div>

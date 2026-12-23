@@ -29,6 +29,7 @@ final class Functions
             'staff-manage' => Staff::manage($cfg),
             'my-access' => Staff::myAccess(),
             'change-password' => Staff::changePassword($cfg),
+            'team-reset' => StaffPasswords::reset($cfg),
             'drafts' => Review::drafts(),
             'review' => Review::review(),
             'activity' => Activity::route(),
