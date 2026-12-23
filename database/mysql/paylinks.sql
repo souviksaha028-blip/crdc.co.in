@@ -1,5 +1,5 @@
 -- FILE #944 · Payment links made by CRDC staff, and the log of every email sent · see docs/FILE-MAP.md
--- Run by api/setup.php (safe to run again). Adds 2 tables: payment_links, email_log.
+-- Run by api/setup.php (safe to run again). Adds 3 tables: payment_links, email_log, notice_copies.
 
 -- A private payment link for a quotation, commission, custom material order or any other
 -- service. The client opens /pay/#t=<token>; the payment goes through Razorpay Checkout
@@ -66,4 +66,12 @@ CREATE TABLE IF NOT EXISTS email_log (
   KEY email_log_status_idx (status, created_at),
   KEY email_log_entity_idx (entity, entity_id),
   CONSTRAINT email_log_status_chk CHECK (status IN ('sent', 'failed', 'skipped'))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- A second address an administrator chose for approval emails (admin/emails.html). Private: never read through the data API.
+CREATE TABLE IF NOT EXISTS notice_copies (
+  user_id    CHAR(36)     NOT NULL PRIMARY KEY,
+  email      VARCHAR(255) NOT NULL,
+  updated_at DATETIME(6)  NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+  CONSTRAINT notice_copies_user_fk FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

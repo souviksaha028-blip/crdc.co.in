@@ -9,7 +9,7 @@ namespace Crdc;
  * no-reply address, in the shared branded layout (Mail.php). Every email, from here or elsewhere, is
  * recorded in email_log (Mail::record): who, which event, sent / failed / skipped, and the error.
  *
- *   functions/v1/email-log  (administrator only)  list with filters and counts
+ *   functions/v1/email-log  (administrator only)  list with filters and counts; action "copy" sets the second address for approval emails
  */
 final class Notify
 {
@@ -50,14 +50,15 @@ final class Notify
     }
 
     /**
-     * Something waits for the administrator's approval: an email to every administrator's own address and to admin_email.
+     * Something waits for the administrator's approval: an email to every administrator's own address, to the second
+     * address they chose (Email log page) and to admin_email.
      * $changes: [{label, before, after}] shown side by side; $button: the words on the button.
      */
     public static function approval(string $event, string $subject, array $rows, array $changes, string $link, string $button, ?string $entity = null, ?string $entityId = null): void
     {
         try {
             $to = array_column(Db::all("SELECT u.email FROM users u JOIN profiles p ON p.id = u.id WHERE p.role = 'admin' AND COALESCE(p.is_active, 1) = 1"), 'email');
-            $to[] = Mail::adminEmail();
+            array_push($to, ...self::copies(), ...[Mail::adminEmail()]);
             $html = Mail::rows($rows) . self::sideBySide($changes) . Mail::button(Mail::siteUrl($link), $button);
             foreach (array_unique(array_filter(array_map(fn($x) => strtolower(trim((string) $x)), $to))) as $x) {
                 Mail::about($event, $entity, $entityId);
@@ -66,6 +67,36 @@ final class Notify
         } catch (\Throwable $e) {
             error_log('[crdc] approval notice failed: ' . $e->getMessage());
         }
+    }
+
+    /** The second addresses of the active administrators. */
+    private static function copies(): array
+    {
+        try {
+            return array_column(Db::all("SELECT c.email FROM notice_copies c JOIN profiles p ON p.id = c.user_id WHERE p.role = 'admin' AND COALESCE(p.is_active, 1) = 1"), 'email');
+        } catch (\Throwable) { return []; }   // before setup.php made the table: the first addresses still get theirs
+    }
+
+    /** Set or take away the caller's second address. Both addresses are told, so that a wrong or foreign one is noticed. */
+    private static function copy(string $email): never
+    {
+        $me = (string) Ctx::uid();
+        $email = strtolower(trim($email));
+        $own = strtolower((string) Db::value('SELECT email FROM users WHERE id = ?', [$me]));
+        $was = Db::value('SELECT email FROM notice_copies WHERE user_id = ?', [$me]);
+        if ($email !== '' && (!filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($email) > 255)) throw new HttpError(400, 'Please enter a valid email address');
+        if ($email !== '' && $email === $own) throw new HttpError(400, 'This is your account’s own address. It gets these emails already.');
+        if ($email === '') Db::run('DELETE FROM notice_copies WHERE user_id = ?', [$me]);
+        else Db::run('INSERT INTO notice_copies (user_id, email) VALUES (?, ?) ON DUPLICATE KEY UPDATE email = VALUES(email)', [$me, $email]);
+        $sent = null;
+        if ($email !== (string) $was) {
+            Activity::log(['action' => 'notice.copy', 'section' => 'settings', 'entity' => 'notice_copies', 'entity_id' => $me, 'detail' => ['title' => $email === '' ? 'Second address for approval emails taken away' : 'Second address for approval emails set']]);
+            $link = 'admin/emails.html';
+            if ($email !== '') $sent = self::email($email, 'notice.copy', 'Approval emails will also come here', '', "This address was added to the CRDC administration. From now on it also gets an email whenever something waits for the administrator's approval.", $link);
+            self::email($own, 'notice.copy', $email === '' ? 'Approval emails no longer go to a second address' : 'Approval emails now also go to a second address', '',
+                ($email === '' ? 'They come only to this address again.' : "The second address is $email.") . ' If you did not change this, please change your password and check the Email log page.', $link);
+        }
+        Http::send(['own' => $own, 'copy' => $email, 'sent' => $sent]);
     }
 
     private static function sideBySide(array $changes): string
@@ -98,6 +129,7 @@ final class Notify
         Ctx::requireUser();
         if (!Ctx::isAdmin()) throw new HttpError(403, 'Only the administrator can read the email log');
         $b = Http::json();
+        if (($b['action'] ?? '') === 'copy') self::copy((string) (is_scalar($b['email'] ?? '') ? $b['email'] ?? '' : ''));
         $where = ['1 = 1'];
         $p = [];
         $status = (string) ($b['status'] ?? '');
@@ -113,6 +145,7 @@ final class Notify
         $counts = [];
         foreach (Db::all("SELECT status, COUNT(*) AS n FROM email_log WHERE created_at > UTC_TIMESTAMP(6) - INTERVAL 30 DAY GROUP BY status") as $c) $counts[$c['status']] = (int) $c['n'];
         $events = array_column(Db::all('SELECT DISTINCT event FROM email_log WHERE event IS NOT NULL ORDER BY event LIMIT 200'), 'event');
-        Http::send(['emails' => $rows, 'counts' => $counts, 'events' => $events]);
+        Http::send(['emails' => $rows, 'counts' => $counts, 'events' => $events,
+            'own' => (string) Db::value('SELECT email FROM users WHERE id = ?', [Ctx::uid()]), 'copy' => (string) Db::value('SELECT email FROM notice_copies WHERE user_id = ?', [Ctx::uid()])]);
     }
 }

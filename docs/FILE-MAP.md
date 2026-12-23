@@ -309,7 +309,7 @@ One file per group of public pages.
 | **736** | [`js/admin/structure.js`](../js/admin/structure.js) | Site structure: main headings, subheadings, menu, publish, reorder | #325 | 8 KB |
 | **737** | [`js/admin/gallery.js`](../js/admin/gallery.js) | Gallery manager: feature, hide, captions, order of collected pictures | #326 #1043 | 6 KB |
 | **738** | [`js/admin/classes.js`](../js/admin/classes.js) | My classes: a teacher's assigned bookings, Class completed | #327 #1046 #612 | 4.9 KB |
-| **739** | [`js/admin/emails.js`](../js/admin/emails.js) | Email log: every email sent, failed or skipped | #328 #1050 | 3.6 KB |
+| **739** | [`js/admin/emails.js`](../js/admin/emails.js) | Email log: every email sent, failed or skipped | #328 #1050 | 5.0 KB |
 | **740** | [`js/admin/paylinks.js`](../js/admin/paylinks.js) | Payment links: create, send, track, approve, refund | #329 #1049 | 13.6 KB |
 | **741** | [`js/admin/people.js`](../js/admin/people.js) | Staff directory: real counts, sections per person, change history | #330 #1051 | 4.6 KB |
 | **742** | [`js/admin/collabrequests.js`](../js/admin/collabrequests.js) | Review Artist/Student Collaboration requests; approve, decline, ask for more | #331 #1051 | 6.9 KB |
@@ -328,7 +328,7 @@ One file per group of public pages.
 | **755** | [`js/admin/blockkit.js`](../js/admin/blockkit.js) | Design Studio: copy, cut, paste and templates of blocks and sections, copying a look, a copy of the page's own blocks | #733 #754 #1066 | 16 KB |
 | **756** | [`js/admin/designlibrary.js`](../js/admin/designlibrary.js) | Design Studio: Saved designs, one library of page drafts, templates and published versions with real previews; use a design on a chosen page | #733 #535 #554 #1067 | 24 KB |
 | **757** | [`js/admin/staffpassword.js`](../js/admin/staffpassword.js) | Staff passwords: show the given one, give a new one, approve or decline changes | #741 #716 #1068 | 7.7 KB |
-| **758** | [`js/admin/compare.js`](../js/admin/compare.js) | Before and after: the real page twice, side by side, what changed marked | #718 #556 | 23.3 KB |
+| **758** | [`js/admin/compare.js`](../js/admin/compare.js) | Before and after: the real page twice, side by side, what changed marked | #718 #556 | 23.4 KB |
 | **759** | [`js/admin/messages.js`](../js/admin/messages.js) | Messages in the administration (opens #558 with the staff tools) | #340 #558 | 0.4 KB |
 | **760** | [`js/admin/accountdelete.js`](../js/admin/accountdelete.js) | Delete account: what goes, what stays, asks for the word DELETE | #716 #712 #731 #1070 | 2.5 KB |
 
@@ -473,7 +473,7 @@ Runs on Supabase, not on the website host. Change only if you know SQL/Deno.
 | **941** | [`database/mysql/structure_seed.php`](../database/mysql/structure_seed.php) | Starting site structure: four folders and other headings | api/setup.php | 3 KB |
 | **942** | [`database/mysql/gallery.sql`](../database/mysql/gallery.sql) | Gallery choices table (gallery_items): captions, hidden, featured, order | api/setup.php | 1 KB |
 | **943** | [`database/mysql/cities.sql`](../database/mysql/cities.sql) | Cities for in-person sessions and the services offered in each | #1045 | 2.0 KB |
-| **944** | [`database/mysql/paylinks.sql`](../database/mysql/paylinks.sql) | Payment links and the email log | #1049 #1050 | 4.1 KB |
+| **944** | [`database/mysql/paylinks.sql`](../database/mysql/paylinks.sql) | Payment links and the email log | #1049 #1050 | 4.6 KB |
 | **968** | [`database/mysql/accounts.sql`](../database/mysql/accounts.sql) | Collaboration requests table | #1051 | 1.6 KB |
 | **969** | [`database/mysql/taxdocs.sql`](../database/mysql/taxdocs.sql) | GST treatments, document types, bill documents, bill designs, saved bill customers | #1053–#1055 | 6 KB |
 | **970** | [`database/mysql/reviews.sql`](../database/mysql/reviews.sql) | Client reviews (one per completed booking or ended course place) | #1056 | 2 KB |
@@ -566,7 +566,7 @@ Runs on Hostinger beside the pages and replaces Supabase. Secrets are never in t
 | **1047** | [`api/lib/Pdf.php`](../api/lib/Pdf.php) | API: small PDF writer (A4, Helvetica) for invoices | #1048 | 6.9 KB |
 | **1048** | [`api/lib/Invoice.php`](../api/lib/Invoice.php) | API: invoice PDF download and email attachment (functions/v1/invoice) | #1047 #1011 | 14 KB |
 | **1049** | [`api/lib/PayLinks.php`](../api/lib/PayLinks.php) | API: payment links (functions/v1/paylinks staff, pay-link public) | #944 #1013 | 31.7 KB |
-| **1050** | [`api/lib/Notify.php`](../api/lib/Notify.php) | API: in-app plus email notices, email log (functions/v1/email-log) | #1014 #944 | 5.2 KB |
+| **1050** | [`api/lib/Notify.php`](../api/lib/Notify.php) | API: in-app plus email notices, email log (functions/v1/email-log) | #1014 #944 | 10.1 KB |
 | **1051** | [`api/lib/Accounts.php`](../api/lib/Accounts.php) | API: registration details, verified email and linking invited bookings, collaboration requests (functions/v1/collab-requests) | #968 #1014 | 14 KB |
 | **1052** | [`api/lib/Bookings.php`](../api/lib/Bookings.php) | API: Book a Teacher choices, staff bookings for customers (cash or free), confirming cash received, booking emails (functions/v1/bookings) | #1010 #1011 | 11 KB |
 | **1053** | [`api/lib/Tax.php`](../api/lib/Tax.php) | API: GST treatments, approved HSN/SAC codes, per-line or per-group GST, frozen tax details, unverified code suggestions | #969 | 24 KB |
@@ -588,7 +588,7 @@ Runs on Hostinger beside the pages and replaces Supabase. Secrets are never in t
 | **1069** | [`api/lib/TeamChat.php`](../api/lib/TeamChat.php) | API: messages between the administrator, staff, artist collaborators and students (functions/v1/team-chat) | #977 #558 | 38.6 KB |
 | **1070** | [`api/lib/AccountDelete.php`](../api/lib/AccountDelete.php) | API: the administrator deletes an account; records stay (functions/v1/account-delete) | #760 | 8.5 KB |
 | **1071** | [`api/lib/Jobs.php`](../api/lib/Jobs.php) | API: job orders (functions/v1/jobs) and their reminders | #978 #557 #1017 | 23.8 KB |
-| **1072** | [`api/maillog.php`](../api/maillog.php) | Newest lines of the email log: why an email did not arrive (addresses shortened) | Command line / cron only | 1.5 KB |
+| **1072** | [`api/maillog.php`](../api/maillog.php) | Newest lines of the email log: why an email did not arrive (addresses shortened) | Command line / cron only | 2.4 KB |
 
 ## Uploading changes to GitHub
 

@@ -2370,6 +2370,10 @@ await step('payment links: expiry by cron, cancel, quotation links, the webhook,
 
   // The email log: every email, its event and result; administrator only, no bodies
   await denied(nina.functions.invoke('email-log', { body: {} }), 'staff cannot read the email log');
+  // a second address for approval emails: the administrator's alone, told to both addresses, never readable through the data API
+  const el = (c, body) => c.functions.invoke('email-log', { body }); await denied(el(nina, { action: 'copy', email: 'x@example.com' })); await denied(el(boss, { action: 'copy', email: 'not an address' })); await denied(el(boss, { action: 'copy', email: ok(await el(boss, {})).own }), 'the own address');
+  assert.equal(ok(await el(boss, { action: 'copy', email: 'Second@Example.com' })).sent, true); assert.equal(ok(await el(boss, {})).copy, 'second@example.com'); assert.equal(ok(await el(boss, { q: 'second address' })).emails.length, 1); await denied(boss.from('notice_copies').select('*'));
+  ok(await el(boss, { action: 'copy', email: '' })); assert.equal(ok(await el(boss, {})).copy, '');
   const log = ok(await boss.functions.invoke('email-log', { body: { q: 'carol@example.com' } }));
   assert.ok(log.emails.length >= 4 && log.emails.every((m) => m.recipient === 'carol@example.com'));
   assert.ok(log.emails.some((m) => m.event === 'paylink.sent' && m.status === 'sent'));
