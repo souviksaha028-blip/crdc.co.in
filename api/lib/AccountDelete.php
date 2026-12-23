@@ -69,6 +69,7 @@ final class AccountDelete
                     + $n("SELECT COUNT(*) FROM design_saved WHERE created_by = ? AND kind = 'draft' AND deleted_at IS NULL"),
                 'collaboration applications' => $n('SELECT COUNT(*) FROM collaboration_requests WHERE user_id = ?'),
                 'messages between you two' => $n("SELECT COUNT(*) FROM team_messages WHERE chat_id IN (SELECT id FROM team_chats WHERE kind = 'direct' AND person_id = ?)"),
+                'messages with students and artist collaborators, for both sides' => $n("SELECT COUNT(*) FROM team_messages WHERE chat_id IN (SELECT id FROM team_chats WHERE kind = 'pair' AND ? IN (a_id, b_id))"),
             ])),
             'stays' => $list(self::kept($id)),
             'open' => $list(array_filter([
@@ -83,13 +84,13 @@ final class AccountDelete
     private static function delete(array $me, array $p): array
     {
         $id = $p['id'];
-        $chats = array_column(Db::all("SELECT id FROM team_chats WHERE kind = 'direct' AND person_id = ?", [$id]), 'id');
+        $chats = array_column(Db::all("SELECT id FROM team_chats WHERE (kind = 'direct' AND person_id = ?) OR (kind = 'pair' AND ? IN (a_id, b_id))", [$id, $id]), 'id');
         $keep = Db::tx(function () use ($id, $p, $chats): bool {
             // Looked at again under a lock: nobody becomes an administrator, or is deleted twice, in between.
             $now = Db::one('SELECT role, deleted_at FROM profiles WHERE id = ? FOR UPDATE', [$id]);
             if (!$now || $now['deleted_at'] !== null) throw new HttpError(404, 'This account was not found');
             if ($now['role'] === 'admin') throw new HttpError(403, "An administrator's account cannot be deleted");
-            foreach (['auth_sessions', 'auth_tokens', 'passkeys', 'staff_passwords', 'student_codes', 'student_profiles', 'design_drafts', 'notifications', 'collaboration_requests', 'team_chat_members'] as $t) {
+            foreach (['auth_sessions', 'auth_tokens', 'passkeys', 'staff_passwords', 'student_codes', 'student_profiles', 'design_drafts', 'notifications', 'collaboration_requests', 'team_chat_members', 'team_chat_off'] as $t) {
                 Db::run("DELETE FROM $t WHERE user_id = ?", [$id]);
             }
             Db::run("DELETE FROM content_revisions WHERE author_id = ? AND status = 'draft'", [$id]);

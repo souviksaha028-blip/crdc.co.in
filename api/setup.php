@@ -598,6 +598,17 @@ try {
     $hadChat = (int) $pdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'team_chats'")->fetchColumn();
     $pdo->exec((string) file_get_contents(dirname(__DIR__) . '/database/mysql/teamchat.sql'));
     if (!$hadChat) $say('database upgraded: team messages');
+    // Students and artist collaborators write to each other: a third kind of conversation.
+    if (!(int) $pdo->query("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'team_chats' AND column_name = 'pair_key'")->fetchColumn()) {
+        $pdo->exec('ALTER TABLE team_chats DROP CONSTRAINT team_chats_kind_chk');
+        $pdo->exec("ALTER TABLE team_chats ADD COLUMN a_id CHAR(36) NULL, ADD COLUMN b_id CHAR(36) NULL, ADD COLUMN pair_key VARCHAR(73) NULL, ADD COLUMN state VARCHAR(10) NOT NULL DEFAULT 'open',
+            ADD COLUMN state_at DATETIME(6) NULL, ADD COLUMN reported_at DATETIME(6) NULL,
+            ADD UNIQUE KEY team_chats_pair_uq (pair_key), ADD KEY team_chats_a_idx (a_id), ADD KEY team_chats_b_idx (b_id),
+            ADD CONSTRAINT team_chats_a_fk FOREIGN KEY (a_id) REFERENCES users(id) ON DELETE CASCADE, ADD CONSTRAINT team_chats_b_fk FOREIGN KEY (b_id) REFERENCES users(id) ON DELETE CASCADE,
+            ADD CONSTRAINT team_chats_kind_chk CHECK (kind IN ('direct', 'group', 'pair')),
+            ADD CONSTRAINT team_chats_state_chk CHECK (state IN ('open', 'asked', 'accepted', 'declined', 'refused', 'stopped'))");
+        $say('database upgraded: messages between students and artist collaborators');
+    }
     // Job orders.
     $hadJobs = (int) $pdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'job_orders'")->fetchColumn();
     $pdo->exec((string) file_get_contents(dirname(__DIR__) . '/database/mysql/jobs.sql'));

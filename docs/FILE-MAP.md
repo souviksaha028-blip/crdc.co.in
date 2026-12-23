@@ -117,6 +117,7 @@ Customer's own account: crdc.co.in/customer/… All use js/customer.js (#514) or
 | **211** | [`customer/studio.html`](../customer/studio.html) | MY STUDIO: student enrolment, works, drafts, history | Code: js/studio.js (#533) | 1.2 KB |
 | **212** | [`customer/collaborate.html`](../customer/collaborate.html) | Collaborate with CRDC: Artist and Student Collaboration requests | Code: #514 | 1.1 KB |
 | **213** | [`customer/jobs.html`](../customer/jobs.html) | Job orders given to a student | Code: #514 #557 · #414 #1071 | 1.3 KB |
+| **214** | [`customer/messages.html`](../customer/messages.html) | Messages of a student | Code: #514 #558 · #415 #1069 | 1.3 KB |
 
 ## 3 · ADMIN PORTAL (300–399) — folder admin/
 
@@ -186,6 +187,7 @@ Colours, fonts, spacing, layout.
 | **411** | [`css/billlayout.css`](../css/billlayout.css) | Bills drawn with a bill design: A4 page, positioned elements, stamp, print | Loaded on demand by #537 | 4.2 KB |
 | **412** | [`css/studio.css`](../css/studio.css) | Chitrankan Studio page: mosaic, process rail, video grid, masonry, staggered grid | #614 | 4 KB |
 | **414** | [`css/jobs.css`](../css/jobs.css) | Job orders | #341 #213 | 4.6 KB |
+| **415** | [`css/messages.css`](../css/messages.css) | Messages | #340 #214 | 9.2 KB |
 
 ## 5 · JAVASCRIPT — SHARED / CORE (500–599) — folder js/
 
@@ -241,6 +243,7 @@ Logic used by many pages.
 | **555** | [`js/numbox.js`](../js/numbox.js) | A number to type beside every slider (less, number, more): Design Studio, Fonts, Creative Editor, Video Editor | #733 #753 | 5 KB |
 | **556** | [`js/compareframe.js`](../js/compareframe.js) | Before and after: a website page drawn with a submitted (or earlier) item, only inside the review page | #758 #503 | 3.3 KB |
 | **557** | [`js/jobs.js`](../js/jobs.js) | Job orders: list, one job with its progress, giving a job (administration and student account) | #341 #213 · #1071 | 21.0 KB |
+| **558** | [`js/messages.js`](../js/messages.js) | Messages: conversations, groups, students and artist collaborators with each other, requests, photos, files, emoji | #759 #214 · #1069 | 35.4 KB |
 
 ## 6 · JAVASCRIPT — PUBLIC PAGE CODE (600–699) — folder js/pages/
 
@@ -326,7 +329,7 @@ One file per group of public pages.
 | **756** | [`js/admin/designlibrary.js`](../js/admin/designlibrary.js) | Design Studio: Saved designs, one library of page drafts, templates and published versions with real previews; use a design on a chosen page | #733 #535 #554 #1067 | 24 KB |
 | **757** | [`js/admin/staffpassword.js`](../js/admin/staffpassword.js) | Staff passwords: show the given one, give a new one, approve or decline changes | #741 #716 #1068 | 7.7 KB |
 | **758** | [`js/admin/compare.js`](../js/admin/compare.js) | Before and after: the real page twice, side by side, what changed marked | #718 #556 | 16.0 KB |
-| **759** | [`js/admin/messages.js`](../js/admin/messages.js) | Messages: conversations, groups, photos, files, emoji, changes attached | #340 #1069 | 21.7 KB |
+| **759** | [`js/admin/messages.js`](../js/admin/messages.js) | Messages in the administration (opens #558 with the staff tools) | #340 #558 | 0.4 KB |
 | **760** | [`js/admin/accountdelete.js`](../js/admin/accountdelete.js) | Delete account: what goes, what stays, asks for the word DELETE | #716 #712 #731 #1070 | 2.5 KB |
 
 ## 8 · PICTURES, LOGOS, FONTS, VIDEO (800–899) — folder assets/
@@ -480,7 +483,7 @@ Runs on Supabase, not on the website host. Change only if you know SQL/Deno.
 | **974** | [`database/mysql/pages.sql`](../database/mysql/pages.sql) | Pages created in the Design Studio: site_pages (draft, published, deleted) | #1065 | 1 KB |
 | **975** | [`database/mysql/designtools.sql`](../database/mysql/designtools.sql) | Design Studio: each person's working drafts (autosave), saved block templates, and Saved Designs (whole pages) | #1066 #1067 | 4 KB |
 | **976** | [`database/mysql/staffpasswords.sql`](../database/mysql/staffpasswords.sql) | Staff passwords the administrator gave (encrypted) and changes waiting for approval | #1068 | 1.4 KB |
-| **977** | [`database/mysql/teamchat.sql`](../database/mysql/teamchat.sql) | Team messages: conversations, who is in a group, messages | #1069 | 3.1 KB |
+| **977** | [`database/mysql/teamchat.sql`](../database/mysql/teamchat.sql) | Messages: conversations, who is in a group, messages, suspended people | #1069 | 4.6 KB |
 | **978** | [`database/mysql/jobs.sql`](../database/mysql/jobs.sql) | Job orders, the people who do them, their notes | #1071 | 3.3 KB |
 
 ## 10 · TOOLS, GUIDES, SITE FILES (930–999)
@@ -582,7 +585,7 @@ Runs on Hostinger beside the pages and replaces Supabase. Secrets are never in t
 | **1066** | [`api/lib/Studio.php`](../api/lib/Studio.php) | API: Design Studio working drafts and block templates (functions/v1/studio) | #975 #733 #755 #1067 | 11 KB |
 | **1067** | [`api/lib/DesignLibrary.php`](../api/lib/DesignLibrary.php) | API: Saved Designs (page drafts, page templates, published versions): list, open, save, copy, rename, delete, restore, use on a page | #975 #756 #1066 | 28 KB |
 | **1068** | [`api/lib/StaffPasswords.php`](../api/lib/StaffPasswords.php) | API: staff passwords given by the administrator, changes that need approval, reset links per window (functions/v1/team-reset) | #976 #757 #1028 #512 | 13.1 KB |
-| **1069** | [`api/lib/TeamChat.php`](../api/lib/TeamChat.php) | API: messages between the administrator, staff and artist collaborators (functions/v1/team-chat) | #977 #759 | 18.1 KB |
+| **1069** | [`api/lib/TeamChat.php`](../api/lib/TeamChat.php) | API: messages between the administrator, staff, artist collaborators and students (functions/v1/team-chat) | #977 #558 | 37.4 KB |
 | **1070** | [`api/lib/AccountDelete.php`](../api/lib/AccountDelete.php) | API: the administrator deletes an account; records stay (functions/v1/account-delete) | #760 | 8.5 KB |
 | **1071** | [`api/lib/Jobs.php`](../api/lib/Jobs.php) | API: job orders (functions/v1/jobs) and their reminders | #978 #557 #1017 | 23.8 KB |
 

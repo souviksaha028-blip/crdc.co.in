@@ -297,7 +297,7 @@ final class Staff
             'password' => Ctx::isStaff() && !Ctx::isAdmin() ? StaffPasswords::mine($u['id']) : null,
             'password_requests' => Ctx::isAdmin() ? StaffPasswords::waiting() : 0,
             'jobs' => Ctx::isStaff() ? Jobs::waiting($u['id']) : 0,
-            'messages' => Ctx::isStaff() ? TeamChat::unread($u['id']) : 0,
+            'messages' => TeamChat::takesPart() ? TeamChat::unread($u['id']) : 0,
             'permissions' => Ctx::perms(),
             'catalog' => Ctx::isStaff() ? self::catalog() : [],
         ]);

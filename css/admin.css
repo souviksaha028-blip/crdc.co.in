@@ -1007,44 +1007,5 @@ dialog.modal.sd-dialog { max-width: min(860px, calc(100vw - 1.2rem)); }
   .cmp-card header { display: block; } .cmp-card header > p { text-align: left; }
 }
 
-/* Messages (js/admin/messages.js) */
-.ms { display: grid; grid-template-columns: 300px minmax(0, 1fr); height: calc(100svh - 9.5rem); min-height: 26rem; background: #fff; border: 1px solid var(--line); }
-:where(.ms button:not(.btn), .cmp-set button) { appearance: none; border: 0; border-radius: 0; background: none; color: inherit; cursor: pointer; }
-.ms-list { overflow-y: auto; border-right: 1px solid var(--line); min-width: 0; } .ms-list > p { padding: 1rem; }
-.ms-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: .7rem; align-items: center; padding: .75rem .9rem; text-decoration: none; color: var(--fg); border-bottom: 1px solid var(--line); }
-.ms-row:hover, .ms-row.is-on { background: var(--ivory); } .ms-row.is-on { box-shadow: inset 3px 0 0 var(--gold); }
-.ms-row-t { min-width: 0; display: grid; } .ms-row-t > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ms-row-s { display: grid; justify-items: end; gap: .3rem; }
-.ms-face { display: grid; place-items: center; width: 2.5rem; height: 2.5rem; border-radius: 50%; background: var(--midnight); color: #fff; font: 600 .82rem/1 var(--f-sans); flex: none; } .ms-face.is-group { background: #2f6b55; border-radius: 30%; }
-.ms-chat { display: flex; flex-direction: column; min-width: 0; min-height: 0; position: relative; } .ms-chat.is-drop::after { content: "Drop the files here"; position: absolute; inset: .5rem; display: grid; place-items: center; background: rgba(255, 255, 255, .92); border: 2px dashed var(--gold); font-size: 1.2rem; }
-.ms-none { margin: auto; padding: 2rem; color: var(--muted); text-align: center; }
-.ms-head { display: flex; align-items: center; gap: .8rem; padding: .7rem 1rem; border-bottom: 1px solid var(--line); } .ms-head > div { min-width: 0; flex: 1; } .ms-head h2 { font-size: 1.15rem; margin: 0; } .ms-head p { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ms-back { display: none; font-size: 1.8rem; line-height: 1; padding: .3rem .6rem; }
-.ms-log { flex: 1; min-height: 0; overflow-y: auto; padding: 1rem; display: flex; flex-direction: column; gap: .5rem; background: var(--ivory); overscroll-behavior: contain; }
-.ms-day { text-align: center; margin: .6rem 0; font-size: .78rem; color: var(--muted); }
-.ms-b { max-width: min(78%, 34rem); align-self: flex-start; background: #fff; border: 1px solid var(--line); border-radius: 4px 14px 14px 14px; padding: .55rem .8rem; }
-.ms-b.is-mine { align-self: flex-end; background: #e4efe9; border-radius: 14px 4px 14px 14px; }
-.ms-b p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; } .ms-b p.is-big { font-size: 2.2rem; line-height: 1.25; }
-.ms-by { display: block; font-size: .8rem; color: #2f6b55; }
-.ms-b blockquote { margin: 0 0 .4rem; padding: .3rem .6rem; border-left: 3px solid var(--gold); background: rgba(13, 21, 48, .05); font-size: .85rem; font-style: normal; overflow-wrap: anywhere; }
-.ms-b footer { display: flex; flex-wrap: wrap; gap: .2rem .8rem; align-items: center; justify-content: flex-end; font-size: .72rem; color: var(--muted); margin-top: .15rem; } .ms-b footer button { color: var(--muted); padding: .35rem 0; font-size: .72rem; text-decoration: underline; }
-.ms-pics { display: grid; gap: .25rem; margin-bottom: .3rem; } .ms-pics.is-many { grid-template-columns: 1fr 1fr; } .ms-pics button { padding: 0; } .ms-pics img { display: block; width: 100%; max-height: 18rem; object-fit: cover; border-radius: 6px; } .ms-pics.is-many img { height: 9rem; }
-.ms-b video, .ms-b audio { max-width: 100%; max-height: 18rem; }
-.ms-file { display: flex; gap: .6rem; align-items: center; padding: .5rem .6rem; margin-bottom: .3rem; background: rgba(13, 21, 48, .05); border-radius: 6px; text-decoration: none; color: var(--fg); overflow-wrap: anywhere; } .ms-file small { display: block; color: var(--muted); }
-.ms-change { display: grid; justify-items: start; gap: .2rem; padding: .5rem .7rem; margin-bottom: .3rem; border: 1px solid var(--gold); border-radius: 6px; background: #fffaf0; }
-.ms-write { border-top: 1px solid var(--line); padding: .6rem .8rem; position: relative; margin: 0; }
-.ms-line { display: flex; gap: .6rem; align-items: flex-end; } .ms-line textarea { flex: 1; min-width: 0; min-height: 2.7rem; resize: none; font-size: 1rem; padding: .6rem .8rem; border-radius: 10px; }
-.ms-send { min-height: 2.7rem; }
-.ms-tools { display: flex; flex-wrap: wrap; gap: .2rem .4rem; margin-top: .3rem; } .ms-tools button, .ms-tools label { display: inline-flex; align-items: center; gap: .35rem; min-height: 2.5rem; padding: .2rem .6rem; margin: 0; font: 500 .82rem/1 var(--f-sans); letter-spacing: 0; text-transform: none; color: var(--fg); cursor: pointer; border-radius: 6px; } .ms-tools button:hover, .ms-tools label:hover, .ms-tools label:focus-within { background: var(--ivory); }
-.ms-tools input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
-.ms-tray { display: flex; flex-wrap: wrap; gap: .4rem; margin-bottom: .5rem; max-height: 9rem; overflow-y: auto; } .ms-tray[hidden] { display: none; }
-.ms-chip { display: flex; align-items: center; gap: .5rem; max-width: 100%; padding: .3rem .3rem .3rem .6rem; background: var(--ivory); border: 1px solid var(--line); border-radius: 8px; font-size: .84rem; } .ms-chip span { min-width: 0; overflow-wrap: anywhere; } .ms-chip img { width: 2.4rem; height: 2.4rem; object-fit: cover; border-radius: 4px; } .ms-chip button { min-width: 2.2rem; min-height: 2.2rem; font-size: 1.1rem; }
-.ms-emoji { position: absolute; bottom: calc(100% + .3rem); left: .8rem; z-index: 5; width: min(24rem, calc(100% - 1.6rem)); max-height: 17rem; overflow-y: auto; padding: .6rem; background: #fff; border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 10px 40px -10px rgba(13, 21, 48, .4); } .ms-emoji[hidden] { display: none; }
-.ms-emoji p { margin: .3rem 0 .2rem; font-size: .75rem; color: var(--muted); } .ms-emoji div { display: grid; grid-template-columns: repeat(auto-fill, minmax(2.5rem, 1fr)); } .ms-emoji button { font-size: 1.45rem; line-height: 1; height: 2.5rem; padding: 0; }
-.ms-pick { display: grid; gap: .3rem; max-height: 50svh; overflow-y: auto; border: 0; padding: 0; margin: 0; } .ms-pick > button { display: grid; gap: .2rem; justify-items: start; text-align: left; padding: .7rem .8rem; border: 1px solid var(--line); background: #fff; } .ms-person { display: flex; gap: .7rem; align-items: center; min-height: 2.7rem; margin: 0; font-size: 1rem; letter-spacing: 0; text-transform: none; } .ms-person input { width: 1.2rem; height: 1.2rem; flex: none; }
-.ms-full { text-align: center; } .ms-full img { max-width: 100%; max-height: 70svh; }
-@media (max-width: 800px) {
-  .ms { display: block; height: calc(100svh - 11rem); } .ms-list { height: 100%; border: 0; } .ms-chat { display: none; height: 100%; }
-  .ms.is-open .ms-list { display: none; } .ms.is-open .ms-chat { display: flex; } .ms-back { display: block; } .ms-b { max-width: 88%; }
-  .ms-tools button, .ms-tools label { padding: .2rem .45rem; }
-}
+
+:where(.cmp-set button) { appearance: none; border: 0; border-radius: 0; background: none; color: inherit; cursor: pointer; }

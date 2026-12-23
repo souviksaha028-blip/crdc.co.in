@@ -109,7 +109,7 @@ final class Storage
     private static function canWrite(string $b, string $name): bool
     {
         if (Ctx::$service) return true;
-        if ($b === 'chat') return TeamChat::mayUseFiles($name);
+        if ($b === 'chat') return TeamChat::mayUseFiles($name, true);
         if ($b === 'jobs') return Ctx::uid() !== null && explode('/', $name)[0] === Ctx::uid() && Jobs::takesPart();
         // Fonts only come in through functions/v1/fonts, which checks each file (Fonts::inspect).
         if ($b === 'media' && self::isFont($name)) return false;

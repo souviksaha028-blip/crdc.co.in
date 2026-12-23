@@ -17,19 +17,19 @@ import { billHTML, KIND_LABEL } from './bills.js';
 import { addressHTML, bindAddress, readAddress, pinHelperHTML, bindPinHelper } from './address.js';
 
 const view = () => $('[data-view]');
-let db; let user; let profile; let tz; let studioOk = false; let jobsN = null;
+let db; let user; let profile; let tz; let studioOk = false; let jobsN = null; let chatN = null;
 const IST = 'Asia/Kolkata';
 const tzLabel = (z) => zoneLabel(z === 'Asia/Calcutta' ? IST : z);
 
 const NAV = [
   ['customer-dashboard', 'dashboard.html', 'Overview'], ['customer-bookings', 'bookings.html', 'Bookings'], ['customer-orders', 'orders.html', 'Orders'],
-  ['customer-requests', 'requests.html', 'Commissions & purchases'], ['customer-studio', 'studio.html', 'MY STUDIO'], ['customer-jobs', 'jobs.html', 'Job orders'], ['customer-collaborate', 'collaborate.html', 'Collaborate with CRDC'],
+  ['customer-requests', 'requests.html', 'Commissions & purchases'], ['customer-studio', 'studio.html', 'MY STUDIO'], ['customer-messages', 'messages.html', 'Messages'], ['customer-jobs', 'jobs.html', 'Job orders'], ['customer-collaborate', 'collaborate.html', 'Collaborate with CRDC'],
   ['customer-profile', 'profile.html', 'Profile & documents'],
 ];
 function layout(page, title, inner) {
   view().innerHTML = `<section class="portal-wrap is-ivory"><div class="wrap portal-grid">
     <aside class="portal-nav"><p class="eyebrow">My CRDC</p><p class="portal-name">${esc(profile?.full_name || user?.email || '')}</p>
-      <nav>${NAV.filter(([p]) => (p !== 'customer-studio' || studioOk) && (p !== 'customer-jobs' || jobsN)).map(([p, h, l]) => `<a href="${url('customer/' + h)}" ${p === page ? 'aria-current="page"' : ''}>${esc(l)}${p === 'customer-jobs' && jobsN.waiting ? ` (${jobsN.waiting})` : ''}</a>`).join('')}
+      <nav>${NAV.filter(([p]) => (p !== 'customer-studio' || studioOk) && (p !== 'customer-jobs' || jobsN) && (p !== 'customer-messages' || chatN)).map(([p, h, l]) => `<a href="${url('customer/' + h)}" ${p === page ? 'aria-current="page"' : ''}>${esc(l)}${p === 'customer-jobs' && jobsN.waiting ? ` (${jobsN.waiting})` : p === 'customer-messages' && chatN.unread ? ` (${chatN.unread})` : ''}</a>`).join('')}
       ${profile?.staff_type === 'collaborator' ? `<a href="${url('admin/dashboard.html')}">MY STUDIO</a>` : profile && profile.role !== 'customer' ? `<a href="${url('admin/dashboard.html')}">Administration</a>` : ''}
       <button class="link" data-signout>Sign out</button></nav></aside>
     <div class="portal-main"><h1>${esc(title)}</h1>${page !== 'customer-profile' && !profileComplete(profile) ? `<div class="notice mb-2"><strong>Please complete your profile.</strong> CRDC now asks every account for a full name, date of birth, contact number and education. <a href="${url('customer/profile.html')}?complete=1">Complete it now</a></div>` : ''}<div data-portal>${inner}</div></div>
@@ -607,6 +607,14 @@ async function jobsPage() {
   await jobs(pane());
 }
 
+/* ------------------------------------------------ messages (students) -- */
+async function messagesPage() {
+  layout('customer-messages', 'Messages', '<p class="muted">Loading…</p>');
+  if (!chatN) { pane().innerHTML = `<div class="empty">${profile?.role !== 'customer' ? `Your messages are in the <a href="${url('admin/messages.html')}">administration</a>.` : 'Messages open when you are a student collaborator of CRDC.'}</div>`; return; }
+  const { messages } = await import('./messages.js');
+  await messages(pane(), { admin: false, staff: false });
+}
+
 /* ------------------------------------------- collaboration requests -- */
 const COLLAB = { artist: 'Artist Collaboration', student: 'Student Collaboration' };
 const COLLAB_STATUS = { submitted: 'Under review', more_info: 'More information needed', approved: 'Approved', rejected: 'Not accepted', withdrawn: 'Withdrawn' };
@@ -669,7 +677,7 @@ async function collaboratePage() {
   await draw();
 }
 
-const PAGES = { 'customer-collaborate': collaboratePage, 'customer-studio': studioPage, 'customer-jobs': jobsPage, 'customer-dashboard': dashboard, 'customer-bookings': bookings, 'customer-orders': orders, 'customer-requests': requests, 'customer-profile': profilePage, 'customer-invoice': invoice, 'customer-quotation': quotation };
+const PAGES = { 'customer-collaborate': collaboratePage, 'customer-studio': studioPage, 'customer-jobs': jobsPage, 'customer-messages': messagesPage, 'customer-dashboard': dashboard, 'customer-bookings': bookings, 'customer-orders': orders, 'customer-requests': requests, 'customer-profile': profilePage, 'customer-invoice': invoice, 'customer-quotation': quotation };
 // Print buttons (no inline handlers: the site's Content-Security-Policy forbids them)
 document.addEventListener('click', (e) => { if (e.target.closest?.('[data-print]')) print(); });
 
@@ -687,5 +695,6 @@ export async function render(page) {
   studioOk = profile?.role === 'customer' ? await invoke('students', { action: 'access' }).then((r) => !!r.studio, () => false) : false;
   // Job orders are listed for students, and for anybody who was given one.
   jobsN = profile?.role === 'customer' ? await invoke('jobs', { action: 'count' }).then((r) => (r.takes_part ? r : null), () => null) : null;
+  chatN = profile?.role === 'customer' ? await invoke('team-chat', { action: 'count' }).then((r) => (r.takes_part ? r : null), () => null) : null;   // students write to each other
   await PAGES[page]();
 }

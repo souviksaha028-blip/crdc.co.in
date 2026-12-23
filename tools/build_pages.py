@@ -105,6 +105,7 @@ CUSTOMER = [
     ("requests.html", "customer-requests", "My requests & quotes", "Commission and material requests."),
     ("studio.html", "customer-studio", "MY STUDIO", "Your CRDC student studio."),
     ("jobs.html", "customer-jobs", "Job orders", "The work CRDC gave you."),
+    ("messages.html", "customer-messages", "Messages", "Write to other students and artist collaborators."),
     ("profile.html", "customer-profile", "Profile", "Your profile."),
     ("invoice.html", "customer-invoice", "Invoice", "Invoice."),
 ]
