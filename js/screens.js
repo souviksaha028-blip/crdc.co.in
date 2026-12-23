@@ -45,11 +45,13 @@ export const screenAt = (d, w) => screensOf(d).find((x) => w >= x.range[0] && w 
 
 // ------------------------------------------------------- what is followed --
 /** Places and sizes made on a computer that never reach a phone: a phone keeps its own flow unless it gets its own. */
-export const WIDE_ONLY = ['dx', 'dy', 'w', 'h', 'ml', 'mr', 'wp', 'minw', 'minh', 'span', 'self'];
+export const WIDE_ONLY = ['dx', 'dy', 'w', 'h', 'ml', 'mr', 'wp', 'minw', 'minh', 'span', 'self', 'kb', 'kr'];
 /** One screen's settings over the ones it follows. phone: it follows a computer, so places and sizes are left out. */
 function over(base, mine, phone) {
   const o = { ...base }; if (phone) for (const k of WIDE_ONLY) delete o[k];
   if ('w' in mine) delete o.wp; if ('wp' in mine) delete o.w;   // two ways to say the width: the screen's own wins
+  if (['w', 'h', 'wp', 'minh'].some((k) => k in mine)) { delete o.kb; delete o.kr; }   // its own size: its own space after it
+  if ('mb' in mine) delete o.kb; if ('mr' in mine) delete o.kr;
   if ('self' in mine) { delete o.ml; delete o.mr; } else if ('ml' in mine || 'mr' in mine) delete o.self;
   return { ...o, ...mine };
 }
@@ -59,12 +61,13 @@ function over(base, mine, phone) {
  */
 export function perScreen(e, screens = []) {
   const s = own(e.s); const out = []; const has = (o) => Object.keys(o).some((k) => k !== 'hide');
+  const real = (x) => { for (const k of ['kb', 'kr']) if (!(k in x.style)) delete x.unit[k]; return x; };   // left out by the screen's own size
   const units = (...list) => Object.assign({}, ...list.map(([id, o]) => Object.fromEntries(Object.keys(o).map((k) => [k, id]))));
-  for (const dev of ['t', 'm']) { const o = own(e[dev]); if (has(o)) out.push({ id: dev, range: dev, phone: dev === 'm', style: over(s, o, dev === 'm'), own: o, unit: units(['d', s], [dev, o]) }); }
+  for (const dev of ['t', 'm']) { const o = own(e[dev]); if (has(o)) out.push(real({ id: dev, range: dev, phone: dev === 'm', style: over(s, o, dev === 'm'), own: o, unit: units(['d', s], [dev, o]) })); }
   for (const x of screens) {
     const o = own(e.x?.[x.id]); if (!has(o)) continue;
     const mid = x.band === 'd' ? {} : own(e[x.band]);
-    out.push({ id: x.id, range: x.range, phone: x.band === 'm', style: over(over(s, mid, x.band === 'm'), o, false), own: { ...mid, ...o }, unit: units(['d', s], [x.band, mid], [x.id, o]) });
+    out.push(real({ id: x.id, range: x.range, phone: x.band === 'm', style: over(over(s, mid, x.band === 'm'), o, false), own: { ...mid, ...o }, unit: units(['d', s], [x.band, mid], [x.id, o]) }));
   }
   return out;
 }
@@ -105,7 +108,7 @@ export function unitAt(id, width, screens = []) {
 /** The units as CSS variables. */
 export const unitRule = (screens = []) => `#main { ${[...Object.entries(REF), ...screens.map((x) => [x.id, x.ref])].map(([id, ref]) => `--du-${id}: clamp(${limitOf(id)[0]}px, calc(100vw / ${ref}), ${limitOf(id)[1]}px)`).join('; ')}; }
 ${DEVICE_MQ.m} { #main { --du-d: clamp(${ON_PHONE.lo}px, calc(100vw / ${ON_PHONE.ref}), ${ON_PHONE.hi}px); } }`;
-const KEYS = { 'font-size': ['size'], translate: ['dx', 'dy'], width: ['w'], height: ['h'], padding: ['pad'], 'margin-top': ['mt'], 'margin-right': ['mr'], 'margin-bottom': ['mb'], 'margin-left': ['ml'],
+const KEYS = { 'font-size': ['size'], translate: ['dx', 'dy'], width: ['w'], height: ['h'], padding: ['pad'], 'margin-top': ['mt'], 'margin-right': ['kr', 'mr'], 'margin-bottom': ['kb', 'mb'], 'margin-left': ['ml'],
   'padding-top': ['pt'], 'padding-right': ['pr'], 'padding-bottom': ['pb'], 'padding-left': ['pl'], 'min-width': ['minw'], 'max-width': ['maxw'], 'min-height': ['minh'], 'max-height': ['maxh'], 'border-radius': ['radius'], gap: ['gap'] };
 /** Turns "margin-top: 40px" into a size that follows the screen. unit: whose unit each setting has. Small text keeps its size, so it stays readable. */
 export function fluidDecl(list, unit = {}) {
@@ -113,7 +116,7 @@ export function fluidDecl(list, unit = {}) {
     const i = d.indexOf(':'); const p = d.slice(0, i); const ks = KEYS[p]; if (!ks || !d.includes('px')) return d;
     let n = 0;
     return `${p}:${d.slice(i + 1).replace(/(-?\d+(?:\.\d+)?)px/g, (m, v) => {
-      const u = unit[ks[Math.min(n++, ks.length - 1)]] || 'd'; v = +v;
+      const u = (p.startsWith('margin-') ? unit[ks.find((k) => unit[k])] : unit[ks[Math.min(n++, ks.length - 1)]]) || 'd'; v = +v;
       if (!v) return '0px';
       if (p === 'font-size') return v <= 18 ? m : `max(18px, calc(var(--du-${u}) * ${v}))`;
       return `calc(var(--du-${u}) * ${v})`;

@@ -139,6 +139,7 @@ export async function searchPage(mount, opts = {}) {
 
   const setUrl = () => {
     const p = new URLSearchParams(); if (state.q) p.set('q', state.q); if (state.type) p.set('type', state.type);
+    for (const k of ['design-preview', 'draft-preview']) { const v = new URLSearchParams(location.search).get(k); if (v !== null) p.set(k, v); }   // the Design Studio's previews
     history.replaceState(null, '', location.pathname + (p.toString() ? '?' + p : ''));
     document.title = `${state.q ? `“${state.q}” — ` : ''}Search — CRDC${scope === 'admin' ? ' Admin' : ''}`;
   };

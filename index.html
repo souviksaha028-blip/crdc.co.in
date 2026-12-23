@@ -25,8 +25,11 @@
   <main id="main">
     <!-- OPENING ---------------------------------------------------------- -->
     <section data-sec="opening" class="opening" aria-label="Introduction">
-      <div class="opening-media" data-hero-media>
-        <figure class="is-active"><img src="assets/images/process/relief-closeup-erosion.jpg" alt="Close-up of an eroded marble relief by Souvik Saha" fetchpriority="high"></figure>
+      <!-- Two layers: a main background picture chosen in the Design Studio (js/design.js puts it first in here), and over it the slideshow -->
+      <div class="opening-media">
+        <ds-slides data-hero-media>
+          <figure class="is-active"><img src="assets/images/process/relief-closeup-erosion.jpg" alt="Close-up of an eroded marble relief by Souvik Saha" fetchpriority="high"></figure>
+        </ds-slides>
       </div>
       <p class="opening-caption" data-hero-caption>Marble relief, detail — eroded surface</p>
       <div class="opening-inner">

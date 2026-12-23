@@ -24,10 +24,10 @@ import { openColorPicker, contrast } from './colorpicker.js';
 import { fontChoices } from '../typography.js';
 import { upgradeNames, boxPerScreen, ITEM_TYPES } from '../blocks.js';
 import { screensOf, screenAt, bandOf, followedBy, unitAt, BANDS, MAX_SCREENS } from '../screens.js';
-import { pictures, find as findOnPage, contentPath } from '../pageedit.js';
+import { pictures, find as findOnPage, contentPath, capture, hold } from '../pageedit.js';
 import { putClip, getClip, packItem, packSection, pasteBlock, pasteSection, snapshot, lookOf, wearLook } from './blockkit.js';
 import { setFollow, canMediaHere, field, input, area_, select, check, range, numF, colourBtn, mediaPick, panel, setOpen, box } from './designfields.js';
-import { backgroundFields, sides, borderFields, arrangeFields, limits, addContent, itemList, itemFields, itemPlace, itemName, removeItem, duplicateItem, copySectionParts, readEmbed, onBlockClick, onBlockSelect } from './blocks.js';
+import { backgroundFields, surfaceFields, sides, borderFields, arrangeFields, limits, addContent, itemList, itemFields, itemPlace, itemName, removeItem, duplicateItem, copySectionParts, readEmbed, onBlockClick, onBlockSelect } from './blocks.js';
 
 /**
  * Which page is being designed (?page=…): the homepage, any other public page (js/sitepages.js), or a page created
@@ -81,6 +81,12 @@ function frameHero() {
     const t = (sel) => hero.querySelector(sel)?.dataset.dsOrig ?? hero.querySelector(sel)?.textContent.trim() ?? '';
     return { eyebrow: t('[data-hero-eyebrow]'), title: t('[data-hero-title]'), text: t('[data-hero-lede]') };
   } catch { return {}; }
+}
+/** The picture the page itself has in its heading (js/design.js withOwnPic). */
+function ownPicture() { try { return $('[data-frame]').contentDocument.querySelector('.page-hero')?.dsOwn || null; } catch { return null; } }
+/** One of the site's surfaces, or blank, has its own colour: an earlier choice does not cover it. "Any colour" starts with one. */
+function surfaceChosen(s) {
+  if (s.style.surface === 'color') { if (!s.style.colors?.bg) set(s, 'style.colors.bg', '#ffffff'); } else if (!['own', 'texture'].includes(s.style.surface || '')) { set(s, 'style.colors.bg', undefined); }
 }
 const clone = (v) => JSON.parse(JSON.stringify(v));
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -179,7 +185,7 @@ export async function render() {
   const frame = $('[data-frame]');
   window.addEventListener('message', (e) => {
     if (e.origin !== location.origin || e.source !== frame.contentWindow) return;
-    if (e.data?.type === 'crdc-design-ready') { S.frameReady = true; push(); if (back?.item || back?.top) { setTimeout(() => { if (back.item) toPage(back.item); setTimeout(() => { if (back.top) scrollPage(back.top); back.item = back.top = null; }, 350); }, 350); } }
+    if (e.data?.type === 'crdc-design-ready') { S.frameReady = true; push(); setTimeout(() => { if (S.tab === 'edit' && ownPicture()) draw(); }, 300); if (back?.item || back?.top) { setTimeout(() => { if (back.item) toPage(back.item); setTimeout(() => { if (back.top) scrollPage(back.top); back.item = back.top = null; }, 350); }, 350); } }
     if (e.data?.type === 'crdc-design-select') { S.selected = e.data.id; S.item = null; S.tab = 'edit'; draw(); push(); $('[data-pane]').scrollTop = 0; }
     if (e.data?.type === 'crdc-design-scroll') { SC.top = e.data.top; SC.height = e.data.height; SC.view = e.data.view; if (!SC.drag) thumb(); keepPlace(); return; }
     if (e.data?.type === 'crdc-design-key') { shortcut(e.data.key, e.data.shift); return; }
@@ -681,7 +687,7 @@ async function onPagesClick(t) {
     const v = await pageForm('New page'); if (!v) return true;
     const r = await invoke('pages', { action: 'create', ...v });
     toast(`“${r.page.title}” was created as a draft. Add sections to it, then publish it.`, 'success');
-    location.href = studioUrl(r.page.design); return true;
+    await leave(studioUrl(r.page.design)); return true;
   }
   const copy = t.closest('[data-page-copy]');
   if (copy) {
@@ -689,21 +695,21 @@ async function onPagesClick(t) {
     const r = await invoke('pages', { action: 'duplicate', from: copy.dataset.pageCopy, title: v.title });
     if (v.description) await invoke('pages', { action: 'update', id: r.page.id, description: v.description });
     toast(`“${r.page.title}” was created as a draft with a copy of the published design. What a built-in page shows from its records is not copied.`, 'success');
-    location.href = studioUrl(r.page.design); return true;
+    await leave(studioUrl(r.page.design)); return true;
   }
   const ren = t.closest('[data-page-rename]');
   if (ren) {
     const page = S.pages.pages.find((x) => x.id === ren.dataset.pageRename);
     const v = await pageForm(`Rename “${page.title}”`, page); if (!v) return true;
     await invoke('pages', { action: 'update', id: page.id, ...v });
-    if (`page:${page.slug}` === PAGE) { location.reload(); return true; }
+    if (`page:${page.slug}` === PAGE) { await leave(location.href); return true; }
     await reloadPages(); toast('Saved.', 'success'); return true;
   }
   const st = t.closest('[data-page-status]');
   if (st) {
     const r = await invoke('pages', { action: 'update', id: st.dataset.pageStatus, status: st.dataset.to });
     toast(r.page.status === 'published' ? `“${r.page.title}” is published at ${r.page.href}. Its design is published with the Publish button. To show it in the menu, add it in Site structure.` : `“${r.page.title}” is a draft again: visitors no longer see it.`, 'success');
-    if (`page:${r.page.slug}` === PAGE) { location.reload(); return true; }
+    if (`page:${r.page.slug}` === PAGE) { await leave(location.href); return true; }
     await reloadPages(); return true;
   }
   const del = t.closest('[data-page-delete]');
@@ -789,7 +795,7 @@ function editPane() {
   const canvas = s.type === 'canvas';
   const parts = {
     layout: layoutFields(s) + (canvas ? '' : arrangeFields(B, o, other ? followedBox() : {})) + limits(B, o, true),
-    background: backgroundFields('style.bg', st.bg || {}, field('Surface', select('style.surface', st.surface || '', SURFACES)) + colourBtn('style.colors.bg', colors.bg, 'Background colour')),
+    background: backgroundFields('style.bg', st.bg || {}, surfaceFields(st, SURFACES), { opening: HOME && s.key === 'opening', own: s.key === 'hero' ? ownPicture() : null }),
     content: contentFields(s) + (canvas || ro ? '' : addContent('Goes into this section.') + templateAdd()) + (ro ? '' : itemList(added)),
     type: `<div class="cp-fields">${SECTION_COLORS.filter(([k]) => k !== 'bg').map(([k, l]) => colourBtn(`style.colors.${k}`, colors[k], l)).join('')}</div>${contrastNotes(colors)}
       ${field('Headings', select('style.heading_font', st.heading_font || '', FONTS()))}${field('Text', select('style.body_font', st.body_font || '', FONTS()))}
@@ -1024,7 +1030,8 @@ function wire() {
       }
       const rs = t.closest('[data-restore]'); if (rs) { const s = S.removed.splice(+rs.dataset.restore, 1)[0]; S.work.sections.push(s); S.selected = s.id; return changed({ redraw: true, scroll: true }); }
       // ----- section editor
-      const clr = t.closest('[data-clear]'); if (clr) { set(target(clr.dataset.clear), path(clr.dataset.clear), undefined); return changed({ redraw: true }); }
+      const clr = t.closest('[data-clear]'); if (clr) { set(target(clr.dataset.clear), path(clr.dataset.clear), undefined); if (clr.dataset.clear === 'style.bg.image' && ownPicture()) set(sec(), 'style.bg.own', false); return changed({ redraw: true }); }
+      const op = t.closest('[data-own-pic]'); if (op) { set(sec(), 'style.bg.image', undefined); set(sec(), 'style.bg.own', op.dataset.ownPic === 'on' ? undefined : false); return changed({ redraw: true }); }
       if (t.closest('[data-btn-add]')) { const c = sec().content; c.buttons = [...(c.buttons || []), { label: 'Read more', href: 'pages/about/about.html', style: 'solid' }]; return changed({ redraw: true }); }
       const brm = t.closest('[data-btn-rm]'); if (brm) { sec().content.buttons.splice(+brm.dataset.btnRm, 1); return changed({ redraw: true }); }
       if (t.closest('[data-canvas-open]')) {
@@ -1098,8 +1105,11 @@ function wire() {
     if (k.endsWith('.pos') || k.endsWith('.pos_mobile')) { if (v === 'custom') v = '50% 50%'; set(target(k), path(k), v); return changed({ redraw: true }); }
     if (/^style\.(box|x\.)/.test(k) && !k.endsWith('.fluid')) newBox();
     set(target(k), path(k), v);
+    if (k === 'style.surface') surfaceChosen(sec());
+    if (SIZES.test(k)) keepOthers(k.slice(5, k.lastIndexOf('.')));
+    else if (/^edit\..*\.m[br]$/.test(k)) set(target(k), path(k).replace(/m([br])$/, 'k$1'), undefined);   // a margin of the person's own
     if (k === 'content.source') { delete sec().content.ref; return changed({ redraw: true }); }
-    if (el.tagName === 'SELECT' || el.type === 'checkbox') return changed({ redraw: k === 'style.surface' ? false : el.type !== 'checkbox' || /\.(lock|overlap|fluid|new_tab)$/.test(k) });
+    if (el.tagName === 'SELECT' || el.type === 'checkbox') return changed({ redraw: el.type !== 'checkbox' || /\.(lock|overlap|fluid|new_tab|through|pic_on|shade)$/.test(k) });
     changed();
   });
   root.addEventListener('change', (e) => {
@@ -1107,7 +1117,7 @@ function wire() {
     if (e.target.matches('[data-width]')) return setWidth(e.target.value);
     if (e.target.matches('[data-sec-lock]')) { sec().locked = e.target.checked; changed({ redraw: true }); return; }
     if (e.target.matches('[data-lock-theme]')) { S.work.lock_theme = e.target.checked; changed(); }
-    if (e.target.dataset.num !== undefined) draw();   // show the "default" link and units
+    if (e.target.dataset.num !== undefined || (e.target.dataset.url !== undefined && e.target.checkValidity())) draw();   // show the "default" link and units, or what belongs to a pasted picture
   });
   root.addEventListener('toggle', (e) => { const g = e.target.closest?.('[data-acc]'); if (g && e.target === g) setOpen(g.dataset.acc, g.open); }, true);
   document.addEventListener('keydown', (e) => {
@@ -1165,6 +1175,26 @@ function curEdit(create = false) {
   let e = S.work.edits.find((x) => x.sec === t.sec && x.sel === t.sel);
   if (!e && create) { e = { sec: t.sec, sel: t.sel, s: { fluid: true }, m: {} }; if (t.one) e.one = true; S.work.edits.push(e); }
   return e;
+}
+/** A new size leaves the other elements where they are (js/pageedit.js, hold): the space after the element makes up for it. */
+const SIZES = /^edit\..*\.(w|h|wp|minw|maxw|minh|maxh|pad|p[trbl]|bw)$/;
+let holding = null;
+function keepOthers(at) {
+  if ((at === 's' && bandOf(S.width) === 'm') || (S.allLike && S.item?.count > 1)) return;
+  const doc = $('[data-frame]').contentDocument; const el = findOnPage({ sec: S.item.sec, sel: S.item.one }, doc); if (!el) return;
+  if (holding && holding.el !== el) return;
+  holding ||= { el, cap: capture(el) }; clearTimeout(holding.timer);
+  const e = curEdit(true); const width = S.width; const { cap } = holding;
+  holding.timer = setTimeout(() => { holding = null; if (S.width !== width || !el.isConnected) return; putKept(e, at, hold(el, cap)); changed(); }, 160);
+}
+function putKept(e, at, r) {
+  if (!r) return; const u = e.s.fluid ? unitAt(at === 's' ? 'd' : at.replace('x.', ''), S.width, myScreens()) : 1; const o = get(e, at) || {};
+  const sized = ['w', 'h', 'wp', 'minw', 'maxw', 'minh', 'maxh', 'pad', 'pt', 'pr', 'pb', 'pl', 'bw'].some((k) => o[k] !== undefined);
+  for (const [k, m] of [['kb', 'mb'], ['kr', 'mr']]) {
+    if (!sized) set(e, `${at}.${k}`, undefined);
+    else if (r[k] !== null) set(e, `${at}.${k}`, Math.round(r[k] / u * 100) / 100);
+    else if (at !== 's' && o[k] === undefined && e.s[k] !== undefined) set(e, `${at}.${k}`, Math.round(r[m] / u * 100) / 100);
+  }
 }
 /** A section's box set for the first time adjusts to the screen; older ones stay as they were made. */
 function newBox() { const st = sec()?.style; if (st && !st.box) st.box = { fluid: true }; }
@@ -1340,7 +1370,7 @@ function onPage(m) {
   // the page speaks in pixels of the previewed screen; what adjusts to the screen is kept in the pixels of its own screen
   const u = e.s.fluid ? unitAt(at === 's' ? 'd' : placeKey(), S.width, myScreens()) : 1; const px = (v) => Math.round(v / u);
   if (m.type === 'crdc-design-move') { put('dx', px(m.dx) || (at === 's' ? undefined : 0)); put('dy', px(m.dy) || (at === 's' ? undefined : 0)); }
-  if (m.type === 'crdc-design-size') { put('w', px(m.w)); if (m.h) put(it?.type === 'box' ? 'minh' : 'h', px(m.h)); }
+  if (m.type === 'crdc-design-size') { if (m.dx !== undefined) { put('dx', px(m.dx) || (at === 's' ? undefined : 0)); put('dy', px(m.dy) || (at === 's' ? undefined : 0)); } if (m.w) put('w', px(m.w)); if (m.h) put(it?.type === 'box' ? 'minh' : 'h', px(m.h)); putKept(e, at, m.keep); }
   if (m.type === 'crdc-design-text') { if (S.allLike && S.item.count > 1) return toast('Choose “Only this one” to rewrite a single text.'); e.text = m.text; e.one = true; }
   if (m.type === 'crdc-design-hide') hideItem();
   changed({ redraw: S.tab === 'item' });
@@ -1348,7 +1378,7 @@ function onPage(m) {
 
 function itemPane() {
   const it = S.item;
-  if (!it) return '<p class="small muted">Click any heading, text, picture, button or card on the page to choose it. Then drag it to move it, drag its corner to resize it, or double-click a text to rewrite it.</p>';
+  if (!it) return '<p class="small muted">Click any heading, text, picture, button or card on the page to choose it. Then drag it to move it, drag its handles to resize it, or double-click a text to rewrite it.</p>';
   const s = S.work.sections.find((x) => x.id === it.sec);
   const e = curEdit(false) || { s: {}, m: {} };
   const ro = !itemEditable();
@@ -1440,6 +1470,7 @@ async function pickColour(btn) {
     onSavePalette: themeEditable() ? (c) => { if (!S.work.palettes.length) S.work.palettes.push({ name: 'Palette 1', colors: [] }); const p = S.work.palettes.at(-1); if (!p.colors.includes(c) && p.colors.length < 16) p.colors.push(c); } : null,
   });
   if (picked === null) set(obj, k, before); else set(obj, k, picked || undefined);
+  if (picked && k === 'style.colors.bg' && !['own', 'texture'].includes(obj.style.surface)) obj.style.surface = 'color';
   changed({ redraw: true });
 }
 
@@ -1449,10 +1480,20 @@ async function upload(k, kind) {
   const res = await pickAndUpload(kind === 'video' ? 'video/*' : 'image/*', { section: 'design' });
   const r = res[0]; if (!r) return;
   set(target(k), k, local(r.url));
+  if (k === 'style.surf.src' && !get(sec(), 'style.surf.text') && await isDarkPicture(r.url)) set(sec(), 'style.surf.text', 'light');
   if (kind === 'image' && k === 'content.src' && r.alt && !sec().content.alt) sec().content.alt = r.alt;
   if (kind === 'video' && r.poster && k.endsWith('src')) { const at = k.slice(0, -3); const o = target(k); if (!get(o, `${at}poster`)) set(o, `${at}poster`, local(r.poster)); }
   if (kind === 'image' && k === 'item.src' && r.alt && !curItem().alt) curItem().alt = r.alt;
   changed({ redraw: true });
+}
+/** Is a picture dark on the whole? Then words on it start light (the person can change it). */
+async function isDarkPicture(src) {
+  try {
+    const im = new Image(); im.src = url(src); await im.decode();
+    const c = document.createElement('canvas'); c.width = c.height = 16; const x = c.getContext('2d'); x.drawImage(im, 0, 0, 16, 16);
+    const d = x.getImageData(0, 0, 16, 16).data; let sum = 0; for (let i = 0; i < d.length; i += 4) sum += 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+    return sum / 256 < 130;
+  } catch { return false; }
 }
 async function reedit(k) {
   const { editExisting } = await import('../editor/media.js');

@@ -59,6 +59,9 @@ export function posField(k, v, label) {
     + (v && !named ? `<div class="ds-xy" data-xy="${k}">X <input type="range" min="0" max="100" value="${parseInt(v, 10)}" data-x aria-label="${esc(label)}: across"> Y <input type="range" min="0" max="100" value="${parseInt(v.split(' ')[1], 10)}" data-y aria-label="${esc(label)}: down"></div>` : '');
 }
 
+/** A slider that always shows its number, also while it has no value of its own (def). */
+export const rangeNow = (k, v, lo, hi, step, unit, label, def) => range(k, typeof v === 'number' ? v : def, lo, hi, step, unit, label, def).replace(/<button type="button" class="link small"[^]*?<\/button>/, '');
+
 // ------------------------------------------------- the panel's groups --
 /** The ten groups of a section's or an element's panel, in the order the person asked for (block editing, part H). */
 export const PANEL = [['layout', 'Layout'], ['background', 'Background'], ['content', 'Content'], ['type', 'Typography'], ['media', 'Images and media'], ['border', 'Borders and shadows'],

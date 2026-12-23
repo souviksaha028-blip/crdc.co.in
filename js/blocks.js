@@ -75,18 +75,36 @@ export function gradientCss(g) {
 export const layerReady = (l) => !!l && !l.hide && ({ color: () => col(l.color), gradient: () => gradientCss(l), image: () => safeUrl(l.src), texture: () => l.texture in TEXTURES, video: () => safeUrl(l.src), slideshow: () => (l.slides || []).some((s) => safeUrl(s?.src)) }[l.type]?.());
 const layersOf = (bg) => (Array.isArray(bg?.layers) ? bg.layers.slice(0, MAX_LAYERS) : []);
 
+/**
+ * The main picture and a slideshow over it (the homepage's opening, or a slideshow among the layers).
+ *   pic_on   false = the picture is kept, but not shown
+ *   through  true/false = seen through the slideshow or not; without a value the opening shows it, and a slideshow
+ *            layer shows it only when that layer is see-through itself
+ *   mix      how the slideshow is laid over the picture. Mixing (not fading) keeps the slideshow at full strength:
+ *            where the picture is at 0% or missing, the slideshow looks exactly as it does alone.
+ */
+export const MIXES = [['overlay', 'Balanced'], ['screen', 'Lighter'], ['multiply', 'Darker'], ['soft-light', 'Gentle'], ['luminosity', 'Only the background picture’s colours']];
+const slideLayers = (bg) => layersOf(bg).filter((l) => l.type === 'slideshow' && layerReady(l));
+const seeThrough = (l) => !!l.blend || (num(l.opacity, 0, 100) ?? 100) < 100;
+export const isThrough = (bg = {}, opening = false) => (typeof bg?.through === 'boolean' ? bg.through : opening || slideLayers(bg).some(seeThrough));
+/** Is the main picture drawn? */
+export const picShown = (bg = {}, opening = false) => !!(safeUrl(bg?.image) || safeUrl(bg?.image_mobile)) && bg.pic_on !== false && (isThrough(bg, opening) || !(opening || slideLayers(bg).length));
+const mixOf = (bg) => pick(bg.mix, MIXES.map(([k]) => k), 'overlay');
+
 /** The parts a design could always have: picture, overlay colour, gradient. */
 export const hasMainBg = (bg = {}) => !!(safeUrl(bg?.image) || safeUrl(bg?.image_mobile) || col(bg?.overlay) || (bg?.gradient && col(bg.gradient.from) && col(bg.gradient.to)));
 export const hasBg = (bg = {}) => hasMainBg(bg) || layersOf(bg).some(layerReady);
 
-/** CSS of a background; sel is the block that holds the <ds-bg>. */
-export function bgRules(sel, bg = {}) {
-  const r = [];
+/** CSS of a background; sel is the block that holds the <ds-bg>. opening: the picture lies under the opening's slideshow. */
+export function bgRules(sel, bg = {}, { opening = false } = {}) {
+  const r = []; const shown = picShown(bg, opening);
+  const pic = opening ? `${sel} > .opening-media > .ds-under > .ds-bg-img` : `${sel} > .ds-bg > .ds-bg-img`;
   const img = safeUrl(bg.image); const imgM = safeUrl(bg.image_mobile);
   const filt = filterOf(bg); const blur = num(bg.blur, 0, 30) || 0;
-  if (img || imgM) {
-    r.push(`${sel} > .ds-bg > .ds-bg-img { background-image: url("${url(img || imgM)}"); background-position: ${pos(bg.pos) || 'center'}; background-size: ${bgSize(bg)}; background-repeat: ${pick(bg.repeat, REPEATS.map(([k]) => k), 'no-repeat')};${filt ? ` filter: ${filt};` : ''}${num(bg.opacity, 0, 100) !== null ? ` opacity: ${num(bg.opacity, 0, 100) / 100};` : ''}${blur ? ` inset: -${blur * 2}px;` : ''}${bg.fixed ? ' background-attachment: fixed;' : ''} }`);
-    if (imgM || pos(bg.pos_mobile)) r.push(`@media (max-width: 700px) { ${sel} > .ds-bg > .ds-bg-img { ${imgM ? `background-image: url("${url(imgM)}");` : ''}${pos(bg.pos_mobile) ? ` background-position: ${pos(bg.pos_mobile)};` : ''} background-attachment: scroll; } }`);
+  if (shown) {
+    if (opening) r.push(`${sel} > .opening-media > ds-slides { mix-blend-mode: ${mixOf(bg)}; }`);
+    r.push(`${pic} { background-image: url("${url(img || imgM)}"); background-position: ${pos(bg.pos) || 'center'}; background-size: ${bgSize(bg)}; background-repeat: ${pick(bg.repeat, REPEATS.map(([k]) => k), 'no-repeat')};${filt ? ` filter: ${filt};` : ''}${num(bg.opacity, 0, 100) !== null ? ` opacity: ${num(bg.opacity, 0, 100) / 100};` : ''}${blur ? ` inset: -${blur * 2}px;` : ''}${bg.fixed ? ' background-attachment: fixed;' : ''} }`);
+    if (imgM || pos(bg.pos_mobile)) r.push(`@media (max-width: 700px) { ${pic} { ${imgM ? `background-image: url("${url(imgM)}");` : ''}${pos(bg.pos_mobile) ? ` background-position: ${pos(bg.pos_mobile)};` : ''} background-attachment: scroll; } }`);
   }
   const ov = col(bg.overlay); const g = gradientCss(bg.gradient);
   if (ov || g) r.push(`${sel} > .ds-bg > .ds-bg-ov { background-image: ${[g, ov ? `linear-gradient(${ov}, ${ov})` : ''].filter(Boolean).join(', ')}; }`);
@@ -96,6 +114,7 @@ export function bgRules(sel, bg = {}) {
     const d = [];
     if (num(l.opacity, 0, 100) !== null) d.push(`opacity: ${num(l.opacity, 0, 100) / 100};`);
     if (l.blend && l.blend !== 'normal' && BLENDS.some(([k]) => k === l.blend)) d.push(`mix-blend-mode: ${l.blend};`);
+    else if (l.type === 'slideshow' && !opening && shown && bg.through === true && !seeThrough(l)) d.push(`mix-blend-mode: ${mixOf(bg)};`);
     if (l.type === 'color') d.push(`background-color: ${col(l.color)};`);
     if (l.type === 'gradient') d.push(`background-image: ${gradientCss(l)};`);
     if (l.type === 'texture') d.push(textureDecl(l));
@@ -148,6 +167,55 @@ export function bgElement(bg = {}, { preview = false } = {}) {
   });
   return el;
 }
+/** The main picture of the homepage's opening, under its slideshow. Only this layer is added or taken away: the slideshow goes on. */
+export function putUnder(sec, bg = {}) {
+  const box = sec.querySelector(':scope > .opening-media'); if (!box || !picShown(bg, true)) return;
+  const el = document.createElement('ds-under'); el.className = 'ds-under'; el.setAttribute('aria-hidden', 'true');
+  el.innerHTML = '<div class="ds-bg-img"></div>';
+  box.prepend(el);
+}
+// ============================================================ surface ==
+/*
+   What a section stands on, under every background layer and picture (style.surface):
+     ''        as the page was designed          blank    nothing: the page's own colour shows through
+     color     any colour (style.colors.bg)      texture  a built-in texture    own   an uploaded texture
+     marble, ivory, parchment, dark, lapis       the site's own surfaces
+   style.surf: { src, fit: 'cover' or tiles, size (px, one tile), texture, color, scale, opacity, text: 'light' | 'dark' }
+*/
+const SITE_SURFACES = { marble: '--marble', ivory: '--ivory', parchment: '--parchment', dark: '--midnight', lapis: '--lapis' };
+const surfDrawn = (st = {}) => (st.surface === 'own' && !!safeUrl(st.surf?.src)) || (st.surface === 'texture' && (st.surf?.texture || 'grain') in TEXTURES);
+/** Is this colour a dark one (so words on it should be light)? */
+export function isDarkColour(c) {
+  const h = /^#([0-9a-f]{6})/i.exec(c || '')?.[1]; if (!h) return false;
+  const [r, g, b] = [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16));
+  return (0.299 * r + 0.587 * g + 0.114 * b) < 130;
+}
+/** Light words, dark words, or '' = as the surface asks for. */
+export function surfaceWords(st = {}) {
+  if (!['blank', 'color', 'texture', 'own'].includes(st.surface)) return '';
+  if (['light', 'dark'].includes(st.surf?.text)) return st.surf.text;
+  return ['color', 'texture'].includes(st.surface) && col(st.colors?.bg) && !st.colors?.text ? (isDarkColour(st.colors.bg) ? 'light' : 'dark') : '';
+}
+export function surfaceRules(sel, st = {}, { hero = false } = {}) {
+  const r = []; const f = st.surf || {};
+  if (st.surface === 'blank') r.push(`${sel} { background: none; }`);
+  if (hero && SITE_SURFACES[st.surface]) r.push(`${sel} { background-color: var(${SITE_SURFACES[st.surface]}); }`);   // a heading with a picture has a dark ground of its own
+  if (surfaceWords(st) === 'dark' && (hero ? f.text === 'dark' : true)) r.push(`${sel} { color: var(--ink); --fg: var(--ink); --muted: var(--ink-soft); --line: rgba(27, 29, 38, .16); --accent: var(--ultramarine); }`);
+  // "Page content" can hold several sections with a ground of their own: they stand on the chosen surface too
+  if (st.surface && !hero) r.push(`${sel} > section, ${sel} > .section { background: none; color: inherit; --bg: inherit; --fg: inherit; --muted: inherit; --line: inherit; --accent: inherit; }`);
+  if (surfDrawn(st)) {
+    const op = num(f.opacity, 0, 100); const s = `${sel} > .ds-surf`;
+    r.push(st.surface === 'own'
+      ? `${s} { background-image: url("${url(safeUrl(f.src))}"); ${f.fit === 'cover' ? 'background-size: cover; background-position: center; background-repeat: no-repeat;' : `background-size: ${num(f.size, 20, 2000) ?? 400}px auto; background-repeat: repeat;`}${op !== null ? ` opacity: ${op / 100};` : ''} }`
+      : `${s} { ${textureDecl({ texture: f.texture || 'grain', color: f.color, scale: f.scale })} opacity: ${(op ?? 25) / 100}; }`);
+  }
+  return r;
+}
+export function putSurface(sec, st = {}) {
+  if (!surfDrawn(st)) return;
+  const el = document.createElement('ds-surf'); el.className = 'ds-surf'; el.setAttribute('aria-hidden', 'true');
+  sec.prepend(el); sec.classList.add('ds-has-bg');
+}
 /** Put a background into a block, between its children, so rules for its first and last child still hold. */
 function putBg(el, bg, opts) {
   const kids = [...el.children].filter((c) => c.tagName !== 'DS-ITEM');
@@ -184,6 +252,7 @@ export function wideDecl(s = {}) {
   const o = [];
   if (['left', 'center', 'right'].includes(s.self)) o.push(`margin-left: ${s.self === 'left' ? '0' : 'auto'}`, `margin-right: ${s.self === 'right' ? '0' : 'auto'}`, `justify-self: ${{ left: 'start', center: 'center', right: 'end' }[s.self]}`);
   for (const [k, p] of [['ml', 'margin-left'], ['mr', 'margin-right']]) if (num(s[k], -500, 500) !== null) o.push(`${p}: ${num(s[k], -500, 500)}px`);
+  for (const [k, p] of [['kb', 'margin-bottom'], ['kr', 'margin-right']]) if (num(s[k], -4000, 4000) !== null) o.push(`${p}: ${num(s[k], -4000, 4000)}px`);   // resized: what stands around it keeps its place
   if (num(s.wp, 5, 100) !== null) o.push(`width: ${num(s.wp, 5, 100)}%`);
   if (num(s.minw, 0, 4000) !== null) o.push(`min-width: ${num(s.minw, 0, 4000)}px`);
   if (num(s.minh, 0, 4000) !== null) o.push(`min-height: ${num(s.minh, 0, 4000)}px`);
@@ -361,15 +430,18 @@ export function blockDrawer(main, d, { preview = false, safeSelector }) {
   };
 }
 export function resetBlocks(main) {
-  $$('ds-item', main).forEach((el) => el.remove());
+  $$('ds-item, ds-under, ds-surf', main).forEach((el) => el.remove());
   $$('.ds-blk, .ds-rel', main).forEach((el) => el.classList.remove('ds-blk', 'ds-rel'));
 }
 
+const OLD_SLIDE = /^div\.opening-media(?::nth-of-type\(\d+\))? > figure/;
 /**
  * Designs saved before Phase 4 drew a section's background as a <div> at its start, so on such a section
  * "div:nth-of-type(2)" meant the page's first div. The background is no longer counted: those names go down by one.
  */
 export function upgradeNames(d) {
+  // The opening's slides are now inside <ds-slides>: a picture of it that was chosen before keeps its look.
+  if (d?.edits?.some?.((e) => OLD_SLIDE.test(e?.sel))) d = { ...d, edits: d.edits.map((e) => (OLD_SLIDE.test(e?.sel) ? { ...e, sel: e.sel.replace(OLD_SLIDE, 'div.opening-media > ds-slides > figure') } : e)) };
   if (!d || d.v === 2) return d;
   const withBg = new Set((d.sections || []).filter((s) => hasMainBg(s.style?.bg)).map((s) => s.id));
   const edits = (Array.isArray(d.edits) ? d.edits : []).map((e) => (withBg.has(e?.sec) && typeof e.sel === 'string'

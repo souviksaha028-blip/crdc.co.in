@@ -9,7 +9,7 @@
 
      click          choose a heading, text, picture, button, card…
      drag           move it (the chosen item, or its outline)
-     corner handle  make it wider / narrower (pictures: also taller)
+     handles        on the sides and corners: wider / narrower (pictures and blocks: also taller); the other side stays
      double-click   rewrite a text in place (Enter or click away to keep it, Esc to cancel)
      arrow keys     nudge by 1 px (Shift: 10 px)
      while moving   guides show when its edges or centre line up with another element or the
@@ -53,7 +53,10 @@ export function start({ post }) {
     .pe-hover { position: absolute; z-index: 2147482999; pointer-events: none; outline: 1px dashed #2f6fdf; outline-offset: 1px; }
     .pe-tag { position: absolute; left: -2px; top: -22px; background: #2f6fdf; color: #fff; font: 600 11px/1 system-ui, sans-serif; padding: 4px 6px; border-radius: 2px; white-space: nowrap; }
     .pe-box.is-low .pe-tag { top: auto; bottom: -22px; }
-    .pe-handle { position: absolute; right: -8px; bottom: -8px; width: 14px; height: 14px; background: #fff; border: 2px solid #2f6fdf; border-radius: 2px; pointer-events: auto; cursor: nwse-resize; touch-action: none; }
+    .pe-handle { position: absolute; left: calc(var(--x) * 50% + 50%); top: calc(var(--y) * 50% + 50%); width: 14px; height: 14px; margin: -7px 0 0 -7px; box-sizing: border-box; background: #fff; border: 2px solid #2f6fdf; border-radius: 2px; pointer-events: auto; touch-action: none; }
+    .pe-handle::after { content: ''; position: absolute; inset: -4px; }
+    @media (pointer: coarse) { .pe-handle { width: 18px; height: 18px; margin: -9px 0 0 -9px; } .pe-handle::after { inset: -11px; } }
+    .pe-box:not(.is-tall) .pe-handle.is-tall, .pe-box.is-thin .pe-handle.is-side, .pe-box.is-short .pe-handle.is-mid { display: none; }
     .ds-preview [data-ds] { cursor: default; }
     .ds-preview [data-ds]:hover { outline: none; }
     .ds-preview [data-ds-selected] { outline: 1px dashed rgba(176, 147, 90, .7) !important; outline-offset: -1px; }
@@ -73,7 +76,7 @@ export function start({ post }) {
   `;
   document.head.appendChild(css);
   const box = document.createElement('div'); box.className = 'pe-box'; box.hidden = true;
-  box.innerHTML = '<span class="pe-tag"></span><span class="pe-handle" data-pe-handle title="Drag to resize"></span>';
+  box.innerHTML = '<span class="pe-tag"></span>' + HANDLES.map(([x, y, c]) => `<span class="pe-handle ${y && !(x > 0 && y > 0) ? 'is-tall' : ''} ${x < 0 || y < 0 ? 'is-side' : ''} ${!x || !y ? 'is-mid' : ''}" style="--x:${x};--y:${y};cursor:${c}-resize" data-pe-handle="${x},${y}" title="Drag to resize"></span>`).join('');
   const hov = document.createElement('div'); hov.className = 'pe-hover'; hov.hidden = true;
   const marks = document.createElement('div'); marks.className = 'pe-marks';   // guides, distances and lock badges
   document.body.append(box, hov, marks);
@@ -181,7 +184,7 @@ function onChoose(e) {
   if (m.sel) choose(find(m), true);
 }
 /** The pictures and videos of a section that can be chosen (not its background). */
-export const pictures = (sec, doc = document) => [...doc.querySelectorAll(`[data-ds="${CSS.escape(sec)}"] :is(img, video)`)].filter((x) => !x.closest('ds-bg, [hidden]')).map((x) => x.closest('ds-item') || x).filter((x, i, a) => a.indexOf(x) === i);
+export const pictures = (sec, doc = document) => [...doc.querySelectorAll(`[data-ds="${CSS.escape(sec)}"] :is(img, video)`)].filter((x) => !x.closest('ds-bg, [hidden], .ds-own-off > .hero-img')).map((x) => x.closest('ds-item') || x).filter((x, i, a) => a.indexOf(x) === i);
 
 // --------------------------------------------------------------- naming --
 const sectionOf = (el) => el.closest('[data-ds]');
@@ -264,7 +267,8 @@ function onDown(e) {
   if (e.target.closest('[data-pe-handle]') && state.sel && !locked(state.sel)) {
     e.preventDefault(); e.stopPropagation();
     const r = state.sel.getBoundingClientRect();
-    state.drag = { mode: 'size', x: e.clientX, y: e.clientY, w: r.width, h: r.height, id: e.pointerId, ...snapInfo(state.sel) };
+    const [hx, hy] = e.target.closest('[data-pe-handle]').dataset.peHandle.split(',').map(Number);
+    state.drag = { mode: 'size', x: e.clientX, y: e.clientY, w: r.width, h: r.height, id: e.pointerId, side: { x: hx, y: tall(state.sel) ? hy : 0 }, cap: capture(state.sel), from: [r.left, r.top], base: [cur('dx'), cur('dy')], dx: 0, dy: 0, ...snapInfo(state.sel) };
     return;
   }
   const el = pickable(e.target);
@@ -291,17 +295,23 @@ function onMove(e) {
   if (d.mode === 'move') {
     if (d.still || (!d.moved && Math.abs(dx) + Math.abs(dy) < (e.pointerType === 'touch' ? 10 : 4))) return;
     d.moved = true;
-    const g = guides(d, dx, dy, false);
+    const g = guides(d, dx, dy, null);
     d.dx = dx + g.ax; d.dy = dy + g.ay;
     state.sel.style.setProperty('translate', `${d.base[0] + d.dx}px ${d.base[1] + d.dy}px`);
   } else {
     d.moved = true;
-    const g = guides(d, dx, dy, true);
-    d.nw = Math.max(10, Math.round(d.w + dx + g.ax)); d.nh = Math.max(10, Math.round(d.h + dy + g.ay));
-    state.sel.style.width = `${d.nw}px`; state.sel.style.maxWidth = 'none';
-    if (tall(state.sel)) state.sel.style.height = `${d.nh}px`;
+    const g = guides(d, dx, dy, d.side); const st = state.sel.style;
+    if (d.side.x) { d.nw = Math.max(10, Math.round(d.w + d.side.x * (dx + g.ax))); st.width = `${d.nw}px`; st.maxWidth = 'none'; }
+    if (d.side.y) { d.nh = Math.max(10, Math.round(d.h + d.side.y * (dy + g.ay))); st.height = `${d.nh}px`; }
+    stay(d);
   }
   place();
+}
+/** While resizing: the opposite side stays where it was, also when the page centres the element. */
+function stay(d) {
+  const st = state.sel.style; st.setProperty('translate', `${d.base[0]}px ${d.base[1]}px`); const r = state.sel.getBoundingClientRect();
+  d.dx = Math.round(d.from[0] + (d.side.x < 0 ? d.w - r.width : 0) - r.left); d.dy = Math.round(d.from[1] + (d.side.y < 0 ? d.h - r.height : 0) - r.top);
+  if (d.dx || d.dy) st.setProperty('translate', `${d.base[0] + d.dx}px ${d.base[1] + d.dy}px`);
 }
 /** Resizing changes the height too: pictures, videos, shapes and the like (a block gets it as its smallest height). */
 const tall = (el) => el.tagName === 'IMG' || el.tagName === 'VIDEO' || (isItem(el) && !['heading', 'text', 'link', 'button'].includes(itemType(el)));
@@ -319,7 +329,11 @@ function onUp(e) {
   if (!d.moved) { if (d.inside) choose(d.inside, false); return; }
   const el = state.sel;
   if (d.mode === 'move') state.post({ type: 'crdc-design-move', dx: Math.round(d.base[0] + d.dx), dy: Math.round(d.base[1] + d.dy) });
-  else state.post({ type: 'crdc-design-size', w: d.nw, h: tall(el) ? d.nh : undefined });
+  else {
+    el.style.setProperty('translate', `${d.base[0]}px ${d.base[1]}px`);
+    const keep = hold(el, d.cap); stay(d);   // first the space around it, then its own place in it
+    state.post({ type: 'crdc-design-size', w: d.nw, h: d.nh, keep, ...(d.dx || d.dy ? { dx: Math.round(d.base[0] + d.dx), dy: Math.round(d.base[1] + d.dy) } : {}) });
+  }
   // The studio sends the design back; until then keep what was dragged.
   setTimeout(() => { el.style.removeProperty('translate'); el.style.removeProperty('width'); el.style.removeProperty('max-width'); el.style.removeProperty('height'); place(); }, 600);
 }
@@ -386,6 +400,35 @@ const docRect = (el) => { const r = el.getBoundingClientRect(); return { l: r.le
  * When a drag starts: where the element is, and the edges and centres it can line up with: the other elements in
  * its section that can be chosen (not the ones inside it or around it) and the section itself.
  */
+/*
+ * Changing the size of one element must not move the others: where they stand is noted before (capture), and after the
+ * change the space after the element is set so that they stand there again (hold). The studio uses both too, for
+ * sizes that are typed.
+ */
+const boxOf = (x) => { const w = x.ownerDocument.defaultView; const r = x.getBoundingClientRect(); return [r.left + w.scrollX, r.top + w.scrollY, r.width, r.height]; };
+export function capture(el) {
+  const sec = el.closest('[data-ds]'); const w = el.ownerDocument.defaultView; el.style.transition = 'none';
+  const others = sec ? [...sec.querySelectorAll('*')].filter((x) => !x.contains(el) && !el.contains(x) && !x.closest('ds-bg, svg') && x.getClientRects().length).slice(0, 400) : [];
+  return { size: boxOf(el), mb: parseFloat(w.getComputedStyle(el).marginBottom) || 0, mr: parseFloat(w.getComputedStyle(el).marginRight) || 0, others: others.map((x) => [x, boxOf(x)]), sec, h: sec ? boxOf(sec)[3] : 0 };
+}
+export function hold(el, cap) {
+  const st = el.style; const was = [st.marginBottom, st.marginRight]; st.transition = 'none';
+  const off = (i) => { let v = 0; for (const [x, r] of cap.others) { const d = boxOf(x)[i] - r[i]; if (Math.abs(d) > Math.abs(v)) v = d; } if (i && cap.sec) { const d = boxOf(cap.sec)[3] - cap.h; if (Math.abs(d) > Math.abs(v)) v = d; } return v; };
+  const fix = (i, prop, m) => {
+    let best = Math.abs(off(i)); if (best < 0.6) return null;
+    let out = null; const tryIt = (v) => { st.setProperty(prop, `${v}px`, 'important'); const o = Math.abs(off(i)); if (o < best) { best = o; out = v; } };
+    tryIt(m - (boxOf(el)[2 + i] - cap.size[2 + i]));
+    // margins that run into each other, or content lined up at the bottom or in the middle: a little more or less
+    for (let n = 0; n < 3 && best >= 0.6; n++) { const from = out ?? m; const by = best; for (const k of [1, -1, 2, -2]) if (best >= 0.6) tryIt(from + k * by); }
+    if (out === null) st.removeProperty(prop); else st.setProperty(prop, `${out}px`, 'important');
+    return out;
+  };
+  const kr = fix(0, 'margin-right', cap.mr); const kb = fix(1, 'margin-bottom', cap.mb);
+  setTimeout(() => { [st.marginBottom, st.marginRight] = was; st.removeProperty('transition'); }, 600);   // by then the design has it
+  return { kb, kr, mb: cap.mb, mr: cap.mr };
+}
+/** Resize handles: [across, down, cursor]. */
+const HANDLES = [[-1, -1, 'nwse'], [0, -1, 'ns'], [1, -1, 'nesw'], [-1, 0, 'ew'], [1, 0, 'ew'], [-1, 1, 'nesw'], [0, 1, 'ns'], [1, 1, 'nwse']];
 function snapInfo(el) {
   const sec = sectionOf(el);
   const others = [];
@@ -400,23 +443,24 @@ function snapInfo(el) {
   }
   return { r0: docRect(el), sec: sec ? docRect(sec) : null, others };
 }
-/** Line up: the nearest match within SNAP px on each axis. Returns the correction and draws the guides and distances. */
-function guides(d, dx, dy, sizing) {
+/** Line up: the nearest match within SNAP px on each axis. side: while resizing, which edges move ({ x, y }: -1 left/top, 1 right/bottom, 0 none). Returns the correction and draws the guides and distances. */
+function guides(d, dx, dy, side) {
   const SNAP = d.snap ??= snapPx();
-  const r = { l: d.r0.l + (sizing ? 0 : dx), t: d.r0.t + (sizing ? 0 : dy), r: d.r0.r + dx, b: d.r0.b + dy };
+  const at = (a, n) => (!side || side[a] === n ? 1 : 0);
+  const r = { l: d.r0.l + dx * at('x', -1), t: d.r0.t + dy * at('y', -1), r: d.r0.r + dx * at('x', 1), b: d.r0.b + dy * at('y', 1) };
   const all = d.sec ? [d.sec, ...d.others] : d.others;
-  const mine = (a, b) => (sizing ? [[b, 0]] : [[a, 0], [(a + b) / 2, 1], [b, 2]]);   // when resizing only the far edge moves
+  const mine = (a, b, s) => (!side ? [[a, 0], [(a + b) / 2, 1], [b, 2]] : s ? [[s < 0 ? a : b, 0]] : []);   // when resizing only the dragged edges move
   let best = { x: null, y: null };
   for (const o of all) {
-    for (const [v, w] of mine(r.l, r.r)) for (const t of [o.l, (o.l + o.r) / 2, o.r]) {
+    for (const [v, w] of mine(r.l, r.r, side?.x)) for (const t of [o.l, (o.l + o.r) / 2, o.r]) {
       const diff = t - v; if (Math.abs(diff) <= SNAP && (!best.x || Math.abs(diff) < Math.abs(best.x.diff))) best.x = { diff, at: t, o, w };
     }
-    for (const [v, w] of mine(r.t, r.b)) for (const t of [o.t, (o.t + o.b) / 2, o.b]) {
+    for (const [v, w] of mine(r.t, r.b, side?.y)) for (const t of [o.t, (o.t + o.b) / 2, o.b]) {
       const diff = t - v; if (Math.abs(diff) <= SNAP && (!best.y || Math.abs(diff) < Math.abs(best.y.diff))) best.y = { diff, at: t, o, w };
     }
   }
   const ax = best.x ? best.x.diff : 0; const ay = best.y ? best.y.diff : 0;
-  const f = { l: r.l + (sizing ? 0 : ax), r: r.r + ax, t: r.t + (sizing ? 0 : ay), b: r.b + ay };
+  const f = { l: r.l + ax * at('x', -1), r: r.r + ax * at('x', 1), t: r.t + ay * at('y', -1), b: r.b + ay * at('y', 1) };
   const out = [];
   if (best.x) { const o = best.x.o; const t = Math.min(o.t, f.t); out.push(`<span class="pe-guide is-x" style="left:${best.x.at}px;top:${t}px;height:${Math.max(o.b, f.b) - t}px"></span>`); }
   if (best.y) { const o = best.y.o; const l = Math.min(o.l, f.l); out.push(`<span class="pe-guide is-y" style="top:${best.y.at}px;left:${l}px;width:${Math.max(o.r, f.r) - l}px"></span>`); }
@@ -459,7 +503,7 @@ function place() {
   box.classList.toggle('is-locked', !!state.sel && locked(state.sel));
   badges();
   if (r) {
-    box.classList.toggle('is-low', r.top < 30);
+    box.classList.toggle('is-low', r.top < 30); box.classList.toggle('is-tall', tall(state.sel)); box.classList.toggle('is-thin', r.width < 56 || r.height < 24); box.classList.toggle('is-short', r.width < 90 || (tall(state.sel) && r.height < 90));
     $('.pe-tag', box).textContent = `${KIND(state.sel)} · ${Math.round(r.width)} × ${Math.round(r.height)}`;
     $$('.pe-on').forEach((x) => x !== state.sel && x.classList.remove('pe-on'));
     state.sel.classList.add('pe-on');

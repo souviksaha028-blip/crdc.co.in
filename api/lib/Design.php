@@ -52,7 +52,7 @@ final class Design
     public const BUILTIN = ['opening', 'publications', 'journal', 'collabworks', 'students', 'working', 'papers', 'stats', 'intro', 'vision', 'about', 'works', 'lab', 'consultancy', 'gallery', 'collab', 'commission', 'contact'];
     public const TYPES = ['builtin', 'text', 'image', 'video', 'feed', 'spacer', 'canvas'];
     public const FEEDS = ['artworks', 'artwork_category', 'artwork_series', 'artwork_categories', 'collaborators', 'students', 'journal', 'services', 'workshops', 'research', 'exhibitions', 'classes', 'teaching'];
-    private const SURFACES = ['marble', 'ivory', 'parchment', 'dark', 'lapis'];
+    private const SURFACES = ['blank', 'color', 'own', 'texture', 'marble', 'ivory', 'parchment', 'dark', 'lapis'];
     private const FONTS = ['serif', 'sans', 'matra'];
     public const THEME_COLORS = ['bg', 'heading', 'text', 'muted', 'accent', 'button_bg', 'button_text', 'button_hover_bg', 'button_hover_text', 'border', 'link_hover',
         'nav_bg', 'nav_text', 'footer_bg', 'footer_text'];
@@ -200,6 +200,7 @@ final class Design
         'lock' => ['bool'], 'fluid' => ['bool'], 'overlap' => ['bool'], 'z' => ['num', 0, 999],
         // Phase 4: margins, inner space, border, shadow, sizes, how a block arranges its content, and its own colours and fonts
         'mt' => ['num', -500, 500], 'mr' => ['num', -500, 500], 'mb' => ['num', -500, 500], 'ml' => ['num', -500, 500],
+        'kb' => ['num', -4000, 4000], 'kr' => ['num', -4000, 4000],   // Phase 7: the space after a resized element, so what stands around it keeps its place
         'pt' => ['num', 0, 500], 'pr' => ['num', 0, 500], 'pb' => ['num', 0, 500], 'pl' => ['num', 0, 500],
         'bw' => ['num', 0, 60], 'bs' => ['pick', ['solid', 'dashed', 'dotted', 'double']], 'shadow' => ['shadow'],
         'wp' => ['num', 5, 100], 'minw' => ['num', 0, 4000], 'maxw' => ['num', 10, 4000], 'minh' => ['num', 0, 4000], 'maxh' => ['num', 10, 4000],
@@ -415,6 +416,7 @@ final class Design
 
     // --------------------------------------------------- backgrounds --
     private const MAX_LAYERS = 8;
+    private const MIXES = ['overlay', 'screen', 'multiply', 'soft-light', 'luminosity'];   // a slideshow over the main picture (js/blocks.js MIXES)
     private const BLENDS = ['normal', 'multiply', 'screen', 'overlay', 'soft-light', 'darken', 'lighten', 'color', 'luminosity'];
     private const TEXTURES = ['grain', 'paper', 'canvas', 'linen', 'lines', 'diagonal', 'grid', 'dots'];
     private const REPEATS = ['no-repeat', 'repeat', 'repeat-x', 'repeat-y'];
@@ -426,6 +428,9 @@ final class Design
         foreach (['image', 'image_mobile'] as $k) if ($v = self::url($bg[$k] ?? null)) $b[$k] = $v;
         foreach (['pos', 'pos_mobile'] as $k) if ($v = self::position($bg[$k] ?? null)) $b[$k] = $v;
         self::picture($b, $bg);
+        // the main picture and a slideshow over it: kept but not shown, seen through the slideshow or not, and how they mix
+        foreach (['pic_on', 'through', 'own', 'shade'] as $k) if (is_bool($bg[$k] ?? null)) $b[$k] = $bg[$k];
+        if (in_array($bg['mix'] ?? '', self::MIXES, true)) $b['mix'] = $bg['mix'];
         if ($v = self::color($bg['overlay'] ?? null)) $b['overlay'] = $v;
         if ($g = self::gradient($bg['gradient'] ?? null)) $b['gradient'] = $g;
         $layers = [];
@@ -554,10 +559,24 @@ final class Design
         return $o;
     }
 
+    /** The section's own surface: an uploaded or built-in texture, and light or dark words on it (js/blocks.js). */
+    private static function surf(array $f): array
+    {
+        $o = [];
+        if ($v = self::url($f['src'] ?? null)) $o['src'] = $v;
+        if (($f['fit'] ?? '') === 'cover') $o['fit'] = 'cover';
+        if (in_array($f['texture'] ?? '', self::TEXTURES, true)) $o['texture'] = $f['texture'];
+        if ($c = self::color($f['color'] ?? null)) $o['color'] = $c;
+        foreach (['size' => [20, 2000], 'scale' => [25, 400], 'opacity' => [0, 100]] as $k => [$lo, $hi]) if (isset($f[$k]) && is_numeric($f[$k])) $o[$k] = self::num($f[$k], $lo, $hi, $lo);
+        if (in_array($f['text'] ?? '', ['light', 'dark'], true)) $o['text'] = $f['text'];
+        return $o;
+    }
+
     private static function style(array $s): array
     {
         $o = [];
         if (in_array($s['surface'] ?? '', self::SURFACES, true)) $o['surface'] = $s['surface'];
+        if ($x = self::surf(is_array($s['surf'] ?? null) ? $s['surf'] : [])) $o['surf'] = $x;
         $cols = self::colors($s['colors'] ?? [], self::SECTION_COLORS);
         if ($cols) $o['colors'] = $cols;
         if ($b = self::bg(is_array($s['bg'] ?? null) ? $s['bg'] : [])) $o['bg'] = $b;
@@ -803,7 +822,7 @@ final class Design
     {
         $out = [];
         foreach ($d['sections'] ?? [] as $s) {
-            $out = [...$out, ...self::bgMedia($s['style']['bg'] ?? null)];
+            $out = [...$out, ...self::bgMedia($s['style']['bg'] ?? null), ...self::contentMedia($s['style']['surf'] ?? [])];
             foreach (['src', 'poster'] as $k) if (!empty($s['content'][$k])) $out[] = $s['content'][$k];
             foreach ($s['content']['elements'] ?? [] as $e) {
                 foreach (['src', 'poster'] as $k) if (!empty($e[$k])) $out[] = $e[$k];
@@ -1008,6 +1027,7 @@ final class Design
             else {
                 $s['locked'] = false;
                 foreach (['image', 'image_mobile'] as $k) if (isset($s['style']['bg'][$k]) && !isset($known[$s['style']['bg'][$k]])) unset($s['style']['bg'][$k]);
+                if (isset($s['style']['surf']['src']) && !isset($known[$s['style']['surf']['src']])) unset($s['style']['surf']['src']);
                 foreach (['src', 'poster'] as $k) if (isset($s['content'][$k]) && !isset($known[$s['content'][$k]])) unset($s['content'][$k]);
                 // A free-layout section is arranged by hand: the assistant may move, hide or restyle it, never change what is in it.
                 if ($s['type'] === 'canvas') $s['content'] = isset($cur[$s['id']]) ? $cur[$s['id']]['content'] : self::canvas([]);
@@ -1048,7 +1068,7 @@ A section: {"id", "type", "key" (builtin only), "label", "hidden": bool, "conten
  - type "spacer": empty space; use style.min_height.
  - type "canvas": a free-layout section arranged by hand in the studio. Keep its content exactly as it is; you may move, hide or restyle the section itself. Do not create new ones.
  - New sections need a new unique id: a letter followed by letters, digits, - or _ (e.g. "ai-intro-2").
-Section style (all optional): {"surface": marble|ivory|parchment|dark|lapis, "colors": {bg, heading, text, muted, accent, button_bg, button_text, button_hover_bg, button_hover_text, border, link_hover}, "bg": {image, image_mobile, pos, pos_mobile, size: cover|contain|auto, blur 0-30, brightness 20-200, contrast 20-200, saturate 0-200, opacity 0-100, overlay: colour, gradient: {from, to, angle}, fixed: bool}, "pad_top"/"pad_bottom"/"pad_top_m"/"pad_bottom_m": rem 0-20 (the _m values are for phones), "min_height": vh 0-100, "align": left|center|right, "width": narrow|normal|wide|full, "hide_mobile": bool, "hide_desktop": bool}
+Section style (all optional): {"surface": blank|color (any colour, in colors.bg)|marble|ivory|parchment|dark|lapis, "colors": {bg, heading, text, muted, accent, button_bg, button_text, button_hover_bg, button_hover_text, border, link_hover}, "bg": {image, image_mobile, pos, pos_mobile, size: cover|contain|auto, blur 0-30, brightness 20-200, contrast 20-200, saturate 0-200, opacity 0-100, overlay: colour, gradient: {from, to, angle}, fixed: bool; in the opening the picture lies under the slideshow: through: bool (seen through the slideshow, default true), mix: overlay (default)|screen|multiply|soft-light|luminosity}, "pad_top"/"pad_bottom"/"pad_top_m"/"pad_bottom_m": rem 0-20 (the _m values are for phones), "min_height": vh 0-100, "align": left|center|right, "width": narrow|normal|wide|full, "hide_mobile": bool, "hide_desktop": bool}
    A section may also have "bg.layers" and "box", and the design may have "edits" and "items": they are set by hand in the studio and are always kept, so leave them out of your answer.
 
 Rules:

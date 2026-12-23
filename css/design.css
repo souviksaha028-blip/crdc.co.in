@@ -6,6 +6,13 @@
 .ds-bg { position: absolute; inset: 0; z-index: -1; pointer-events: none; overflow: hidden; }
 .ds-bg-img, .ds-bg-ov { position: absolute; inset: 0; background-repeat: no-repeat; }
 .ds-has-bg.opening .opening-media { z-index: -2; }
+/* The main background picture of the homepage's opening: under the slideshow (layers and overlay stay over it). */
+.ds-under { position: absolute; inset: 0; display: block; overflow: hidden; pointer-events: none; }
+
+/* The surface of a section (js/blocks.js): under its background, in the opening under the slideshow too. */
+.ds-surf { position: absolute; inset: 0; z-index: -3; display: block; pointer-events: none; }
+/* A heading whose own picture is drawn, changed or left out by its background settings. */
+.ds-own-off > .hero-img { display: none; }
 
 /* Background layers (js/blocks.js): colour, gradient, picture, texture, video, slideshow. They fill the block and never leave it. */
 .ds-bg { display: block; border-radius: inherit; }

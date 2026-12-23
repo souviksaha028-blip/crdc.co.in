@@ -75,7 +75,7 @@ export function pasteBlock(work, p, host, { base: within = '', keepPlace = false
   d.items.forEach((x, i) => { x.id = ids.get(x.id); x.sec = host.sec; if (i) x.in = re(x.in); else { if (host.in) x.in = host.in; } });
   for (const e of d.edits || []) {
     maps(e); const isRoot = e.sel === stepOf(root0(p)); e.sec = host.sec; e.sel = re(e.sel); fix(e);
-    if (isRoot) { delete e.s?.lock; if (!keepPlace) for (const o of [e.s, e.t, e.m, ...Object.values(e.x || {})]) if (o) { delete o.dx; delete o.dy; } }   // it starts in line at its new place
+    if (isRoot) { delete e.s?.lock; if (!keepPlace) for (const o of [e.s, e.t, e.m, ...Object.values(e.x || {})]) if (o) { delete o.dx; delete o.dy; delete o.kb; delete o.kr; } }   // it starts in line at its new place
   }
   work.items.push(...d.items); work.edits.push(...(d.edits || []));
   return { id: d.items[0].id, lost };
@@ -99,7 +99,7 @@ export function pasteSection(work, p, after) {
 }
 
 // ---------------------------------------------------------------- look --
-const PLACE = ['dx', 'dy', 'w', 'h', 'lock', 'overlap', 'z', 'hide'];
+const PLACE = ['dx', 'dy', 'w', 'h', 'kb', 'kr', 'lock', 'overlap', 'z', 'hide'];
 /** The look of an element ({ s, t, m, x, bg }) or a section (its style), without its place, for pasting on others of any kind. */
 export function lookOf(work, src, kind) {
   const o = clone(src || {}); const l = kind === 'section' ? o : { s: o.s || {}, t: o.t, m: o.m, x: o.x, bg: o.bg };

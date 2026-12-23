@@ -19,7 +19,7 @@ import { $, $$, esc, url, thumb, icon, reveal, fmtDate } from './components.js';
 import { canvasHTML, canvasCss, canvasFonts, startSlides, stopSlides } from './canvas.js';
 import { fontStack, ensureFonts } from './typography.js';
 import { SITE_PAGES, isCustomId } from './sitepages.js';
-import { hasBg, bgRules, bgElement, boxDecl, wideDecl, arrangeRules, sectionBox, itemsOf, itemOfSel, itemRules, blockDrawer, resetBlocks, upgradeNames } from './blocks.js';
+import { hasBg, bgRules, bgElement, putUnder, picShown, putSurface, surfaceRules, surfaceWords, boxDecl, wideDecl, arrangeRules, sectionBox, itemsOf, itemOfSel, itemRules, blockDrawer, resetBlocks, upgradeNames } from './blocks.js';
 import { screensOf, perScreen, hiddenRanges, wrapMq, mqOf, unitRule, fluidDecl } from './screens.js';
 
 /** The homepage's own sections, in their order in index.html (folio numbers follow the order shown). */
@@ -66,8 +66,8 @@ export const FEEDS = [
   ['journal', 'Daily Journal'], ['services', 'Consultancy services'], ['teaching', 'Art classes (teaching services)'], ['classes', 'Upcoming classes & workshops'], ['workshops', 'Workshops & courses'], ['research', 'Research'], ['exhibitions', 'Exhibitions & events'],
 ];
 export const TYPES = { canvas: 'Free layout', text: 'Text & buttons', image: 'Picture', video: 'Video', feed: 'Live content', spacer: 'Spacer' };
-export const SURFACES = [['', 'As designed'], ['marble', 'Marble (light)'], ['ivory', 'Ivory'], ['parchment', 'Parchment'], ['dark', 'Midnight (dark)'], ['lapis', 'Lapis (blue)']];
-const SURFACE_CLASS = { marble: '', ivory: 'is-ivory', parchment: 'is-parchment', dark: 'is-dark', lapis: 'is-lapis' };
+export const SURFACES = [['', 'As designed'], ['blank', 'Blank (no surface)'], ['color', 'Any colour…'], ['own', 'My own texture (upload)…'], ['texture', 'Built-in texture…'], ['marble', 'Marble (light)'], ['ivory', 'Ivory'], ['parchment', 'Parchment'], ['dark', 'Midnight (dark)'], ['lapis', 'Lapis (blue)']];
+const SURFACE_CLASS = { blank: '', color: '', own: '', texture: '', marble: '', ivory: 'is-ivory', parchment: 'is-parchment', dark: 'is-dark', lapis: 'is-lapis' };
 const FONT = { serif: 'var(--f-serif)', sans: 'var(--f-sans)', matra: 'var(--f-matra)' };
 /** A font key as CSS: built-in, or an uploaded font from the published font list. */
 const fontCss = (k, manifest) => FONT[k] || (k ? fontStack(k, manifest) : null);
@@ -135,8 +135,10 @@ export function designCss(d, manifest = fontManifest) {
   for (const s of d.sections || []) {
     const st = s.style || {};
     const sel = `#main [data-ds="${s.id}"]`;
-    r.push(...colorRules(sel, st.colors));
-    r.push(...bgRules(sel, st.bg));
+    r.push(...surfaceRules(sel, st, { hero: s.key === 'hero' }));
+    r.push(...colorRules(sel, st.surface === 'blank' ? { ...st.colors, bg: null } : st.colors));
+    r.push(...bgRules(sel, st.bg, { opening: s.key === 'opening' }));
+    if (['hero', 'opening'].includes(s.key) && st.bg?.shade === false) r.push(`${sel}::${s.key === 'hero' ? 'after' : 'before'} { display: none; }`);
     r.push(...sectionBox(sel, st, screens));
     if (fontCss(st.heading_font, manifest)) r.push(`${sel} h1, ${sel} h2, ${sel} h3, ${sel} h4, ${sel} blockquote { font-family: ${fontCss(st.heading_font, manifest)}; }`);
     if (fontCss(st.body_font, manifest)) r.push(`${sel} { font-family: ${fontCss(st.body_font, manifest)}; }`);
@@ -428,8 +430,30 @@ export function usedFontKeys(d) {
   return [...new Set(k.filter((x) => /^cf-[0-9a-f]{8}$/.test(x || '')))];
 }
 
-/** Undo everything applyDesign() did. */
-export function resetDesign(main = $('#main')) {
+/**
+ * A page heading with a picture of its own: as soon as its background has settings, that picture is its main picture. It then lies
+ * under the layers, like a picture chosen in the studio, and follows the same settings. own: false = taken away.
+ * Returns the background as it is drawn. el.dsOwn tells the studio about the page's own picture.
+ */
+function withOwnPic(el, bg, d, id) {
+  const img = $(':scope > .hero-img img', el); if (!img) return bg;
+  const cs = getComputedStyle(img); const swapped = (d.edits || []).find((e) => e.sec === id && e.src && /hero-img > img$/.test(e.sel || ''))?.src;
+  const own = { src: swapped || img.getAttribute('src').replace(/^(\.\.\/)+/, ''), opacity: Math.round(cs.opacity * 100), pos: cs.objectPosition, size: cs.objectFit === 'contain' ? 'contain' : 'cover' };
+  el.dsOwn = own;
+  if (!bg || !Object.keys(bg).length) return bg;
+  const out = { ...bg, image: safeUrl(bg.image) || (bg.own === false ? undefined : own.src), opacity: bg.opacity ?? own.opacity, pos: bg.pos || own.pos.replace(/(\d+)\.\d+%/g, '$1%'), size: bg.size || own.size, through: bg.through ?? true };
+  el.classList.add('ds-own-off');
+  // nothing left to look at: an ordinary heading, as pages without a picture have it
+  if (!picShown(out) && !(bg.layers || []).some((l) => !l.hide && ['image', 'video', 'slideshow'].includes(l.type))) el.classList.remove('has-image');
+  return out;
+}
+/** Put the sections in this order. One that already stands in its place is not moved, so what plays in it (the opening's slideshow) goes on. */
+function inOrder(main, list) {
+  let at = main.firstElementChild;
+  for (const el of list) { if (el === at) at = at.nextElementSibling; else main.insertBefore(el, at); }
+}
+/** Undo everything applyDesign() did. order: false leaves the sections where they are (applyDesign puts them in order). */
+export function resetDesign(main = $('#main'), { order = true } = {}) {
   if (!saved) return;
   resetWords();
   stopSlides();
@@ -441,8 +465,8 @@ export function resetDesign(main = $('#main')) {
     delete el.dataset.heroSize; delete el.dataset.heroFit; delete el.dataset.heroFocus;
     if (el.hasAttribute('data-ds-hidden')) { el.hidden = false; el.removeAttribute('data-ds-hidden'); }
     el.removeAttribute('data-ds'); el.removeAttribute('data-ds-selected');
-    main.appendChild(el);
   }
+  if (order) inOrder(main, saved.order);
   document.body.dataset.hero = saved.hero ?? '';
   for (const [el, t] of saved.words) { el.textContent = t; el.hidden = false; }
   $('#ds-style')?.remove();
@@ -470,13 +494,14 @@ function heroWords(el, c) {
 export function applyDesign(d, { main = $('#main'), preview = false, selected = null } = {}) {
   if (!main) return;
   snapshot(main);
-  resetDesign(main);
+  resetDesign(main, { order: !hasDesign(d) });
   if (!hasDesign(d)) return;
   d = upgradeNames(d);
   const byKey = new Map(saved.order.filter((el) => el.dataset.sec).map((el) => [el.dataset.sec, el]));
-  const placed = new Set();
+  const placed = new Set();   // the sections in the design's order
   const feeds = [];
-  for (const s of d.sections) {
+  const drawn = [];
+  for (let s of d.sections) {
     let el;
     if (s.type === 'builtin') {
       el = byKey.get(s.key);
@@ -492,19 +517,21 @@ export function applyDesign(d, { main = $('#main'), preview = false, selected = 
       if (s.type === 'feed') feeds.push([el, s.content || {}]);
     }
     el.dataset.ds = s.id;
+    if (surfaceWords(s.style) === 'light') el.classList.add('is-dark');   // light words; the colour itself comes from the surface
+    if (s.key === 'hero') { const bg = withOwnPic(el, s.style?.bg, d, s.id); if (bg !== s.style?.bg) s = { ...s, style: { ...s.style, bg } }; }
+    drawn.push(s);
     if (s.hidden && !(s.type === 'builtin' && NEVER_HIDDEN.includes(s.key) && el.dataset.sec === 'listing')) { el.dataset.dsHidden = ''; if (!preview) el.hidden = true; }
-    if (hasBg(s.style?.bg)) { el.classList.add('ds-has-bg'); el.prepend(bgElement(s.style.bg, { preview })); }
+    if (hasBg(s.style?.bg)) { el.classList.add('ds-has-bg'); el.prepend(bgElement(s.style.bg, { preview })); if (s.key === 'opening') putUnder(el, s.style.bg); }
+    putSurface(el, s.style);
+    if (el.classList.contains('ds-has-bg') && getComputedStyle(el).position === 'static' && el.isConnected) el.classList.add('ds-rel');   // the background fills this section, however long it is
     if (selected && s.id === selected) el.dataset.dsSelected = '';
     placed.add(el);
-    main.appendChild(el);
   }
+  d = { ...d, sections: drawn };
   // Sections the design does not mention (added to the page later) go back next to the section they followed.
-  saved.order.forEach((el, i) => {
-    if (placed.has(el)) return;
-    const prev = saved.order.slice(0, i).reverse().find((x) => x.parentNode === main);
-    if (prev) prev.after(el); else main.prepend(el);
-    placed.add(el);
-  });
+  const list = [...placed];
+  saved.order.forEach((el, i) => { if (!placed.has(el)) list.splice(i ? list.indexOf(saved.order[i - 1]) + 1 : 0, 0, el); });
+  inOrder(main, list);
   // The see-through header belongs to the opening screen: when it is hidden or moved, use the solid header.
   const first = [...main.children].find((el) => !el.hidden && !el.hasAttribute('data-ds-hidden'));
   document.body.dataset.hero = first?.dataset.sec === 'opening' ? (saved.hero ?? '') : '';

@@ -1,7 +1,7 @@
 // FILE #754 · Design Studio: background layers, borders, arrangement and added content (panel fields and their buttons) · see docs/FILE-MAP.md
 import { esc, url, toast } from '../components.js';
-import { LAYER_TYPES, BLENDS, TEXTURES, REPEATS, MAX_LAYERS, FLEX_DIRS, ITEM_TYPES, SHAPES, ICONS, RATIOS, embedSrc, gradientCss } from '../blocks.js';
-import { field, input, area_, select, check, checkOn, range, numF, colourBtn, mediaPick, posField, box, canMediaHere } from './designfields.js';
+import { LAYER_TYPES, BLENDS, TEXTURES, REPEATS, MAX_LAYERS, FLEX_DIRS, ITEM_TYPES, SHAPES, ICONS, RATIOS, MIXES, isThrough, embedSrc, gradientCss } from '../blocks.js';
+import { field, input, area_, select, check, checkOn, range, rangeNow, numF, colourBtn, mediaPick, posField, box, canMediaHere } from './designfields.js';
 
 const opts = (o) => Object.entries(o);
 const FITS = [['cover', 'Fill the space'], ['contain', 'Show the whole picture'], ['auto', 'Actual size'], ['custom', 'My own scale…']];
@@ -13,23 +13,58 @@ const fitting = (k, b) => `${field('Fit', select(`${k}.size`, b.size || 'cover',
   ${field('Repeat', select(`${k}.repeat`, b.repeat || 'no-repeat', REPEATS))}${check(`${k}.fixed`, b.fixed, 'Stays still while the page scrolls (computers)')}`;
 
 // --------------------------------------------------------- background --
-/** The background of a section or block. base: "style.bg" or "edit.bg"; colour: the field that sets its plain colour. */
-export function backgroundFields(base, b = {}, colour = '') {
+/** The background of a section or block. base: "style.bg" or "edit.bg"; colour: the field that sets its plain colour.
+    opening: the homepage's opening, where the main picture lies under the page's own slideshow. */
+export function backgroundFields(base, b = {}, colour = '', { opening = false, own = null } = {}) {
   const g = b.gradient || null;
-  const pic = b.image || b.image_mobile;
-  return `${colour}
-    ${layersField(base, b.layers || [])}
-    ${box('Main picture (under the layers)', `${mediaPick(`${base}.image`, b.image, 'Background picture')}
-      ${pic ? `${posField(`${base}.pos`, b.pos, 'Position')}${fitting(base, b)}${corrections(base, b)}${range(`${base}.opacity`, b.opacity, 0, 100, 5, '%', 'Picture opacity', 100)}
+  const ownOn = !!own && !b.image && b.own !== false;   // the picture the page itself has in its heading
+  const pic = b.image || b.image_mobile || ownOn; const slides = opening || (b.layers || []).some((l) => l.type === 'slideshow');
+  const through = isThrough(b, opening || !!own); const full = own?.opacity ?? 100;
+  const mixed = (b.layers || []).filter((l) => l.type === 'slideshow' && !l.hide); const ownMix = mixed.length > 0 && mixed.every((l) => l.blend || (l.opacity ?? 100) < 100);
+  const seen = !slides ? '' : `${checkOn(`${base}.through`, through, 'Show main background picture through slideshow')}
+      ${pic && through ? `${rangeNow(`${base}.opacity`, b.opacity, 0, 100, 1, '%', 'Background picture opacity', full)}
+      ${ownMix && !opening ? '<p class="small muted mb-0">This slideshow has its own opacity or blending: see its layer.</p>' : field('How the two mix', select(`${base}.mix`, b.mix || 'overlay', MIXES), 'The slideshow keeps its own strength, pictures and timing.')}` : ''}
+      ${pic && !through ? '<p class="small muted mb-0">Only the slideshow is seen. The picture is kept here.</p>' : ''}`;
+  const main = box(slides ? 'Main background picture (under the slideshow)' : 'Main picture (under the layers)', `${ownOn ? ownPick(base, own) : mediaPick(`${base}.image`, b.image, 'Background picture')}
+      ${own && !ownOn ? '<button type="button" class="link small" data-own-pic="on">Put the page’s own picture back</button>' : ''}
+      ${pic ? checkOn(`${base}.pic_on`, b.pic_on, 'Show the background picture (off = hidden, not deleted)') : slides ? '<p class="small muted mb-0">No background picture: only the slideshow is shown, and it plays as usual.</p>' : ''}
+      ${seen}
+      ${pic ? `${posField(`${base}.pos`, b.pos, 'Position')}${fitting(base, b)}${corrections(base, b)}${slides ? '' : range(`${base}.opacity`, b.opacity, 0, 100, own ? 1 : 5, '%', 'Picture opacity', full)}
       <details class="ds-more"><summary>A different picture on phones</summary>${mediaPick(`${base}.image_mobile`, b.image_mobile, 'Background picture for phones')}${posField(`${base}.pos_mobile`, b.pos_mobile, 'Position on phones')}</details>`
-    : '<p class="small muted mb-0">Uploading opens the Creative Editor first, for cropping and corrections. The original file is always kept.</p>'}`)}
-    ${box('Overlay on the main picture', `${colourBtn(`${base}.overlay`, b.overlay, 'Overlay colour (lower its opacity to let the picture through)')}
+    : '<p class="small muted mb-0">Uploading opens the Creative Editor first, for cropping and corrections. The original file is always kept.</p>'}`);
+  return `${colour}
+    ${own ? main : ''}
+    ${opening ? `${main}${box('Slideshow (over the background picture)', `<p class="small muted mb-0">Its pictures and captions are chosen in <a href="${url('admin/settings.html')}">Settings → Homepage</a>. Nothing in this panel changes them.</p>`)}` : ''}
+    ${layersField(base, b.layers || [])}
+    ${opening || own ? '' : main}
+    ${opening || own ? box('Words over the picture', checkOn(`${base}.shade`, b.shade, 'Dark shading over the picture, so light words stay readable')) : ''}
+    ${box('Overlay on the main picture', `${opening ? '<p class="small muted mb-0">In the opening it lies over the slideshow too.</p>' : ''}${colourBtn(`${base}.overlay`, b.overlay, 'Overlay colour (lower its opacity to let the picture through)')}
       ${g ? `${gradientFields(`${base}.gradient`, g)}<button type="button" class="link small" data-clear="${base}.gradient">Remove gradient</button>` : `<button type="button" class="btn small ghost" data-gradient="${base}">+ Add a gradient</button>`}`)}`;
 }
 const gradientFields = (k, g) => `${field('Kind', select(`${k}.kind`, g.kind || '', [['', 'Straight'], ['radial', 'From a point outwards']]))}
   ${colourBtn(`${k}.from`, g.from, 'From')}${colourBtn(`${k}.mid`, g.mid, 'Middle (optional)')}${colourBtn(`${k}.to`, g.to, 'To')}
   ${g.kind === 'radial' ? posField(`${k}.pos`, g.pos, 'Where it starts') : range(`${k}.angle`, g.angle ?? 180, 0, 360, 5, '°', 'Direction', 180)}
   <div class="ds-grad" style="background:${esc(gradientCss(g))}"></div>`;
+
+const ownPick = (base, own) => `<div class="ds-media"><span>Background picture (the page’s own)</span><img src="${esc(url(own.src))}" alt="">
+    ${canMediaHere() ? `<div class="flex"><button type="button" class="btn small ghost" data-upload="${base}.image" data-kind="image">Replace &amp; edit</button><button type="button" class="link small" data-own-pic="off">Remove</button></div>
+      <input data-k="${base}.image" data-url value="" placeholder="or paste an image address">` : '<small class="muted">Changing pictures needs “Design Studio: pictures and videos”.</small>'}</div>`;
+
+/** What a section stands on: blank, any colour, an uploaded or a built-in texture, or one of the site's surfaces. */
+export function surfaceFields(st = {}, list = []) {
+  const f = st.surf || {}; const sf = st.surface || ''; const K = 'style.surf';
+  const colour = (label) => colourBtn('style.colors.bg', st.colors?.bg, label);
+  const words = field('Words on this surface', select(`${K}.text`, f.text || '', [['', sf === 'color' ? 'Light or dark, by the colour' : 'As the page has them'], ['dark', 'Dark words'], ['light', 'Light words']]));
+  const strength = (def) => rangeNow(`${K}.opacity`, f.opacity, 0, 100, 1, '%', 'Strength of the texture', def);
+  const more = {
+    blank: `<p class="small muted mb-0">Nothing is drawn: the page’s own colour shows here.</p>${words}`,
+    color: colour('Surface colour') + words,
+    own: `${mediaPick(`${K}.src`, f.src, 'Texture')}${f.src ? `${field('How it fills the section', select(`${K}.fit`, f.fit || '', [['', 'Repeat it like tiles'], ['cover', 'One picture over the whole section']]))}
+      ${f.fit === 'cover' ? '' : rangeNow(`${K}.size`, f.size, 20, 2000, 10, 'px', 'Size of one tile', 400)}${strength(100)}` : '<p class="small muted mb-0">Upload a photo or scan of a surface: stone, paper, cloth, a wall. A picture whose edges match repeats without lines.</p>'}${colour('Colour under the texture')}${words}`,
+    texture: `${field('Texture', select(`${K}.texture`, f.texture || 'grain', opts(TEXTURES)))}${colourBtn(`${K}.color`, f.color, 'Colour of the texture')}${rangeNow(`${K}.scale`, f.scale, 25, 400, 5, '%', 'Size', 100)}${strength(25)}${colour('Colour under the texture')}${words}`,
+  }[sf];
+  return box('Surface', `${field('What the section stands on', select('style.surface', sf, list))}${more ?? colour('Background colour')}`);
+}
 
 let openLayer = '';   // the layer whose settings are shown: "style.bg.2"
 function layersField(base, list) {

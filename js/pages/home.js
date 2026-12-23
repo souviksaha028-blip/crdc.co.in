@@ -177,7 +177,7 @@ export async function render() {
 
   $('[data-discs]').innerHTML = discs();
   $('[data-swatches]').innerHTML = materials.map((m) => `<a class="swatch reveal" href="${url('encyclopedia.html#' + m.slug)}"><div class="chipc" style="background:${esc(m.data?.color || '#999')}"></div><strong>${esc(m.title)}</strong><span>${esc(m.category)}</span></a>`).join('');
-  const video = $('[data-autoplay]');
+  const video = $('video[data-autoplay]');
   new IntersectionObserver(([e]) => { if (e.isIntersecting) video.play().catch(() => {}); else video.pause(); }, { threshold: 0.4 }).observe(video);
 
   // Consultancy rows with a floating image preview that follows the pointer

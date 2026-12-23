@@ -3320,6 +3320,13 @@ await step('Design Studio screens: own settings for tablets, phones and added wi
     items: [{ id: 'iaaaa1', type: 'gallery', sec: 'listing', cols: 4, cols_t: 3, cols_m: 99, slides: [] }],
     edits: [{ sec: 'hero', sel: 'div.wrap > h1', one: true, s: { fluid: true, size: 80, hide: true }, t: { size: 50, hide: false, color: '#112233', lock: true }, m: { size: 34, italic: false, lay: 'grid', cols: 1 }, x: { xtv: { size: 999, dx: 12, fluid: true }, xnone: { size: 9 }, xbig: { evil: 1 } } }] });
   assert.deepEqual(d.screens, [{ id: 'xtv', name: 'Gallery TV', from: 1800, to: 2200 }, { id: 'xtall', name: 'Over two devices', from: 900, to: 1024 }, { id: 'xbig', name: 'Wall', from: 2400 }], 'a range stays within one device; odd ones are dropped');
+  const sized = await put({ ...d, edits: [{ sec: 'hero', sel: 'div.wrap > h1', one: true, s: { w: 300, kb: -283.592, kr: 'x' }, m: { w: 200, kb: -90000 } }] }); assert.deepEqual([sized.edits[0].s, sized.edits[0].m], [{ w: 300, kb: -283.59 }, { w: 200, kb: -4000 }], 'the space a resized element leaves');
+  const under = (bg) => put({ ...d, sections: d.sections.map((x, i) => (i ? x : { ...x, style: { ...x.style, bg } })) }).then((v) => v.sections[0].style?.bg);
+  assert.deepEqual(await under({ image: 'assets/images/works/ruin.jpg', opacity: 40, pic_on: false, through: true, mix: 'screen' }), { image: 'assets/images/works/ruin.jpg', opacity: 40, pic_on: false, through: true, mix: 'screen' }, 'the main picture under a slideshow keeps its switches');
+  assert.deepEqual(await under({ image: 'assets/images/works/ruin.jpg', through: 'yes', pic_on: 1, mix: 'difference' }), { image: 'assets/images/works/ruin.jpg' }, 'only real switches and known mixes');
+  const surface = (style) => put({ ...d, sections: d.sections.map((x, i) => (i ? x : { ...x, style })) }).then((v) => v.sections[0].style);
+  assert.deepEqual(await surface({ surface: 'own', surf: { src: 'assets/images/works/ruin.jpg', size: 180, opacity: 160, text: 'light', fit: 'x', evil: 1 } }), { surface: 'own', surf: { src: 'assets/images/works/ruin.jpg', size: 180, opacity: 100, text: 'light' } }, 'an uploaded texture as the surface');
+  assert.deepEqual(await surface({ surface: 'blank', surf: { src: 'javascript:alert(1)', texture: 'nope', color: 'red;' } }), { surface: 'blank' }, 'blank surface; bad texture values dropped');
   const e = d.edits[0];
   assert.deepEqual(e.s, { fluid: true, size: 80, hide: true }); assert.deepEqual(e.t, { size: 50, hide: false, color: '#112233' }, 'shown on tablets though hidden on computers; the lock is shared');
   assert.deepEqual(e.m, { size: 34, italic: false, lay: 'grid', cols: 1 }); assert.deepEqual(e.x, { xtv: { size: 240, dx: 12 } }, 'only ranges the design has');
