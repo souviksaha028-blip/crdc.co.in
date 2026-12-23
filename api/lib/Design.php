@@ -207,6 +207,8 @@ final class Design
         'lay' => ['pick', ['flex', 'grid']], 'dir' => ['pick', ['row', 'column', 'row-reverse', 'column-reverse']], 'nowrap' => ['bool'],
         'jc' => ['pick', ['start', 'center', 'end', 'space-between', 'space-around', 'space-evenly']], 'ai' => ['pick', ['stretch', 'start', 'center', 'end', 'baseline']],
         'gap' => ['num', 0, 300], 'cols' => ['num', 1, 12], 'rows' => ['num', 1, 12], 'span' => ['num', 1, 12], 'self' => ['pick', ['left', 'center', 'right']],
+        // one picture inside its frame: the part in view, its size in %, and how it fits
+        'ppos' => ['pos'], 'pzoom' => ['num', 10, 600], 'pfit' => ['pick', ['cover', 'contain']],
         'hc' => ['color'], 'tc' => ['color'], 'hf' => ['font'], 'tf' => ['font'],
     ];
     /** What a whole section's box may hold (style.box). */
@@ -274,6 +276,7 @@ final class Design
                 case 'font': if (self::font($v)) $o[$k] = $v; break;
                 case 'bool': if (self::bool($v)) $o[$k] = true; elseif ($v === false && in_array($k, ['italic', 'upper', 'underline', 'hide', 'nowrap', 'fluid'], true)) $o[$k] = false; break;
                 case 'pick': if (in_array($v, $rule[1], true)) $o[$k] = $v; break;
+                case 'pos': if ($p = self::position($v)) $o[$k] = $p; break;
                 case 'weight': if (is_numeric($v) && (int) $v >= 100 && (int) $v <= 900) $o[$k] = (int) (round($v / 100) * 100); break;
                 case 'shadow': if ($h = self::shadow($v)) $o[$k] = $h; break;
                 case 'num': if (is_numeric($v) && is_finite((float) $v)) $o[$k] = round(max($rule[1], min($rule[2], (float) $v)), 2); break;
@@ -345,6 +348,7 @@ final class Design
                 if ($v = self::url($c['src'] ?? null)) $o['src'] = $v;
                 $text('alt', 300); $text('caption', 300); $fit(); $href();
                 if ($v = self::position($c['pos'] ?? null)) $o['pos'] = $v;
+                if ($v = self::zoom($c['zoom'] ?? null)) $o['zoom'] = $v;
                 break;
             case 'gallery':
                 $o['slides'] = self::slides($c['slides'] ?? null, 40);
@@ -397,6 +401,10 @@ final class Design
             if (!is_array($sl) || !($src = self::url($sl['src'] ?? null))) continue;
             $one = ['src' => $src];
             if (($v = self::str($sl['alt'] ?? null, 300)) !== null) $one['alt'] = $v;
+            // this picture's own place and size in the frame (moved and resized by hand)
+            if ($v = self::position($sl['pos'] ?? null)) $one['pos'] = $v;
+            if ($v = self::zoom($sl['zoom'] ?? null)) $one['zoom'] = $v;
+            if (in_array($sl['fit'] ?? '', ['cover', 'contain'], true)) $one['fit'] = $sl['fit'];
             $o[] = $one;
         }
         return $o;
@@ -444,6 +452,7 @@ final class Design
     {
         if (isset($bg['size'])) $b['size'] = self::pick($bg['size'], ['cover', 'contain', 'auto', 'custom'], 'cover');
         if (isset($bg['scale']) && is_numeric($bg['scale'])) $b['scale'] = self::num($bg['scale'], 5, 400, 100);
+        if ($v = self::zoom($bg['zoom'] ?? null)) $b['zoom'] = $v;
         if (in_array($bg['repeat'] ?? '', self::REPEATS, true)) $b['repeat'] = $bg['repeat'];
         foreach (['blur' => [0, 30], 'brightness' => [20, 200], 'contrast' => [20, 200], 'saturate' => [0, 200], 'opacity' => [0, 100]] as $k => [$lo, $hi]) {
             if (isset($bg[$k]) && is_numeric($bg[$k])) $b[$k] = self::num($bg[$k], $lo, $hi, $lo);
@@ -649,12 +658,20 @@ final class Design
         return self::url($s);
     }
 
+    /** The size of a picture in its frame, in %; 100 (as the fit has it) is not kept. */
+    private static function zoom(mixed $v): float|int|null
+    {
+        if (!is_numeric($v) || !is_finite((float) $v)) return null;
+        $z = round(max(10, min(600, (float) $v)), 1);
+        return $z == 100 ? null : ($z == (int) $z ? (int) $z : $z);
+    }
+
     private static function position(mixed $v): ?string
     {
         if (!is_string($v)) return null;
         $v = strtolower(trim($v));
         if (in_array($v, ['center', 'top', 'bottom', 'left', 'right', 'top left', 'top right', 'bottom left', 'bottom right'], true)) return $v;
-        return preg_match('/^(100|\d{1,2})% (100|\d{1,2})%$/', $v) ? $v : null;
+        return preg_match('/^(100|\d{1,2}(\.\d{1,2})?)% (100|\d{1,2}(\.\d{1,2})?)%$/', $v) ? $v : null;
     }
 
     private static function str(mixed $v, int $max, bool $multi = false): ?string

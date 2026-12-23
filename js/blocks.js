@@ -20,12 +20,12 @@
 import { DEVICE_MQ, wrapMq, perScreen, fluidDecl } from './screens.js';
 import { $$, esc, url } from './components.js';
 import { isColor, safeUrl } from './design.js';
-import { elementHTML } from './canvas.js';
+import { elementHTML, placed } from './canvas.js';
 
 const num = (v, lo, hi) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : null);
 const col = (v) => (isColor(v) ? v.trim() : null);
 const pick = (v, ok, def = null) => (ok.includes(v) ? v : def);
-const POS = /^(center|top|bottom|left|right|top left|top right|bottom left|bottom right|\d{1,3}% \d{1,3}%)$/;
+const POS = /^(center|top|bottom|left|right|top left|top right|bottom left|bottom right|\d{1,3}(?:\.\d{1,2})?% \d{1,3}(?:\.\d{1,2})?%)$/;
 const pos = (v) => (typeof v === 'string' && POS.test(v) ? v : null);
 const r2 = (v) => Math.round(v * 100) / 100;
 const okHref = (h) => (typeof h === 'string' && (safeUrl(h) || /^(mailto:[^\s"'<>()\\]{3,200}|tel:\+?[0-9 ()-]{3,30}|#[a-z0-9_-]{1,60})$/i.test(h)) ? h : null);
@@ -45,6 +45,8 @@ function filterOf(b) {
   return f.join(' ');
 }
 /** Fit of a background picture: fill, whole, real size, or its own scale in %. */
+/** A background picture made larger or smaller by hand (zoom, in %), from the point its position names. */
+const sized = (b) => { const z = num(b.zoom, 10, 600); return z && z !== 100 && b.size !== 'custom' ? ` transform-origin: ${pos(b.pos) || 'center'}; scale: ${r2(z / 100)};` : ''; };
 export const bgSize = (b) => (b.size === 'custom' ? `${num(b.scale, 5, 400) ?? 100}% auto` : pick(b.size, ['cover', 'contain', 'auto'], 'cover'));
 
 /** Fine paper noise as a mask, so the texture can take any colour. */
@@ -94,7 +96,7 @@ export const picShown = (bg = {}, opening = false) => !!(safeUrl(bg?.image) || s
  * Designs saved before that could hold a position or fit that had no picture to act on: those are left out, so a published
  * page keeps its look. Layers count without the mark: they lie over the picture.
  */
-const PIC_KEYS = ['pos', 'pos_mobile', 'size', 'scale', 'repeat', 'fixed', 'blur', 'brightness', 'contrast', 'saturate', 'opacity'];
+const PIC_KEYS = ['pos', 'pos_mobile', 'zoom', 'size', 'scale', 'repeat', 'fixed', 'blur', 'brightness', 'contrast', 'saturate', 'opacity'];
 export function ownBg(bg = {}) {
   if (typeof bg.own === 'boolean' || bg.image || bg.image_mobile) return bg;
   return Object.fromEntries(Object.entries(bg).filter(([k]) => !PIC_KEYS.includes(k)));
@@ -114,8 +116,8 @@ export function bgRules(sel, bg = {}, { opening = false } = {}) {
   const filt = filterOf(bg); const blur = num(bg.blur, 0, 30) || 0;
   if (shown) {
     if (opening) r.push(`${sel} > .opening-media > ds-slides { mix-blend-mode: ${mixOf(bg)}; }`);
-    r.push(`${pic} { background-image: url("${url(img || imgM)}"); background-position: ${pos(bg.pos) || 'center'}; background-size: ${bgSize(bg)}; background-repeat: ${pick(bg.repeat, REPEATS.map(([k]) => k), 'no-repeat')};${filt ? ` filter: ${filt};` : ''}${num(bg.opacity, 0, 100) !== null ? ` opacity: ${num(bg.opacity, 0, 100) / 100};` : ''}${blur ? ` inset: -${blur * 2}px;` : ''}${bg.fixed ? ' background-attachment: fixed;' : ''} }`);
-    if (imgM || pos(bg.pos_mobile)) r.push(`@media (max-width: 700px) { ${pic} { ${imgM ? `background-image: url("${url(imgM)}");` : ''}${pos(bg.pos_mobile) ? ` background-position: ${pos(bg.pos_mobile)};` : ''} background-attachment: scroll; } }`);
+    r.push(`${pic} { background-image: url("${url(img || imgM)}"); background-position: ${pos(bg.pos) || 'center'}; background-size: ${bgSize(bg)}; background-repeat: ${pick(bg.repeat, REPEATS.map(([k]) => k), 'no-repeat')};${filt ? ` filter: ${filt};` : ''}${num(bg.opacity, 0, 100) !== null ? ` opacity: ${num(bg.opacity, 0, 100) / 100};` : ''}${blur ? ` inset: -${blur * 2}px;` : ''}${bg.fixed ? ' background-attachment: fixed;' : ''}${sized(bg)} }`);
+    if (imgM || pos(bg.pos_mobile)) r.push(`@media (max-width: 700px) { ${pic} { ${imgM ? `background-image: url("${url(imgM)}");` : ''}${pos(bg.pos_mobile) ? ` background-position: ${pos(bg.pos_mobile)};${num(bg.zoom, 10, 600) ? ` transform-origin: ${pos(bg.pos_mobile)};` : ''}` : ''} background-attachment: scroll; } }`);
   }
   const ov = col(bg.overlay); const g = gradientCss(bg.gradient);
   if (ov || g) r.push(`${sel} > .ds-bg > .ds-bg-ov { background-image: ${[g, ov ? `linear-gradient(${ov}, ${ov})` : ''].filter(Boolean).join(', ')}; }`);
@@ -133,7 +135,7 @@ export function bgRules(sel, bg = {}, { opening = false } = {}) {
       const f = filterOf(l); if (f) d.push(`filter: ${f};`);
       if (num(l.blur, 0, 30)) d.push(`inset: -${num(l.blur, 0, 30) * 2}px;`);
     }
-    if (l.type === 'image') d.push(`background-image: url("${url(safeUrl(l.src))}"); background-position: ${pos(l.pos) || 'center'}; background-size: ${bgSize(l)}; background-repeat: ${pick(l.repeat, REPEATS.map(([k]) => k), 'no-repeat')};${l.fixed ? ' background-attachment: fixed;' : ''}`);
+    if (l.type === 'image') d.push(`background-image: url("${url(safeUrl(l.src))}"); background-position: ${pos(l.pos) || 'center'}; background-size: ${bgSize(l)}; background-repeat: ${pick(l.repeat, REPEATS.map(([k]) => k), 'no-repeat')};${l.fixed ? ' background-attachment: fixed;' : ''}${sized(l)}`);
     r.push(`${s} { ${d.join(' ')} }`);
     for (const dev of ['d', 't', 'm']) if (l[`off_${dev}`] === true) r.push(`${DEVICE_MQ[dev]} { ${s} { display: none; } }`);   // a layer may be left out on a device
     if (l.type === 'image' && l.fixed) r.push(`@media (max-width: 700px) { ${s} { background-attachment: scroll; } }`);
@@ -173,7 +175,7 @@ export function bgElement(bg = {}, { preview = false } = {}) {
     if (!layerReady(l)) return;
     const d = document.createElement('div'); d.className = `ds-lay ds-lay-${i}`;
     if (l.type === 'video') videoLayer(l, d, preview);
-    if (l.type === 'slideshow') d.innerHTML = elementHTML({ type: 'slideshow', id: `bg${i}`, slides: l.slides, interval: l.interval, transition: l.transition, autoplay: true, arrows: false, dots: false });
+    if (l.type === 'slideshow') d.innerHTML = elementHTML({ type: 'slideshow', id: `bg${i}`, slides: l.slides.map((s) => ({ ...s, pos: pos(s?.pos) || pos(l.pos) || undefined })), interval: l.interval, transition: l.transition, autoplay: true, arrows: false, dots: false });
     el.appendChild(d);
   });
   return el;
@@ -308,7 +310,8 @@ export function sectionBox(sel, st = {}, screens = []) {
   };
   const wide = (x) => { const d = wideDecl(x); if (b.overlap === true && (num(x.dx, -3000, 3000) !== null || num(x.dy, -3000, 3000) !== null)) d.push(`translate: ${num(x.dx, -3000, 3000) ?? 0}px ${num(x.dy, -3000, 3000) ?? 0}px`); return d; };
   const r = []; const d = f(look(b)); const w = f(wide(b));
-  if (b.overlap === true) d.push('position: relative', `z-index: ${Math.round(num(b.z, 0, 999) ?? 2)}`);
+  if (b.overlap === true && layerZ(b.z) < 0) r.push('#main { isolation: isolate; }');
+  if (b.overlap === true) d.push('position: relative', `z-index: ${layerZ(b.z)}`);
   if (d.length) r.push(`${sel} { ${d.join('; ')}; }`);
   if (w.length) r.push(`@media (min-width: 701px) { ${sel} { ${w.join('; ')}; } }`);
   r.push(...arrangeRules(`${sel} > .wrap`, b));
@@ -355,7 +358,7 @@ function itemHTML(it) {
     case 'heading': { const h = pick(it.level, ['h2', 'h3', 'h4'], 'h2'); return `<${h} class="ds-t">${esc(it.text || '')}</${h}>`; }
     case 'text': return `<div class="ds-t">${esc(it.text || '')}</div>`;
     case 'image': return safeUrl(it.src) ? `${link(it, `<img src="${esc(url(it.src))}" alt="${esc(it.alt || '')}" loading="lazy">`)}${it.caption ? `<div class="ds-cap small muted">${esc(it.caption)}</div>` : ''}` : empty('Choose a picture');
-    case 'gallery': { const p = (it.slides || []).filter((s) => safeUrl(s?.src)); return p.length ? `<div class="ds-gal">${p.map((s) => `<img src="${esc(url(s.src))}" alt="${esc(s.alt || '')}" loading="lazy">`).join('')}</div>` : empty('Add pictures'); }
+    case 'gallery': { const p = (it.slides || []).filter((s) => safeUrl(s?.src)); return p.length ? `<div class="ds-gal">${p.map((s) => `<img src="${esc(url(s.src))}" alt="${esc(s.alt || '')}" data-k="${it.slides.indexOf(s)}" style="${placed(s, { clip: true }).join('; ')}" loading="lazy">`).join('')}</div>` : empty('Add pictures'); }
     case 'slideshow': return (it.slides || []).some((s) => safeUrl(s?.src)) ? elementHTML({ ...it, id: it.id }) : empty('Add pictures to the slideshow');
     case 'video': return safeUrl(it.src) ? elementHTML({ ...it, id: it.id }) : empty('Choose a video');
     case 'button': { const cls = `btn ${it.style === 'ghost' ? 'ghost' : it.style === 'gold' ? 'gold' : ''}`.trim(); return okHref(it.href) ? link(it, esc(it.label || ''), cls) : `<span class="${cls}">${esc(it.label || '')}</span>`; }
@@ -388,7 +391,7 @@ export function itemRules(d) {
         `${s} .ds-shape { background: ${col(it.fill) || 'var(--accent, #b0935a)'};${CLIP[sh] ? ` clip-path: ${CLIP[sh]};` : ''}${ROUND[sh] ? ` border-radius: ${ROUND[sh]};` : ''} }`);
     }
     if (it.type === 'icon') r.push(`${s} { width: 56px; height: 56px; }`, `${s} svg { stroke-width: ${num(it.stroke, 0.5, 4) ?? 1.4}; }`);
-    if (it.type === 'image') r.push(`${s} img { object-fit: ${pick(it.fit, ['cover', 'contain'], 'cover')};${ratio ? ` aspect-ratio: ${ratio};` : ''}${pos(it.pos) ? ` object-position: ${pos(it.pos)};` : ''} }`);
+    if (it.type === 'image') r.push(`${s} img { object-fit: ${pick(it.fit, ['cover', 'contain'], 'cover')};${ratio ? ` aspect-ratio: ${ratio};` : ''} ${placed({ pos: it.pos, zoom: it.zoom }, { clip: true }).join('; ')} }`);
     if (it.type === 'gallery') r.push(`${s} .ds-gal { grid-template-columns: repeat(${Math.round(num(it.cols, 1, 6) ?? 3)}, minmax(0, 1fr)); gap: ${num(it.gap, 0, 80) ?? 12}px; }`, `${s} .ds-gal img { aspect-ratio: ${ratio || '1 / 1'}; object-fit: ${pick(it.fit, ['cover', 'contain'], 'cover')}; }`,
       ...['t', 'm'].flatMap((dev) => { const n = num(it[`cols_${dev}`], 1, 6) ?? (dev === 'm' && num(it.cols, 1, 6) !== 1 ? 2 : null); return n === null ? [] : [`${DEVICE_MQ[dev]} { ${s} .ds-gal { grid-template-columns: repeat(${Math.round(n)}, minmax(0, 1fr)); } }`]; }));
     if (['slideshow', 'video', 'embed'].includes(it.type)) r.push(`${s} { width: 100%; aspect-ratio: ${ratio || '16 / 9'}; }`, `${s} img, ${s} video { object-fit: ${pick(it.fit, ['cover', 'contain'], 'cover')}; }`);
@@ -406,14 +409,56 @@ function hostOf(main, it, safeSelector) {
 }
 
 /**
+ * "Enable overlap": the element's layer among what stands around it. 0 is the back: under all of them, also those without
+ * a layer (which count as 0 for the browser, so the back has to be below that). Without a number it is 2.
+ */
+export const layerZ = (z) => { const v = Math.round(num(z, 0, 999) ?? 2); return v || -1; };
+const MEDIA = 'img, video, iframe, ds-item';
+/** Does this wrapper hold nothing but the element (a picture's frame, link and figure, with a caption at most)? */
+const wrapsOnly = (box, el) => (el.matches(MEDIA) ? [...box.querySelectorAll(MEDIA)].every((x) => x === el || el.contains(x)) && !box.querySelector('h1, h2, h3, h4, p, ul, table, form') : box.children.length === 1);
+/** Is it drawn as one flat piece, so that nothing inside it can get between the things around it? */
+function flat(box) {
+  const waits = box.classList.contains('reveal') && !box.classList.contains('is-in'); const was = box.style.transition;
+  if (waits) { box.style.transition = 'none'; box.classList.add('is-in'); }   // as it stands once it has come into view
+  const c = getComputedStyle(box);
+  const yes = [c.transform, c.translate, c.scale, c.rotate, c.filter, c.perspective].some((v) => v && v !== 'none') || +c.opacity < 1 || c.isolation === 'isolate' || c.mixBlendMode !== 'normal' || /transform|opacity|filter/.test(c.willChange) || /paint|layout|strict|content/.test(c.contain) || (c.zIndex !== 'auto' && c.position !== 'static');
+  if (waits) { box.classList.remove('is-in'); void box.offsetWidth; box.style.transition = was; }
+  return yes;
+}
+let lifted = [];   // [wrapper, its own style before]
+/** An element with its own layer leaves the frame that would cut it off, and a frame drawn as one piece gets the layer too. */
+function liftOut(el, e) {
+  const sec = el.closest('[data-ds]'); if (!sec) return;
+  if (layerZ(e.s.z) < 0) sec.classList.add('ds-blk');   // the back is the back of this section, over its own background
+  for (let box = el.parentElement; box && box !== sec && wrapsOnly(box, el); box = box.parentElement) {
+    if (lifted.some(([x]) => x === box)) continue;
+    const c = getComputedStyle(box); const cuts = /hidden|clip/.test(`${c.overflowX} ${c.overflowY}`); const one = flat(box);
+    if (/auto|scroll/.test(`${c.overflowX} ${c.overflowY}`)) return;   // a row that scrolls keeps its pictures
+    if (!cuts && !one) continue;
+    lifted.push([box, box.getAttribute('style')]);
+    if (cuts) { box.style.setProperty('overflow', 'visible', 'important'); box.style.setProperty('background', 'none', 'important'); }
+    if (one) { if (c.position === 'static') box.style.position = 'relative'; box.style.setProperty('z-index', String(layerZ(e.s.z)), 'important'); }
+  }
+}
+function putBack() {
+  for (const [box, was] of lifted) if (was === null) box.removeAttribute('style'); else box.setAttribute('style', was);
+  lifted = [];
+}
+
+/**
  * Draws the items and the blocks' backgrounds, and keeps them when the page redraws itself (records load
  * after the page). Call run() after every change to the page; it only adds what is missing.
  */
 export function blockDrawer(main, d, { preview = false, safeSelector }) {
   const items = itemsOf(d).filter((it) => preview || itemReady(it)); const nodes = new Map();
   const blocks = (Array.isArray(d.edits) ? d.edits : []).filter((e) => hasBg(e.bg) && safeSelector(e.sel));
+  const over = (Array.isArray(d.edits) ? d.edits : []).filter((e) => e.s?.overlap === true && safeSelector(e.sel));
   return {
     any: items.length > 0 || blocks.length > 0,
+    over: over.length > 0,
+    lift() {
+      for (const e of over) { let list = []; try { list = $$(`[data-ds="${CSS.escape(e.sec || '')}"] > ${e.sel}`, main); } catch { /* odd path */ } list.forEach((el) => liftOut(el, e)); }
+    },
     run() {
       let added = false;
       for (const it of items) {
@@ -441,6 +486,7 @@ export function blockDrawer(main, d, { preview = false, safeSelector }) {
   };
 }
 export function resetBlocks(main) {
+  putBack();
   $$('ds-item, ds-under, ds-surf', main).forEach((el) => el.remove());
   $$('.ds-blk, .ds-rel', main).forEach((el) => el.classList.remove('ds-blk', 'ds-rel'));
 }

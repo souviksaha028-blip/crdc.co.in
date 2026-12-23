@@ -27,13 +27,33 @@ export const EL_TYPES = { text: 'Text', image: 'Picture', video: 'Video', slides
 const MQ = { t: '(min-width: 701px) and (max-width: 1024px)', m: '(max-width: 700px)' };
 const BUILTIN_FONT = { serif: 'var(--f-serif)', sans: 'var(--f-sans)', matra: 'var(--f-matra)' };
 const TRANSFORM = { none: 'none', upper: 'uppercase', lower: 'lowercase', title: 'capitalize' };
-const POS = /^(center|top|bottom|left|right|top left|top right|bottom left|bottom right|\d{1,3}% \d{1,3}%)$/;
+const POS = /^(center|top|bottom|left|right|top left|top right|bottom left|bottom right|\d{1,3}(?:\.\d{1,2})?% \d{1,3}(?:\.\d{1,2})?%)$/;
 
 const n = (v, lo, hi, def) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : def);
 const col = (v) => (isColor(v) ? v.trim() : null);
 const r2 = (v) => Math.round(v * 1000) / 1000;
 const okHref = (h) => (typeof h === 'string' && (safeUrl(h) || /^(mailto:[^\s"'<>()\\]{3,200}|tel:\+?[0-9 ()-]{3,30}|#[a-z0-9_-]{1,60})$/i.test(h)) ? h : null);
 const hrefOut = (h) => (/^(mailto:|tel:|#)/.test(h) ? h : url(h));
+
+/** A position as two numbers from 0 to 1 (across, down). */
+export function posXY(v) {
+  const m = /^([\d.]+)% ([\d.]+)%$/.exec(v || ''); if (m) return [Math.min(1, m[1] / 100), Math.min(1, m[2] / 100)];
+  const w = POS.test(v || '') ? v : ''; return [/left/.test(w) ? 0 : /right/.test(w) ? 1 : 0.5, /top/.test(w) ? 0 : /bottom/.test(w) ? 1 : 0.5];
+}
+/**
+ * How one picture lies in its frame: the part in view (pos), its size in % (zoom, 100 = as the fit has it) and the fit.
+ * It grows from the same point that the position names, so position and size work together like a picture moved by hand.
+ * clip: nothing around the picture cuts it off (a single picture), so it cuts itself to its frame.
+ */
+export function placed({ pos, zoom, fit } = {}, { clip = false, radius = 0 } = {}) {
+  const o = []; const z = n(zoom, 10, 600, 100) / 100; const at = POS.test(pos || '') ? pos : null;
+  if (['cover', 'contain'].includes(fit)) o.push(`object-fit: ${fit}`);
+  if (at) o.push(`object-position: ${at}`);
+  if (z === 1) return clip && zoom === 100 ? [...o, 'scale: 1', 'clip-path: none'] : o;   // said to be its usual size: also where a larger screen has another one
+  o.push(`transform-origin: ${at || 'center'}`, `scale: ${r2(z)}`, `--dc-z: ${r2(z)}`);
+  if (clip && z > 1) { const [x, y] = posXY(at); const k = (1 - 1 / z) * 100; o.push(`clip-path: inset(${[y, 1 - x, 1 - y, x].map((v) => `${r2(v * k)}%`).join(' ')}${radius ? ` round ${r2(radius / z)}px` : ''})`); } else if (clip) o.push('clip-path: none');
+  return o;
+}
 
 /** The layout a device actually uses: { mode: 'free'|'stack', boxDev, h } */
 export function layoutFor(c, dev) {
@@ -66,10 +86,10 @@ function videoInner(e) {
 }
 
 function slidesInner(e) {
-  const slides = (e.slides || []).filter((s) => safeUrl(s.src));
+  const slides = (e.slides || []).map((s, k) => ({ ...s, k })).filter((s) => safeUrl(s.src));
   if (!slides.length) return '<div class="dc-empty">Slideshow</div>';
   return `<div class="dc-slides is-${e.transition === 'slide' ? 'slide' : 'fade'}" data-dc-slides data-interval="${n(e.interval, 2, 20, 5)}" data-autoplay="${e.autoplay === false ? '0' : '1'}" role="group" aria-roledescription="slideshow">
-    <div class="dc-track">${slides.map((s, i) => `<img src="${esc(url(s.src))}" alt="${esc(s.alt || '')}" ${i ? 'loading="lazy"' : ''} class="${i ? '' : 'is-on'}">`).join('')}</div>
+    <div class="dc-track">${slides.map((s, i) => `<img src="${esc(url(s.src))}" alt="${esc(s.alt || '')}" data-k="${s.k}" style="${placed(s).join('; ')}" ${i ? 'loading="lazy"' : ''} class="${i ? '' : 'is-on'}">`).join('')}</div>
     ${slides.length > 1 && e.arrows !== false ? '<button type="button" class="dc-prev" aria-label="Previous picture">‹</button><button type="button" class="dc-next" aria-label="Next picture">›</button>' : ''}
     ${slides.length > 1 && e.dots !== false ? `<div class="dc-dots">${slides.map((_, i) => `<button type="button" aria-label="Picture ${i + 1}" ${i ? '' : 'aria-current="true"'}></button>`).join('')}</div>` : ''}</div>`;
 }

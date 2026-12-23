@@ -16,6 +16,7 @@ import * as P from './imagepipe.js';
 import { autosave } from './editor.js';
 import { esc, toast, dialog } from '../components.js';
 import { invoke } from '../database.js';
+import { numBox, showNum } from '../numbox.js';
 import { putFile, media, canMedia, chooseFiles, measure, chooseFromLibrary } from './media.js';
 
 const ASPECTS = [['free', 'Free'], ['original', 'Original'], ['1:1', '1:1'], ['4:5', '4:5'], ['3:4', '3:4'], ['2:3', '2:3'], ['3:2', '3:2'], ['4:3', '4:3'], ['16:9', '16:9'], ['9:16', '9:16']];
@@ -39,7 +40,7 @@ function merge(base, saved) {
   for (const [k, v] of Object.entries(saved || {})) out[k] = v && typeof v === 'object' && !Array.isArray(v) && base[k] && typeof base[k] === 'object' ? { ...base[k], ...v } : v;
   return out;
 }
-const slider = (k, label, min, max, step = 1, unit = '') => `<div class="ce-row"><label>${esc(label)}<output data-out="${k}"></output></label>
+const slider = (k, label, min, max, step = 1, unit = '') => `<div class="ce-row" data-nb-row><div class="ce-lab">${esc(label)}${numBox({ unit, label, attrs: `data-out="${k}"` })}</div>
   <input type="range" data-k="${k}" min="${min}" max="${max}" step="${step}" data-unit="${unit}"></div>`;
 const swatches = (k) => `<div class="ce-swatches">${P.SWATCHES.map((c) => `<button type="button" class="ce-sw" data-sw="${k}" data-c="${c}" style="background:${c}" aria-label="${c}"></button>`).join('')}<input type="color" data-k="${k}"></div>`;
 const group = (id, title, body, open = false) => `<details class="ce-group" data-g="${id}" ${open ? 'open' : ''}><summary>${esc(title)}</summary><div class="ce-panel">${body}</div></details>`;
@@ -273,7 +274,7 @@ export async function mount({ d, side, rside, stage, bar, item, key }) {
     $$('[data-k]').forEach((el) => {
       const v = val(el.dataset.k);
       if (el.type === 'checkbox') el.checked = !!v; else if (v != null) el.value = v;
-      const o = $(`[data-out="${CSS.escape(el.dataset.k)}"]`); if (o) o.textContent = `${v}${el.dataset.unit || ''}`;
+      showNum($(`[data-out="${CSS.escape(el.dataset.k)}"]`), v);
     });
     $$('[data-aspect]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.aspect === r.aspect)));
     $$('[data-filter]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.filter === val('effects.filter'))));
@@ -785,7 +786,7 @@ export async function mount({ d, side, rside, stage, bar, item, key }) {
     $$('[data-k]', box).forEach((el) => {
       const v = get(r, el.dataset.k);
       if (el.type === 'checkbox') el.checked = !!v; else if (v != null) el.value = v;
-      const out = $(`[data-out="${CSS.escape(el.dataset.k)}"]`, box); if (out) out.textContent = v;
+      showNum($(`[data-out="${CSS.escape(el.dataset.k)}"]`, box), v);
     });
     $$('[data-sw]', box).forEach((b) => b.setAttribute('aria-pressed', String(get(r, b.dataset.sw) === b.dataset.c)));
   }
@@ -1025,7 +1026,7 @@ export async function mount({ d, side, rside, stage, bar, item, key }) {
             <button type="button" class="ce-chip" data-lorder="up" ${layerSel >= r.layers.length - 1 ? 'disabled' : ''} aria-label="Move up">↑ Up</button>
             <button type="button" class="ce-chip" data-lorder="down" ${layerSel === 0 ? 'disabled' : ''} aria-label="Move down">↓ Down</button></div>
           <details class="ce-more"><summary>Position, size & rotation</summary><div class="ce-panel">
-            <div class="ce-row"><label>Size (% of canvas width)<output data-lsize-out></output></label><input type="range" data-lsize min="2" max="300" step="1"></div>
+            <div class="ce-row" data-nb-row><div class="ce-lab">Size (of the canvas width)${numBox({ unit: '%', label: 'Size', attrs: 'data-lsize-out' })}</div><input type="range" data-lsize min="2" max="300" step="1"></div>
             ${slider(`${L}.rotate`, 'Rotate', -180, 180, 1, '°')}
             <div class="ce-chips">${[['l', 'Left'], ['ch', 'Centre'], ['r', 'Right'], ['t', 'Top'], ['cv', 'Middle'], ['b', 'Bottom']].map(([k, t]) => `<button type="button" class="ce-chip" data-lalign="${k}">${t}</button>`).join('')}</div>
             <div class="ce-chips"><button type="button" class="ce-chip" data-ldo="flip">Flip</button><button type="button" class="ce-chip" data-ldo="fit">Fit to canvas</button>
@@ -1045,16 +1046,16 @@ export async function mount({ d, side, rside, stage, bar, item, key }) {
     $$('[data-k]', box).forEach((el) => {
       const v = get(r, el.dataset.k);
       if (el !== document.activeElement) el.value = v ?? (el.type === 'range' ? 100 : '');
-      const out = el.closest('.ce-row')?.querySelector('output'); if (out) out.textContent = `${v ?? 100}${el.dataset.unit || ''}`;
+      showNum(el.closest('.ce-row')?.querySelector('[data-out]'), v ?? 100);
     });
-    if (l) { $('[data-lsize]', box).value = Math.round(l.w * 100); $('[data-lsize-out]', box).textContent = `${Math.round(l.w * 100)}%`; }
+    if (l) { $('[data-lsize]', box).value = Math.round(l.w * 100); showNum($('[data-lsize-out]', box), Math.round(l.w * 100)); }
   }
   function layerSize(pct) {
     const l = r.layers[layerSel]; if (!l || l.locked) return;
     if (protectedLayer(l)) ensureCanvas();
     const k = (pct / 100) / l.w; const cx = l.x + l.w / 2, cy = l.y + l.h / 2;
     l.w = +(l.w * k).toFixed(5); l.h = +(l.h * k).toFixed(5); l.x = +(cx - l.w / 2).toFixed(5); l.y = +(cy - l.h / 2).toFixed(5);
-    $('[data-lsize-out]', rsideEl).textContent = `${Math.round(pct)}%`; schedule(true);
+    showNum($('[data-lsize-out]', rsideEl), Math.round(pct)); schedule(true);
   }
   function layerDo(what, v) {
     const i = layerSel; const l = r.layers[i]; if (!l) return;

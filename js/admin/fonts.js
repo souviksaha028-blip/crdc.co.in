@@ -16,6 +16,7 @@
    restored); staff save a draft and submit it for approval.
    ========================================================================== */
 import { $, $$, esc, url, toast, showError, confirmDialog, dialog } from '../components.js';
+import { numBox } from '../numbox.js';
 import { getSetting, saveSetting, invoke } from '../database.js';
 import { ctx, area, setActions } from './shell.js';
 import { drafts, review, usesDrafts, openDraft, draftBar, draftButtons, wireDraft, historyPanel, statusPill, logVisit } from './review.js';
@@ -309,8 +310,9 @@ function tstate() {
 function fit() {
   const stage = $('[data-tstage]'); const box = $('[data-tbox]'); if (!stage || !box) return;
   const [w] = DEVICES[S.device];
-  const k = Math.min(1, (stage.clientWidth - 24) / w);
-  box.style.width = `${w}px`; box.style.height = `${(stage.clientHeight - 24) / k}px`; box.style.transform = `scale(${k})`;
+  const pad = getComputedStyle(stage); const px = (side) => parseFloat(pad[`padding${side}`]) || 0;
+  const k = Math.min(1, (stage.clientWidth - px('Left') - px('Right')) / w);
+  box.style.width = `${w}px`; box.style.height = `${(stage.clientHeight - px('Top') - px('Bottom')) / k}px`; box.style.transform = `scale(${k})`;
   stage.dataset.scale = k.toFixed(2);
 }
 
@@ -379,8 +381,8 @@ function rolesPane() {
 
 function range(k, v, lo, hi, step, unit, label, def) {
   const has = typeof v === 'number';
-  return `<div class="ds-range"><span>${esc(label)}</span><input type="range" min="${lo}" max="${hi}" step="${step}" value="${has ? v : def}" data-r="${k}" data-num ${has ? '' : 'data-unset'}>
-    <output>${has ? `${v}${unit}` : 'default'}</output>${has ? `<button type="button" class="link small" data-rdef="${k}">default</button>` : '<span></span>'}</div>`;
+  return `<div class="ds-range" data-nb-row><span>${esc(label)}</span><input type="range" min="${lo}" max="${hi}" step="${step}" value="${has ? v : def}" data-r="${k}" data-num ${has ? '' : 'data-unset'}>
+    ${numBox({ v: has ? v : '', ph: 'default', unit, label })}${has ? `<button type="button" class="link small" data-rdef="${k}">default</button>` : ''}</div>`;
 }
 
 function setRole(roleKey, k, v) {
@@ -492,7 +494,7 @@ function wire() {
     const role = el.closest('[data-role]'); const k = el.dataset.r; if (!role || !k || !canTypo()) return;
     let v;
     if (el.type === 'checkbox') v = el.checked || undefined;
-    else if (el.dataset.num !== undefined) { v = +el.value; el.removeAttribute('data-unset'); const o = el.nextElementSibling; if (o) o.textContent = `${v}${k === 'size' ? 'px' : k === 'scale' ? '×' : k === 'spacing' ? 'em' : ''}`; }
+    else if (el.dataset.num !== undefined) { v = +el.value; el.removeAttribute('data-unset'); }
     else if (k === 'weight') v = el.value ? +el.value : undefined;
     else v = el.value || undefined;
     setRole(role.dataset.role, k, v);

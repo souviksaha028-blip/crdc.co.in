@@ -1,7 +1,7 @@
 // FILE #754 · Design Studio: background layers, borders, arrangement and added content (panel fields and their buttons) · see docs/FILE-MAP.md
 import { esc, url, toast } from '../components.js';
 import { LAYER_TYPES, BLENDS, TEXTURES, REPEATS, MAX_LAYERS, FLEX_DIRS, ITEM_TYPES, SHAPES, ICONS, RATIOS, MIXES, isThrough, embedSrc, gradientCss } from '../blocks.js';
-import { field, input, area_, select, check, checkOn, range, rangeNow, numF, colourBtn, mediaPick, posField, box, canMediaHere } from './designfields.js';
+import { field, input, area_, select, check, checkOn, range, rangeNow, numF, colourBtn, mediaPick, posField, byHand, box, canMediaHere } from './designfields.js';
 
 const opts = (o) => Object.entries(o);
 const FITS = [['cover', 'Fill the space'], ['contain', 'Show the whole picture'], ['auto', 'Actual size'], ['custom', 'My own scale…']];
@@ -9,7 +9,12 @@ const FITS = [['cover', 'Fill the space'], ['contain', 'Show the whole picture']
 // ------------------------------------------------------- pictures' look --
 const corrections = (k, b) => `${range(`${k}.blur`, b.blur, 0, 30, 1, 'px', 'Blur', 0)}${range(`${k}.brightness`, b.brightness, 20, 200, 5, '%', 'Brightness', 100)}
   ${range(`${k}.contrast`, b.contrast, 20, 200, 5, '%', 'Contrast', 100)}${range(`${k}.saturate`, b.saturate, 0, 200, 5, '%', 'Colour intensity', 100)}`;
-const fitting = (k, b) => `${field('Fit', select(`${k}.size`, b.size || 'cover', FITS))}${b.size === 'custom' ? range(`${k}.scale`, b.scale, 5, 400, 5, '%', 'Scale', 100) : ''}
+/** Move and resize a picture on the page itself (js/pageedit.js). picked: the picture that is being adjusted. */
+let picked = '';
+export const setPicked = (k) => { picked = k || ''; };
+export const adjustBtn = (k, label = 'Move or resize it on the page') => `<button type="button" class="btn small ${picked === k ? '' : 'ghost'} ds-adjust" data-adjust="${k}" aria-pressed="${picked === k}">${picked === k ? '✓ Adjusting: drag it on the page' : `✥ ${label}`}</button>`;
+const zoomField = (k, v) => rangeNow(k, v, 10, 600, 1, '%', 'Size of the picture', 100);
+const fitting = (k, b) => `${field('Fit', select(`${k}.size`, b.size || 'cover', FITS))}${b.size === 'custom' ? range(`${k}.scale`, b.scale, 5, 400, 5, '%', 'Scale', 100) : zoomField(`${k}.zoom`, b.zoom)}
   ${field('Repeat', select(`${k}.repeat`, b.repeat || 'no-repeat', REPEATS))}${check(`${k}.fixed`, b.fixed, 'Stays still while the page scrolls (computers)')}`;
 
 // --------------------------------------------------------- background --
@@ -29,7 +34,7 @@ export function backgroundFields(base, b = {}, colour = '', { opening = false, o
       ${own && !ownOn ? '<button type="button" class="link small" data-own-pic="on">Put the page’s own picture back</button>' : ''}
       ${pic ? checkOn(`${base}.pic_on`, b.pic_on, 'Show the background picture (off = hidden, not deleted)') : slides ? '<p class="small muted mb-0">No background picture: only the slideshow is shown, and it plays as usual.</p>' : ''}
       ${seen}
-      ${pic ? `${posField(`${base}.pos`, b.pos, 'Position')}${fitting(base, b)}${corrections(base, b)}${slides ? '' : range(`${base}.opacity`, b.opacity, 0, 100, own ? 1 : 5, '%', 'Picture opacity', full)}
+      ${pic ? `${adjustBtn(base)}${posField(`${base}.pos`, b.pos, 'Position')}${fitting(base, b)}${corrections(base, b)}${slides ? '' : range(`${base}.opacity`, b.opacity, 0, 100, own ? 1 : 5, '%', 'Picture opacity', full)}
       <details class="ds-more"><summary>A different picture on phones</summary>${mediaPick(`${base}.image_mobile`, b.image_mobile, 'Background picture for phones')}${posField(`${base}.pos_mobile`, b.pos_mobile, 'Position on phones')}</details>`
     : '<p class="small muted mb-0">Uploading opens the Creative Editor first, for cropping and corrections. The original file is always kept.</p>'}`);
   return `${colour}
@@ -85,9 +90,9 @@ function layerFields(k, l) {
     case 'color': return colourBtn(`${k}.color`, l.color, 'Colour') + common;
     case 'gradient': return gradientFields(k, l) + common;
     case 'texture': return field('Texture', select(`${k}.texture`, l.texture || 'grain', opts(TEXTURES))) + colourBtn(`${k}.color`, l.color, 'Colour of the texture') + range(`${k}.scale`, l.scale, 25, 400, 5, '%', 'Size', 100) + common;
-    case 'image': return mediaPick(`${k}.src`, l.src, 'Picture') + posField(`${k}.pos`, l.pos, 'Position') + fitting(k, l) + corrections(k, l) + common;
+    case 'image': return mediaPick(`${k}.src`, l.src, 'Picture') + (l.src ? adjustBtn(k) : '') + posField(`${k}.pos`, l.pos, 'Position') + fitting(k, l) + corrections(k, l) + common;
     case 'video': return mediaPick(`${k}.src`, l.src, 'Video', 'video') + mediaPick(`${k}.poster`, l.poster, 'Still picture (before it plays, and for visitors who prefer no motion)') + '<p class="small muted mb-0">Background videos play without sound, on a loop.</p>' + posField(`${k}.pos`, l.pos, 'Position') + corrections(k, l) + common;
-    case 'slideshow': return slidesField(`${k}.slides`, l.slides || [], 12) + showFields(k, l) + posField(`${k}.pos`, l.pos, 'Position') + corrections(k, l) + common;
+    case 'slideshow': return slidesField(`${k}.slides`, l.slides || [], 12) + showFields(k, l) + posField(`${k}.pos`, l.pos, 'Position of the pictures you have not moved yourself') + corrections(k, l) + common;
     default: return common;
   }
 }
@@ -100,8 +105,10 @@ const NEW_LAYER = {
 /** A list of pictures (slideshow, gallery): add several at once, put in order, describe, remove. */
 function slidesField(k, list, max) {
   const ok = canMediaHere();
-  return `<div class="ds-slides">${list.map((s, i) => `<div class="ds-slide"><img src="${esc(url(s.src))}" alt=""><input data-k="${k}.${i}.alt" value="${esc(s.alt || '')}" placeholder="Describe picture ${i + 1}" aria-label="Description of picture ${i + 1}">
-      <span class="ds-tools">${[['up', '↑', 'Earlier', i === 0], ['down', '↓', 'Later', i === list.length - 1], ['del', '×', 'Remove', false]].map(([a, t, n, off]) => `<button type="button" class="icon-btn" data-slide="${a}" data-list="${k}" data-i="${i}" aria-label="${n}" title="${n}" ${off || !ok ? 'disabled' : ''}>${t}</button>`).join('')}</span></div>`).join('') || '<p class="small muted mb-0">No pictures yet.</p>'}
+  const own = (s, i) => (picked !== `${k}.${i}` ? '' : `<div class="ds-slide-own"><p class="small mb-0"><strong>Picture ${i + 1} is shown on the page.</strong> ${byHand()} The other pictures stay as they are.</p>
+      ${posField(`${k}.${i}.pos`, s.pos, 'Position')}${zoomField(`${k}.${i}.zoom`, s.zoom)}${field('Fit', select(`${k}.${i}.fit`, s.fit || '', [['', 'As the others'], ...FITS.slice(0, 2)]))}</div>`);
+  return `<div class="ds-slides">${list.length ? '<p class="small muted mb-0">Tap a picture to see it on the page and move or resize it there.</p>' : ''}${list.map((s, i) => `<div class="ds-slide ${picked === `${k}.${i}` ? 'is-on' : ''}"><button type="button" class="ds-slide-pic" data-adjust="${k}.${i}" aria-pressed="${picked === `${k}.${i}`}" aria-label="Picture ${i + 1}: show it on the page and adjust it"><img src="${esc(url(s.src))}" alt=""><span>${i + 1}</span></button><input data-k="${k}.${i}.alt" value="${esc(s.alt || '')}" placeholder="Describe picture ${i + 1}" aria-label="Description of picture ${i + 1}">
+      <span class="ds-tools">${[['up', '↑', 'Earlier', i === 0], ['down', '↓', 'Later', i === list.length - 1], ['del', '×', 'Remove', false]].map(([a, t, n, off]) => `<button type="button" class="icon-btn" data-slide="${a}" data-list="${k}" data-i="${i}" aria-label="${n}" title="${n}" ${off || !ok ? 'disabled' : ''}>${t}</button>`).join('')}</span></div>${own(s, i)}`).join('') || '<p class="small muted mb-0">No pictures yet.</p>'}
     ${ok && list.length < max ? `<button type="button" class="btn small ghost" data-slide="add" data-list="${k}">+ Add pictures</button>` : ''}</div>`;
 }
 const showFields = (k, s) => `${range(`${k}.interval`, s.interval, 2, 20, 1, 's', 'Each picture stays', 5)}${field('Change', select(`${k}.transition`, s.transition || 'fade', [['fade', 'Fade'], ['slide', 'Slide']]))}`;
@@ -172,7 +179,7 @@ export function itemFields(it) {
   const own = {
     heading: () => field('Heading', area_('item.text', it.text, 2), 'Or double-click it on the page.') + field('Level', select('item.level', it.level || 'h2', [['h2', 'Large (h2)'], ['h3', 'Medium (h3)'], ['h4', 'Small (h4)']])),
     text: () => field('Text', area_('item.text', it.text, 5), 'Plain text, or double-click it on the page.'),
-    image: () => mediaPick('item.src', it.src, 'Picture') + field('Description for screen readers', input('item.alt', it.alt)) + field('Caption', input('item.caption', it.caption)) + ratio + fit + posField('item.pos', it.pos, 'Keep in view') + linkF,
+    image: () => mediaPick('item.src', it.src, 'Picture') + field('Description for screen readers', input('item.alt', it.alt)) + field('Caption', input('item.caption', it.caption)) + ratio + fit + posField('item.pos', it.pos, 'Keep in view') + zoomField('item.zoom', it.zoom) + linkF,
     gallery: () => slidesField('item.slides', it.slides || [], 40) + range('item.cols', it.cols, 1, 6, 1, '', 'Columns', 3) + range('item.cols_t', it.cols_t, 1, 6, 1, '', 'Columns on tablets', it.cols ?? 3) + range('item.cols_m', it.cols_m, 1, 6, 1, '', 'Columns on phones', 2) + range('item.gap', it.gap, 0, 80, 1, 'px', 'Gap', 12) + ratio + fit,
     slideshow: () => slidesField('item.slides', it.slides || [], 20) + showFields('item', it) + checkOn('item.autoplay', it.autoplay, 'Change by itself') + checkOn('item.arrows', it.arrows, 'Arrows') + checkOn('item.dots', it.dots, 'Dots') + ratio + fit,
     video: () => mediaPick('item.src', it.src, 'Video', 'video') + mediaPick('item.poster', it.poster, 'Cover picture (before playing)') + field('Name of the video', input('item.title', it.title)) + check('item.autoplay', it.autoplay, 'Play by itself (without sound)')

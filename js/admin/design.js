@@ -25,9 +25,10 @@ import { fontChoices } from '../typography.js';
 import { upgradeNames, boxPerScreen, ownBg, ITEM_TYPES } from '../blocks.js';
 import { screensOf, screenAt, bandOf, followedBy, unitAt, BANDS, MAX_SCREENS } from '../screens.js';
 import { pictures, find as findOnPage, contentPath, capture, hold } from '../pageedit.js';
+import { numBox, showNum } from '../numbox.js';
 import { putClip, getClip, packItem, packSection, pasteBlock, pasteSection, snapshot, lookOf, wearLook } from './blockkit.js';
-import { setFollow, canMediaHere, field, input, area_, select, check, range, numF, colourBtn, mediaPick, panel, setOpen, box } from './designfields.js';
-import { backgroundFields, surfaceFields, sides, borderFields, arrangeFields, limits, addContent, itemList, itemFields, itemPlace, itemName, removeItem, duplicateItem, copySectionParts, readEmbed, onBlockClick, onBlockSelect } from './blocks.js';
+import { byHand, setFollow, canMediaHere, field, input, area_, select, check, range, numF, colourBtn, mediaPick, panel, setOpen, box } from './designfields.js';
+import { backgroundFields, surfaceFields, sides, borderFields, arrangeFields, limits, addContent, itemList, itemFields, itemPlace, itemName, removeItem, duplicateItem, copySectionParts, readEmbed, adjustBtn, setPicked, onBlockClick, onBlockSelect } from './blocks.js';
 
 /**
  * Which page is being designed (?page=…): the homepage, any other public page (js/sitepages.js), or a page created
@@ -121,6 +122,24 @@ const themeEditable = () => canEdit() && !S.reviewing && (ctx.isAdmin() || !S.wo
 const sec = () => S.work.sections.find((s) => s.id === S.selected) || null;
 
 // ================================================================= render --
+/** Small line pictures for the top row. */
+const icon = (d) => `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
+const ICON = { back: icon('M15 5l-7 7 7 7'), undo: icon('M9 6L4 11l5 5M4 11h10a5 5 0 0 1 0 9h-3'), redo: icon('M15 6l5 5-5 5M20 11H10a5 5 0 0 0 0 9h3'), panel: icon('M4 5h16v14H4zM10 5v14'), more: icon('M5 12h.01M12 12h.01M19 12h.01').replace('1.8', '3'), down: icon('M7 10l5 5 5-5') };
+const FULL_KEY = 'crdc-design-window';   // "admin" = keep the admin menu beside the studio; otherwise the studio fills the window
+const wantsFull = () => { try { return localStorage.getItem(FULL_KEY) !== 'admin'; } catch { return true; } };
+function setFull(on) {
+  $('.studio').classList.toggle('is-full', on); document.body.classList.toggle('studio-full', on);
+  const b = $('[data-full]'); b.setAttribute('aria-pressed', String(on)); b.textContent = on ? 'Show the admin menu' : 'Use the whole window';
+  setTimeout(fit, 50);
+}
+const closePops = (but = null) => $$('.st-pop[open]').forEach((d) => { if (d !== but) d.open = false; });
+/** On a phone the Desktop / Tablet / Mobile buttons move from the top row into the screen menu. */
+function placeDevices() {
+  const small = matchMedia('(max-width: 700px)'); const seg = $('.studio-dev'); const pop = $('[data-pop="screen"]');
+  const put = () => (small.matches ? $('.st-pop-in', pop).prepend(seg) : pop.before(seg));
+  put(); small.addEventListener('change', put);
+}
+
 export async function render() {
   // Created pages (and, for the administrator, the deleted ones): the page panel lists them with the built-in pages.
   S.pages = await invoke('pages', { action: 'list' }).catch(() => ({ pages: [], deleted: [] }));
@@ -157,17 +176,19 @@ export async function render() {
 
   setActions('');
   area().innerHTML = `<div class="studio" data-media-section="design" data-sheet="half">
-    <div class="studio-bar">
-      <div class="seg" role="group" aria-label="Preview size">${Object.entries(DEVICES).map(([k, [, l]]) => `<button type="button" data-device="${k}" aria-pressed="${k === device()}">${l}</button>`).join('')}</div>
-      <div class="seg" role="group" aria-label="Undo"><button type="button" data-undo title="Undo (Ctrl+Z)">Undo</button><button type="button" data-redo title="Redo (Ctrl+Shift+Z)">Redo</button></div>
-      <span class="small muted" data-state></span>
-      <span class="studio-grow"></span>
-      <a class="btn small ghost studio-exit" href="${url('admin/dashboard.html')}">← Admin</a>
-      <button type="button" class="btn small ghost" data-full aria-pressed="false" title="Use the whole screen for the page">Full screen</button>
-      <button type="button" class="btn small ghost studio-page" data-show-pages title="Choose another page, or create one">Page: <strong>${esc(P.name)}</strong>${P.custom ? ` <span class="badge ${currentCustom()?.status === 'published' ? 'ok' : 'warn'}">${currentCustom()?.status === 'published' ? 'Published' : 'Draft'}</span>` : ''}</button>
-      ${ctx.isAdmin() ? '<button type="button" class="btn small ghost" data-history>Version history</button>' : ''}
-      <a class="btn small ghost" href="${url(P.file)}" target="_blank" rel="noopener">Open live ${esc(pageName)} ↗</a>
-      <span data-main-actions class="flex"></span>
+    <div class="studio-bar st-bar">
+      <a class="st-ic studio-exit" href="${url('admin/dashboard.html')}" title="Back to the admin panel" aria-label="Back to the admin panel">${ICON.back}</a>
+      <div class="studio-where"><button type="button" class="studio-page" data-show-pages title="Choose another page, or create one"><span>Page:</span> <strong>${esc(P.name)}</strong>${P.custom ? ` <span class="badge ${currentCustom()?.status === 'published' ? 'ok' : 'warn'}">${currentCustom()?.status === 'published' ? 'Published' : 'Draft'}</span>` : ''}${ICON.down}</button><small data-state></small></div>
+      <div class="seg studio-dev" role="group" aria-label="Preview size">${Object.entries(DEVICES).map(([k, [, l]]) => `<button type="button" data-device="${k}" aria-pressed="${k === device()}">${l}</button>`).join('')}</div>
+      <details class="st-pop" data-pop="screen"><summary title="Screen width, and which screens a change is for"><span data-screen-label></span>${ICON.down}</summary><div class="st-pop-in"><div class="ds-screen" data-screenbar></div></div></details>
+      <button type="button" class="st-ic" data-undo title="Undo (Ctrl+Z)" aria-label="Undo">${ICON.undo}</button><button type="button" class="st-ic" data-redo title="Redo (Ctrl+Shift+Z)" aria-label="Redo">${ICON.redo}</button>
+      <button type="button" class="st-ic studio-side" data-side aria-pressed="false" title="Hide the panel: the page gets all the room" aria-label="Hide the panel">${ICON.panel}</button>
+      <details class="st-pop" data-pop="more"><summary class="st-ic" title="More" aria-label="More">${ICON.more}</summary><div class="st-pop-in st-menu">
+        <div data-more-actions></div>
+        <a class="btn small ghost" href="${url(P.file)}" target="_blank" rel="noopener">Open live ${esc(pageName)} ↗</a>
+        ${ctx.isAdmin() ? '<button type="button" class="btn small ghost" data-history>Version history</button>' : ''}
+        <button type="button" class="btn small ghost" data-full></button></div></details>
+      <span data-main-actions></span>
     </div>
     <div data-banner></div>
     <div class="studio-body">
@@ -177,7 +198,7 @@ export async function render() {
         <div class="studio-tabs" role="tablist" aria-label="Page settings" data-pagetabs>${PAGE_TABS().map(([k, l]) => `<button type="button" role="tab" data-tab="${k}">${l}</button>`).join('')}</div>
         <div class="studio-pane" data-pane></div>
       </aside>
-      <div class="studio-view"><div class="ds-screen" data-screenbar></div>
+      <div class="studio-view"><div class="ds-screen" data-screenbar></div><div class="ds-adjbar" data-adjbar role="group" aria-label="Adjust the picture" hidden></div>
       <div class="studio-stage" data-stage>
         <div class="ds-scroll" data-scrollbar role="scrollbar" aria-orientation="vertical" aria-label="Scroll the page" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" tabindex="0">
           <button type="button" class="ds-scroll-step" data-scroll-step="-1" tabindex="-1" aria-label="Scroll up">▲</button>
@@ -187,11 +208,12 @@ export async function render() {
         <div class="studio-device" data-devicebox><iframe title="${esc(P.name)} preview" data-frame src="${previewSrc(P.file)}"></iframe></div></div></div>
     </div></div>`;
 
+  placeDevices(); setFull(wantsFull());
   const frame = $('[data-frame]');
   window.addEventListener('message', (e) => {
     if (e.origin !== location.origin || e.source !== frame.contentWindow) return;
     if (e.data?.type === 'crdc-design-ready') { S.frameReady = true; push(); setTimeout(() => { if (S.tab === 'edit' && ownPicture()) draw(); }, 300); if (back?.item || back?.top) { setTimeout(() => { if (back.item) toPage(back.item); setTimeout(() => { if (back.top) scrollPage(back.top); back.item = back.top = null; }, 350); }, 350); } }
-    if (e.data?.type === 'crdc-design-select') { S.selected = e.data.id; S.item = null; S.tab = 'edit'; draw(); push(); $('[data-pane]').scrollTop = 0; }
+    if (e.data?.type === 'crdc-design-select') { closePops(); S.selected = e.data.id; S.item = null; S.tab = 'edit'; draw(); push(); $('[data-pane]').scrollTop = 0; }
     if (e.data?.type === 'crdc-design-scroll') { SC.top = e.data.top; SC.height = e.data.height; SC.view = e.data.view; if (!SC.drag) thumb(); keepPlace(); return; }
     if (e.data?.type === 'crdc-design-key') { shortcut(e.data.key, e.data.shift); return; }
     if (e.data?.type?.startsWith('crdc-design-') && e.data.type !== 'crdc-design-ready' && e.data.type !== 'crdc-design-select') onPage(e.data);
@@ -237,14 +259,15 @@ function push(scroll = false, choose = null) {
   const f = $('[data-frame]');
   if (!S.frameReady || !f?.contentWindow) return;
   const d = S.showing === 'proposal' && S.proposal ? S.proposal.design : S.work;
-  f.contentWindow.postMessage({ type: 'crdc-design', design: d, selected: S.showing === 'proposal' ? null : S.selected, item: S.item && S.showing !== 'proposal' ? tgt() : null, scroll, choose }, location.origin);
+  f.contentWindow.postMessage({ type: 'crdc-design', design: d, selected: S.showing === 'proposal' ? null : S.selected, item: S.item && S.showing !== 'proposal' ? tgt() : null, scroll, choose, adjust: adjTarget() }, location.origin);
+  adjBar();
 }
 function fit() {
   const stage = $('[data-stage]'); const box = $('[data-devicebox]'); if (!stage || !box) return;
   const w = S.width;
-  const bar = $('[data-scrollbar]')?.offsetWidth || 0;   // the scrollbar on the left
-  const k = Math.min(1, (stage.clientWidth - 24 - bar - 10) / w);
-  box.style.width = `${w}px`; box.style.height = `${(stage.clientHeight - 24) / k}px`;
+  const pad = getComputedStyle(stage); const px = (side) => parseFloat(pad[`padding${side}`]) || 0;
+  const k = Math.min(1, (stage.clientWidth - px('Left') - px('Right')) / w);
+  box.style.width = `${w}px`; box.style.height = `${(stage.clientHeight - px('Top') - px('Bottom')) / k}px`;
   box.style.transform = `scale(${k})`;
   stage.dataset.scale = k.toFixed(2);
   thumb();
@@ -293,12 +316,13 @@ function screenBar() {
   const bar = $('[data-screenbar]'); if (!bar) return;
   const id = scr(); const x = myScreens().find((y) => y.id === id);
   if (!bar.childElementCount) {
-    bar.innerHTML = `<div class="ds-screen-row"><label class="ds-screen-w"><span>Screen width</span><input type="range" min="${WIDTHS[0]}" max="${WIDTHS[1]}" step="1" data-width aria-label="Screen width of the preview"></label>
+    bar.innerHTML = `<div class="ds-screen-row"><label class="ds-screen-w"><span>Width</span><input type="range" min="${WIDTHS[0]}" max="${WIDTHS[1]}" step="1" data-width aria-label="Screen width of the preview"></label>
         <label class="ds-screen-n"><input type="number" inputmode="numeric" min="${WIDTHS[0]}" max="${WIDTHS[1]}" data-width-no aria-label="Screen width in pixels"><span>px</span></label>
         <select data-width-common aria-label="Common screens"></select></div>
       <div class="ds-screen-row" data-screen-scope></div>`;
   }
   $('[data-width]', bar).value = S.width; $('[data-width-no]', bar).value = S.width;
+  const all = S.every && id !== 'd'; $('[data-screen-label]').innerHTML = `<b>${S.width} px</b><small>${id === 'd' ? 'for computers' : all ? 'for every screen' : `only ${esc(x ? x.name : BAND_NAME[id])}`}</small>`;
   const mine = myScreens();
   $('[data-width-common]', bar).innerHTML = `<option value="">${COMMON.some(([w]) => w === S.width) ? '' : `${S.width} px`}</option>${mine.length ? `<optgroup label="Your screen sizes">${mine.map((y) => `<option value="${y.ref}">${esc(y.name)} (${span(y.range)})</option>`).join('')}</optgroup>` : ''}<optgroup label="Common screens">${COMMON.map(([w, n]) => `<option value="${w}" ${w === S.width ? 'selected' : ''}>${n} · ${w} px</option>`).join('')}</optgroup>`;
   const only = id === 'd' ? '<span class="small">Changes here are for <strong>computers</strong>. Tablets and phones follow them until they get their own.</span>'
@@ -628,6 +652,7 @@ function state() {
 
 // ================================================================== draw --
 function draw() {
+  setPicked(adjusting()?.k);
   $$('[data-tab]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === S.tab)));
   levels();
   $$('[data-device]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.device === device())));
@@ -735,26 +760,30 @@ function banner() {
   const b = $('[data-banner]');
   const parts = [];
   if (S.reviewing) {
-    parts.push(`<div class="draft-bar is-${esc(S.reviewing.status)}">${statusPill(S.reviewing.status)} <span class="small">Submitted by ${esc(S.reviewing.author_name || 'a staff member')}. You are looking at their design; correct it here if needed, then approve and publish, or ask for corrections.</span>
+    parts.push(`<div class="draft-bar is-${esc(S.reviewing.status)}">${statusPill(S.reviewing.status)} <span class="small">Submitted by ${esc(S.reviewing.author_name || 'a staff member')}. You are looking at their design; correct it here if needed, then approve and publish, or <button type="button" class="link" data-rv-changes>ask for corrections</button>.</span>
       ${S.reviewing.author_comment ? `<p class="draft-feedback"><strong>Note:</strong> ${esc(S.reviewing.author_comment)}</p>` : ''}</div>`);
   } else if (usesDrafts()) parts.push(draftBar(S.rev));
   if (S.conflict) parts.push(`<div class="notice warn small" role="alert"><p>${S.conflict.draft ? `This draft was also changed somewhere else, ${esc(clock(S.conflict.draft.saved_at))} (another device or tab). Nothing has been overwritten.` : 'This draft was published or thrown away somewhere else (another device or tab), while changes were made here.'} Which one do you want to keep?</p>
     <div class="flex wrap-gap"><button type="button" class="btn small" data-keep-mine>Keep what I see here</button><button type="button" class="btn small ghost" data-take-other>${S.conflict.draft ? 'Use the other one' : 'Use the published page'}</button></div></div>`);
   if (S.other) parts.push(`<p class="notice warn small">This browser also has changes from ${esc(clock(S.other.at))} that were never saved to your draft. <button type="button" class="link" data-use-local>Use those instead</button> <button type="button" class="link" data-forget-local>Throw them away</button></p>`);
-  if (S.restored && !S.conflict) parts.push(`<p class="notice info small">You are continuing your draft from ${esc(clock(S.restored))}. Visitors still see the published page. <button type="button" class="link" data-drop-local>Throw the draft away</button></p>`);
-  if (SV.stale && !S.reviewing) parts.push('<p class="notice warn small">This page was published again after you started this draft. Publishing your draft replaces that newer version (it stays in the version history).</p>');
+  if (SV.stale && !S.reviewing) parts.push('<p class="notice warn small">This page was published again after you started this draft; publishing replaces that version (it stays in the version history).</p>');
   if (!canEdit()) parts.push(`<p class="notice info small">You can look at the ${esc(pageName)} design. Changing it needs “Design Studio: edit” from the administrator.</p>`);
   b.innerHTML = parts.join('');
 }
 
 const PREVIEW_BTN = '<button type="button" class="btn small ghost" data-preview-site title="See the whole website with your changes, before anyone else does">Preview website ↗</button>';
 function actions() {
-  const box = $('[data-main-actions]');
+  const box = $('[data-main-actions]'); const more = $('[data-more-actions]');   // the main button stays in the top row, the others are in its menu
   if (S.reviewing) {
-    box.innerHTML = `${PREVIEW_BTN}<button type="button" class="btn small ghost" data-rv-changes>Ask for corrections</button><button type="button" class="btn small gold" data-rv-approve>Approve & publish</button>`;
-  } else if (!canEdit()) box.innerHTML = '';
-  else if (ctx.isAdmin()) box.innerHTML = `<button type="button" class="btn small ghost" data-save-now title="Save the draft now (Ctrl+S). It is also saved by itself while you work.">Save draft</button>${PREVIEW_BTN}<button type="button" class="btn small ghost" data-reset>Back to live</button><button type="button" class="btn small gold" data-publish>Publish</button>`;
-  else box.innerHTML = `<div class="flex draft-actions" data-draftbox>${PREVIEW_BTN}${S.rev?.status === 'pending' ? '' : '<button type="button" class="btn small ghost" data-save-draft>Save draft</button>'}${draftButtons(S.rev)}</div>`;
+    box.innerHTML = '<button type="button" class="btn small gold" data-rv-approve>Approve<span class="st-wide"> & publish</span></button>'; more.innerHTML = PREVIEW_BTN;
+  } else if (!canEdit()) box.innerHTML = more.innerHTML = '';
+  else if (ctx.isAdmin()) {
+    box.innerHTML = '<button type="button" class="btn small gold" data-publish>Publish</button>';
+    more.innerHTML = `${PREVIEW_BTN}<button type="button" class="btn small ghost" data-save-now title="Save the draft now (Ctrl+S). It is also saved by itself while you work.">Save draft</button><button type="button" class="btn small ghost" data-reset title="Throw the draft away and go back to the published page">Back to live</button>`;
+  } else {
+    box.innerHTML = `<button type="button" class="btn small gold" data-more-open>${S.rev?.status === 'pending' ? 'Submitted' : 'Submit…'}</button>`;
+    more.innerHTML = `<div class="draft-actions" data-draftbox>${PREVIEW_BTN}${S.rev?.status === 'pending' ? '' : '<button type="button" class="btn small ghost" data-save-draft>Save draft</button>'}${draftButtons(S.rev)}${S.restored && !S.conflict ? '<button type="button" class="btn small ghost" data-drop-local>Throw my changes away</button>' : ''}</div>`;
+  }
   if (usesDrafts() && !S.reviewing && canEdit()) {
     const save = wireDraft($('[data-draftbox]'), {
       getRev: () => S.rev, setRev: (r) => { S.rev = r; },
@@ -837,7 +866,7 @@ function sectionPictures(s) {
 function sectionLayers(b, B, o) {
   const z = b.z ?? 2;
   return `${check('style.box.overlap', b.overlap, 'Enable overlap')}
-    ${b.overlap ? `<p class="small mb-0">Layer <strong data-layer-no>${z}</strong> · higher layers are drawn on top.</p>${layerButtons(z)}
+    ${b.overlap ? `<p class="small mb-0">Layer <strong data-layer-no>${z}</strong> ${z ? '· higher layers are drawn on top.' : '· the back: under the sections around it.'}</p>${layerButtons(z)}
       ${box('Move over its neighbours', `<div class="ds-sides">${numF(`${B}.dx`, o.dx, 'Across', 'px', -3000, 3000)}${numF(`${B}.dy`, o.dy, 'Down', 'px', -3000, 3000)}</div><p class="small muted mb-0">Only this section moves. The others keep their places.</p>`)}`
     : '<p class="small muted mb-0">Turn on to let this section lie over or under the sections next to it. To change the order of sections, drag them in Page → Sections.</p>'}`;
 }
@@ -936,7 +965,7 @@ function themePane() {
     <div class="cp-fields">${THEME_COLORS.map(([k, l]) => colourBtn(`theme.colors.${k}`, t.colors?.[k], l)).join('')}</div>${contrastNotes(t.colors || {})}
     ${field('Heading font', `<select data-tk="heading_font">${FONTS().map(([o, l]) => `<option value="${o}" ${(t.heading_font || '') === o ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`)}
     ${field('Body font', `<select data-tk="body_font">${FONTS().map(([o, l]) => `<option value="${o}" ${(t.body_font || '') === o ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`)}
-    <div class="ds-range"><span>Text size</span><input type="range" min="0.8" max="1.3" step="0.05" value="${t.scale ?? 1}" data-tk="scale"><output>${Math.round((t.scale ?? 1) * 100)}%</output></div>
+    <div class="ds-range" data-nb-row><span>Text size</span><input type="range" min="0.8" max="1.3" step="0.05" value="${t.scale ?? 1}" data-tk="scale" aria-label="Text size">${numBox({ v: t.scale ?? 1, unit: '%', label: 'Text size', mul: 100 })}</div>
     <div class="ds-group"><p class="eyebrow mb-0">Saved palettes</p>
       ${S.work.palettes.map((p, i) => `<div class="cp-list"><span class="small">${esc(p.name)} <button type="button" class="link small" data-pal-rm="${i}">remove</button></span><div>${p.colors.map((c, j) => `<button type="button" class="cp-swatch" style="--c:${esc(c)}" data-pal-colour="${i}.${j}" title="${esc(c)} (click to remove)"></button>`).join('')}</div></div>`).join('') || '<p class="small muted">None yet. In any colour picker, “Add to palette” saves a colour here.</p>'}
       <button type="button" class="btn small ghost" data-pal-new>+ New palette</button></div>
@@ -969,14 +998,19 @@ async function loadAi() {
 // ================================================================== wire --
 function wire() {
   const root = $('.studio');
+  // The two menus of the top row close when something in them was chosen, or on a tap elsewhere (also on the page itself).
+  document.addEventListener('pointerdown', (e) => closePops(e.target.closest?.('.st-pop')));
+  window.addEventListener('blur', () => { if (document.activeElement?.matches?.('[data-frame]')) closePops(); });
+  root.addEventListener('keydown', (e) => { if (e.key === 'Escape') closePops(); });
   root.addEventListener('click', async (e) => {
     const t = e.target;
+    if (t.closest('.st-menu button, .st-menu a')) closePops();
     try {
       const tab = t.closest('[data-tab]'); if (tab) { S.tab = tab.dataset.tab; return draw(); }
       const lv = t.closest('[data-level]'); if (lv) { S.tab = lv.dataset.level === 'section' ? 'edit' : lv.dataset.level === 'element' ? 'item' : lastPageTab; if ($('.studio').dataset.sheet === 'small') sheet('half'); return draw(); }
       if (t.closest("[data-sheet-toggle]")) return sheet();
       if (await onPagesClick(t)) return;
-      const dev = t.closest('[data-device]'); if (dev) { [S.width] = DEVICES[dev.dataset.device]; draw(); fit(); return; }
+      const dev = t.closest('[data-device]'); if (dev) { closePops(); [S.width] = DEVICES[dev.dataset.device]; draw(); fit(); return; }
       if (await onScreenClick(t)) return;
       if (t.closest('[data-undo]')) return undo('undo');
       if (t.closest('[data-redo]')) return undo('redo');
@@ -990,8 +1024,10 @@ function wire() {
       if (t.closest('[data-forget-local]')) { S.other = null; keepLocal(true); return banner(); }
       const go = t.closest('a[data-open-page], a.studio-exit'); if (go && !e.ctrlKey && !e.metaKey && !e.shiftKey) { e.preventDefault(); return leave(go.href); }
       if (await onKitClick(t)) return;
+      if (t.closest('[data-more-open]')) { closePops(); $('[data-pop="more"]').open = true; return; }
+      const side = t.closest('[data-side]'); if (side) { const off = $('.studio').classList.toggle('no-panel'); side.setAttribute('aria-pressed', String(off)); side.title = off ? 'Show the panel' : 'Hide the panel: the page gets all the room'; side.setAttribute('aria-label', off ? 'Show the panel' : 'Hide the panel'); return fit(); }
       const full = t.closest('[data-full]');
-      if (full) { const on = !$('.studio').classList.contains('is-full'); $('.studio').classList.toggle('is-full', on); document.body.classList.toggle('studio-full', on); full.setAttribute('aria-pressed', String(on)); full.textContent = on ? 'Exit full screen' : 'Full screen'; return setTimeout(fit, 50); }
+      if (full) { const on = !$('.studio').classList.contains('is-full'); try { localStorage.setItem(FULL_KEY, on ? 'full' : 'admin'); } catch { /* private mode */ } return setFull(on); }
       const scope = t.closest('[data-scope]'); if (scope) { S.allLike = scope.dataset.scope === 'all'; draw(); return push(); }
       const lyr = t.closest('[data-layer]'); if (lyr) { if (S.tab === 'edit' ? editable(sec()) : itemEditable()) layer(lyr.dataset.layer); return; }
       const par = t.closest('[data-parent]'); if (par) { toPage({ sec: S.item.sec, sel: S.item.parents[+par.dataset.parent].sel }); return; }
@@ -1000,6 +1036,9 @@ function wire() {
       if (t.closest('[data-item-del]')) { if (curItem() && itemEditable()) dropItem(S.item.item); return; }
       if (t.closest('[data-sec-dup]')) return duplicateSection(sec());
       if (t.closest('[data-sec-reset]')) { if (editable(sec()) && await confirmDialog('Go back to this section’s original look?', 'Its layout, background, colours, borders and spacing are cleared. You can undo this.', 'Clear')) { sec().style = {}; changed({ redraw: true }); } return; }
+      const ab = t.closest('[data-adjust]'); if (ab) { if (adjusting()?.k === ab.dataset.adjust) return adjustEnd(); return blockEditable() ? adjustStart(ab.dataset.adjust) : toast('This section cannot be changed.'); }
+      const as = t.closest('[data-adj]'); if (as) return adjustBar(as.dataset.adj);
+      if (S.adjust && t.closest('[data-lay], [data-lay-add], [data-slide], [data-item-act]')) { S.adjust = null; }   // the list changes: the picture has another place in it
       if (t.closest('[data-lay], [data-lay-add], [data-slide], [data-shadow], [data-gradient], [data-icon], [data-add-item], [data-item-act]')) { if (blockEditable() && await onBlockClick(t, blockApi)) return; }
       if (t.closest('[data-item-hide]')) { if (itemEditable()) { hideItem(); changed({ redraw: true }); } return; }
       if (t.closest('[data-item-home]')) { const e = curEdit(); if (e) { for (const x of ['dx', 'dy']) set(e, `${keyPath(placeKey())}.${x}`, undefined); } return changed({ redraw: true }); }
@@ -1090,7 +1129,6 @@ function wire() {
     if (el.dataset.tk) {
       const v = el.dataset.tk === 'scale' ? +el.value : el.value || undefined;
       if (v === undefined) delete S.work.theme[el.dataset.tk]; else S.work.theme[el.dataset.tk] = v;
-      if (el.type === 'range') el.nextElementSibling.textContent = `${Math.round(v * 100)}%`;
       return changed();
     }
     if (el.dataset.width !== undefined) return setWidth(el.value, { now: false });
@@ -1103,7 +1141,7 @@ function wire() {
     if (el.dataset.bool === 'on') v = el.checked;
     else if (el.dataset.bool === 'follow') v = el.checked ? undefined : false;
     else if (el.dataset.bool !== undefined) v = el.checked || undefined;
-    else if (el.dataset.num !== undefined) { v = el.value === '' ? undefined : +el.value; const o = el.nextElementSibling; if (o?.tagName === 'OUTPUT') o.textContent = `${v ?? ''}${el.dataset.unit || ''}`; }
+    else if (el.dataset.num !== undefined) { v = el.value === '' ? undefined : +el.value; }
     else if (el.dataset.url !== undefined) { v = el.value.trim() || undefined; if (v && !safeUrl(v)) { el.setCustomValidity('Use an https:// address or a path inside the website'); el.reportValidity(); return; } el.setCustomValidity(''); v = local(v); }
     else if (el.dataset.embed !== undefined) { const r = readEmbed(el.value); el.setCustomValidity(r.error || ''); if (r.error) { el.reportValidity(); return; } v = r.v; if (v && v !== el.value) el.value = v; }
     else v = el.value === '' ? undefined : el.value;
@@ -1119,6 +1157,7 @@ function wire() {
     changed();
   });
   root.addEventListener('change', (e) => {
+    if (e.target.matches('[data-adj-size]')) { const n = +e.target.value; e.target.blur(); if (n > 0 && S.adjSize?.size) adjustBar(n); else adjBar(); return; }
     if (e.target.matches('[data-width-no], [data-width-common]')) { if (e.target.value) setWidth(e.target.value); return; }
     if (e.target.matches('[data-width]')) return setWidth(e.target.value);
     if (e.target.matches('[data-sec-lock]')) { sec().locked = e.target.checked; changed({ redraw: true }); return; }
@@ -1207,6 +1246,69 @@ function newBox() { const st = sec()?.style; if (st && !st.box) st.box = { fluid
 /** The added item that is chosen, or null. */
 const curItem = () => (S.item?.item ? S.work.items.find((x) => x.id === S.item.item) || null : null);
 /** Ask the page to choose something: { sec, sel } a block, { sec, img } a picture, { item } an added item. */
+/*
+ * One picture adjusted on the page: S.adjust = { k, ctx }. k is where the picture is in the design (a slide, a background
+ * picture or layer, an added picture, or "edit": a picture of the page itself). It ends with Done, or when something
+ * else is chosen (ctx).
+ */
+const adjCtx = () => `${S.tab}|${S.selected}|${S.item ? `${S.item.sec} ${S.item.one} ${S.allLike}` : ''}`;
+function adjusting() {
+  if (S.adjust && (S.adjust.ctx !== adjCtx() || S.showing === 'proposal' || !(S.adjust.k === 'edit' ? S.item : S.adjust.k === 'item' ? curItem() : S.adjust.k === 'style.bg' ? true : blockApi.value(S.adjust.k)))) S.adjust = null;
+  return S.adjust;
+}
+/** The same picture, as the page finds it (js/pageedit.js picOf). */
+function adjTarget() {
+  const a = adjusting(); if (!a) return null;
+  const { k } = a; const slide = /\.slides\.(\d+)$/.exec(k); const more = slide ? { slide: +slide[1] } : {};
+  if (k === 'edit') return { ...tgt(), what: 'pic' };
+  if (k.startsWith('item')) return { sec: S.item.sec, what: 'item', id: S.item.item, ...more };
+  const at = k.startsWith('edit.') ? tgt() : { sec: S.selected }; const lay = /\.layers\.(\d+)/.exec(k);
+  return lay ? { ...at, what: 'layer', i: +lay[1], ...more } : { ...at, what: 'main' };
+}
+/** The names under which its place and size are kept. */
+function adjKeys() {
+  const { k } = S.adjust;
+  if (k === 'edit') { const at = `edit.${keyPath(placeKey())}`; return { pos: `${at}.ppos`, zoom: `${at}.pzoom`, fit: `${at}.pfit` }; }
+  const b = blockApi.value(k) || {}; const bg = /\.bg(\.layers\.\d+)?$/.test(k);
+  return { pos: `${k}.${bg && S.width <= 700 && (b.pos_mobile || b.image_mobile) ? 'pos_mobile' : 'pos'}`, zoom: `${k}.zoom`, fit: `${k}.${bg ? 'size' : 'fit'}`, ...(bg ? { scale: `${k}.scale` } : {}) };
+}
+function adjustStart(k) {
+  S.adjust = { k, ctx: adjCtx() }; S.adjSize = null;
+  if (k === 'style.bg') { const had = JSON.stringify(sec().style.bg); ownFollows('style.bg.pos'); if (JSON.stringify(sec().style.bg) !== had) changed(); }   // the page's own heading picture becomes the one that is adjusted
+  // on a phone the panel makes room for the page: the bar has everything needed, and Done brings the panel back
+  if (innerWidth <= 600) sheet('small'); else if ($('.studio').dataset.sheet === 'tall') sheet('half');
+  draw(); push(); fit();
+  // where the panel stands above the page (a tablet held sideways), the page comes into view, and Done goes back to the panel
+  const r = $('[data-stage]').getBoundingClientRect(); const seen = Math.min(innerHeight, r.bottom) - Math.max(0, r.top);
+  if (seen < r.height * 0.6) { S.adjFrom = scrollY; $('[data-stage]').scrollIntoView({ block: 'center', behavior: 'instant' }); }
+}
+function adjustEnd() {
+  S.adjust = null; S.adjSize = null; draw(); push(); adjClosed();
+  if (S.adjFrom != null) { window.scrollTo({ top: S.adjFrom, behavior: 'instant' }); S.adjFrom = null; }
+}
+function adjClosed() { if (innerWidth <= 600 && $('.studio').dataset.sheet === 'small') sheet('half'); fit(); }
+function adjustBar(what) {
+  if (!adjusting()) return;
+  if (what === 'prev' || what === 'next') {   // the picture before or after this one in the same list
+    const [, list, i] = /^(.*\.slides)\.(\d+)$/.exec(S.adjust.k); const n = blockApi.value(list).length;
+    return adjustStart(`${list}.${(+i + (what === 'next' ? 1 : n - 1)) % n}`);
+  }
+  if (what === 'done') return adjustEnd();
+  if (what === 'reset') { const n = adjKeys(); for (const x of Object.values(n)) set(target(x), x, undefined); return changed({ redraw: true }); }
+  toPage({ pic: what > 0 ? what / S.adjSize.size : what === 'more' ? 1.1 : 1 / 1.1 });
+}
+/** The bar over the page while a picture is adjusted. */
+function adjBar() {
+  const bar = $('[data-adjbar]'); if (!bar) return;
+  const a = adjusting(); if (bar.hidden === !!a) { bar.hidden = !a; setTimeout(fit); } if (!a) { bar.innerHTML = ''; return; }
+  const n = /^(.*)\.(\d+)$/.exec(/\.slides\./.test(a.k) ? a.k : ''); const all = n ? blockApi.value(n[1])?.length || 1 : 1; const { size, stuck } = S.adjSize || {};
+  if (!bar.firstChild || !!$('[data-adj=next]', bar) !== all > 1) bar.innerHTML = `<p><strong data-adj-name></strong> <span data-adj-tip></span></p>
+    <div>${all > 1 ? '<button type="button" data-adj="prev" aria-label="Picture before">‹</button><button type="button" data-adj="next" aria-label="Next picture">›</button><span class="ds-adj-gap"></span>' : ''}<button type="button" data-adj="less" aria-label="Smaller">−</button><input type="number" inputmode="numeric" enterkeyhint="done" data-adj-size aria-label="Size of the picture, in percent"><i>%</i><button type="button" data-adj="more" aria-label="Larger">+</button>
+      <button type="button" data-adj="reset">Reset</button><button type="button" class="is-main" data-adj="done">Done</button></div>`;
+  $('[data-adj-name]', bar).textContent = n ? `Picture ${+n[2] + 1} of ${all}` : 'Picture';
+  $('[data-adj-tip]', bar).textContent = stuck ? `It already fills its frame ${stuck}: make it larger to move it that way.` : byHand();
+  showNum($('[data-adj-size]', bar), size || '');
+}
 const toPage = (m) => $('[data-frame]')?.contentWindow?.postMessage({ type: 'crdc-design-choose', ...m }, location.origin);
 function dropItem(id) {
   removeItem(S.work, id); if (S.item?.item === id) { S.item = null; S.tab = 'edit'; }
@@ -1367,6 +1469,17 @@ function onPage(m) {
     draw(); $('[data-pane]').scrollTop = 0; return;
   }
   if (m.type === 'crdc-design-note') return toast(m.text);
+  if (m.type === 'crdc-design-pic-now') { S.adjSize = m; return adjBar(); }
+  if (m.type === 'crdc-design-pic-end') { if (S.adjust) { S.adjust = null; S.adjFrom = null; draw(); adjBar(); adjClosed(); } return; }
+  if (m.type === 'crdc-design-pic') {
+    if (!adjusting() || !blockEditable()) return push();
+    const n = adjKeys(); const put = (k, v) => k && set(target(k), k, v);
+    ownFollows(n.pos); put(n.pos, m.pos);
+    if (m.scale) { put(n.fit, 'custom'); put(n.scale, m.scale); put(n.zoom, undefined); }
+    // a picture of the page keeps 100% too: a screen of its own may differ from the larger ones
+    if (m.fit) { put(n.fit, m.fit); put(n.zoom, m.zoom === 100 && S.adjust.k !== 'edit' ? undefined : m.zoom); }
+    return changed({ redraw: true });
+  }
   if (!S.item) return;
   if (!itemEditable()) { toast(canEdit() ? 'The administrator locked this section.' : 'You can look, but changing the design needs permission.'); return push(); }
   const it = curItem();
@@ -1435,6 +1548,7 @@ function itemPane() {
     ${screenNote()}
     <fieldset ${ro ? 'disabled' : ''} class="ds-panel">
     <div class="ds-lockrow">${check('edit.s.lock', e.s.lock, 'Lock this item')} <span class="small muted">${e.s.lock ? '🔒 Locked: it cannot be moved, resized or hidden until you unlock it.' : 'A locked item stays exactly where it is while you work on the others.'}</span></div>
+    ${added?.type === 'image' && added.src ? adjustBtn('item', 'Move or resize the picture inside its frame') : !added && it.kind === 'Picture' ? adjustBtn('edit', 'Move or resize the picture inside its frame') : ''}
     ${panel(parts, ownGroups())}
     </fieldset>
     <div class="flex wrap-gap mt-1">${drop}</div>
@@ -1446,7 +1560,7 @@ function layerFields(e) {
   const on = !!e.s.overlap;
   const z = e.s.z ?? 2;
   return `${check('edit.s.overlap', on, 'Enable overlap')}
-    ${on ? `<p class="small mb-0">Layer <strong data-layer-no>${z}</strong> · higher layers are drawn on top. Only this item changes.</p>${layerButtons(z)}`
+    ${on ? `<p class="small mb-0">Layer <strong data-layer-no>${z}</strong> ${z ? '· it lies over what is around it. Drag it over another picture.' : '· the back: it lies under everything around it.'}</p>${layerButtons(z)}`
     : '<p class="small muted mb-0">Turn on to let this item sit over or under the items around it, and choose its layer.</p>'}`;
 }
 /** Overlap up / down, to front / to back: only the chosen item's layer changes. */
@@ -1458,7 +1572,9 @@ function layer(how) {
   const z = o.z ?? 2;
   const inSec = whole ? S.work.sections.filter((x) => x !== whole && x.style?.box?.overlap).map((x) => x.style.box.z ?? 2) : S.work.edits.filter((x) => x !== e && x.sec === e.sec && x.s?.overlap).map((x) => x.s.z ?? 2);
   const top = Math.max(2, ...inSec);
-  o.z = how === 'up' ? Math.min(999, z + 1) : how === 'down' ? Math.max(0, z - 1) : how === 'front' ? Math.min(999, top + 1) : 0;
+  // one step passes the next one that has a layer; with none left below, the back (0) goes under everything
+  const above = inSec.filter((v) => v >= z); const below = inSec.filter((v) => v <= z && v > 0);
+  o.z = how === 'up' ? Math.min(999, (z > 0 && above.length ? Math.min(...above) : z) + 1) : how === 'down' ? (below.length ? Math.max(0, Math.max(...below) - 1) : 0) : how === 'front' ? Math.min(999, top + 1) : 0;
   changed({ redraw: true });
 }
 

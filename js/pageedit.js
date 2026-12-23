@@ -20,6 +20,11 @@
      added items    (<ds-item>, js/blocks.js) are chosen, moved, resized, rewritten and locked the same way
      locked items   (a lock badge) can be chosen to see or unlock them, never moved or resized
 
+   two fingers    on the chosen picture (or video, shape…): larger and smaller, its middle follows the fingers
+   a picture inside its frame ("Adjust the picture", or a slide chosen in the panel): only that picture is shown and
+                  changed; one finger or the mouse moves it, two fingers or the wheel resize it, a tap on a text or
+                  button leaves it. See "one picture in its frame" below.
+
    Scrolling (Design Studio upgrade, Phase 2): inside the preview the page never
    scrolls by itself, so a finger or the mouse on the page only chooses, moves
    and resizes. The studio's scrollbar on the left moves the page (and the mouse
@@ -30,6 +35,7 @@
    ========================================================================== */
 import { $, $$ } from './components.js';
 import { ITEM_TYPES } from './blocks.js';
+import { placed } from './canvas.js';
 
 const SKIP_CLASS = /^(pe-[a-z-]+|reveal|is-[a-z-]+|has-[a-z-]+|ds-[a-z-]+|dc-[a-z-]+|lazy|loaded|active|open)$/;
 const PICKABLE = 'h1, h2, h3, h4, h5, h6, p, blockquote, figcaption, li, img, video, a, button, label, span, small, strong, em, figure, .frame, .btn, .eyebrow, .lede, .work-card, .founders-card, .section-head, .wrap > div, .card, .meta';
@@ -44,6 +50,14 @@ const itemType = (el) => Object.keys(ITEM_TYPES).find((t) => el.classList.contai
 const wordsOf = (el) => (isItem(el) ? $(':scope > .ds-t, :scope > .btn', el) : el);
 
 let state = null;
+
+/** Where an element stands. A picture resized inside its frame (js/canvas.js placed) is measured by its frame. */
+export function rectOf(el) {
+  const r = el.getBoundingClientRect(); if (el.tagName !== 'IMG') return r;
+  const cs = el.ownerDocument.defaultView.getComputedStyle(el); const z = parseFloat(cs.scale); if (!z || z === 1) return r;
+  const [ox, oy] = cs.transformOrigin.split(' ').map(parseFloat);
+  return new DOMRect(r.left - ox * (1 - z), r.top - oy * (1 - z), r.width / z, r.height / z);
+}
 
 export function start({ post }) {
   state = { post, sel: null, hover: null, drag: null, editing: null, block: false };
@@ -72,6 +86,8 @@ export function start({ post }) {
     .pe-lockbadge { position: absolute; z-index: 2147482998; pointer-events: none; width: 20px; height: 20px; border-radius: 50%; background: #b5791f; color: #fff; font: 12px/20px system-ui, sans-serif; text-align: center; box-shadow: 0 1px 4px rgba(0,0,0,.35); }
     .pe-box.is-locked { border-color: #b5791f; } .pe-box.is-locked .pe-tag { background: #b5791f; } .pe-box.is-locked .pe-handle { display: none; }
     html.ds-preview [data-pe-locked] { outline: 1px dashed rgba(181, 121, 31, .8); outline-offset: 2px; }
+    .pe-adj { position: absolute; z-index: 2147483002; box-sizing: border-box; border: 3px solid #1f9d6b; box-shadow: 0 0 0 1px #fff, inset 0 0 0 1px #fff; cursor: grab; touch-action: none; }
+    .pe-adj.is-held { cursor: grabbing; }
     html.ds-preview body { touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
   `;
   document.head.appendChild(css);
@@ -79,7 +95,9 @@ export function start({ post }) {
   box.innerHTML = '<span class="pe-tag"></span>' + HANDLES.map(([x, y, c]) => `<span class="pe-handle ${y && !(x > 0 && y > 0) ? 'is-tall' : ''} ${x < 0 || y < 0 ? 'is-side' : ''} ${!x || !y ? 'is-mid' : ''}" style="--x:${x};--y:${y};cursor:${c}-resize" data-pe-handle="${x},${y}" title="Drag to resize"></span>`).join('');
   const hov = document.createElement('div'); hov.className = 'pe-hover'; hov.hidden = true;
   const marks = document.createElement('div'); marks.className = 'pe-marks';   // guides, distances and lock badges
-  document.body.append(box, hov, marks);
+  const adj = document.createElement('div'); adj.className = 'pe-adj'; adj.hidden = true;
+  document.body.append(box, hov, marks, adj);
+  state.adj = adj;
   state.box = box; state.hov = hov; state.marks = marks;
 
   document.addEventListener('pointermove', onHover, true);
@@ -91,13 +109,13 @@ export function start({ post }) {
   window.addEventListener('message', onChoose);
   document.addEventListener('keydown', onKey, true);
   window.addEventListener('scroll', place, true);
-  window.addEventListener('resize', place);
+  window.addEventListener('resize', () => { if (A && !A.live) measure(); place(); });
   new ResizeObserver(place).observe(document.body);
   scrolling();
 }
 
 // ------------------------------------------------------------ scrolling --
-const pts = new Map();   // pointers on the page now: id -> y
+const pts = new Map();   // pointers on the page now: id -> [x, y]
 /** Scroll the page at once (the site scrolls smoothly elsewhere; here the scrollbar must follow the finger). */
 const go = (top) => window.scrollTo({ top: Math.max(0, top), behavior: 'instant' });
 /** Where the page is, for the studio's scrollbar. */
@@ -113,6 +131,7 @@ function scrolling() {
   new ResizeObserver(later).observe(document.body);
   // the mouse wheel and the touchpad still scroll (the page itself would not: it cannot scroll by itself in the studio)
   window.addEventListener('wheel', (e) => {
+    if (A && e.target === state.adj) { e.preventDefault(); return wheelPic(e); }
     if (e.ctrlKey) return;   // pinch-zoom on a touchpad: leave it
     e.preventDefault();
     go(scrollY + (e.deltaMode === 1 ? e.deltaY * 40 : e.deltaMode === 2 ? e.deltaY * innerHeight : e.deltaY));
@@ -132,12 +151,12 @@ function scrolling() {
     if (e.key === 'Home' && !state.sel) { e.preventDefault(); go(0); }
     if (e.key === 'End' && !state.sel) { e.preventDefault(); go(document.documentElement.scrollHeight); }
   });
-  document.addEventListener('pointerdown', (e) => { pts.set(e.pointerId, e.clientY); }, true);
+  document.addEventListener('pointerdown', (e) => { pts.set(e.pointerId, [e.clientX, e.clientY]); }, true);
   document.addEventListener('pointermove', (e) => {
     if (!pts.has(e.pointerId)) return;
     // two fingers on the page: scroll it (never a move)
-    if (pts.size === 2) go(scrollY + (pts.get(e.pointerId) - e.clientY) / 2);
-    pts.set(e.pointerId, e.clientY);
+    if (pts.size === 2 && !state.pinch && !A?.on.size) go(scrollY + (pts.get(e.pointerId)[1] - e.clientY) / 2);
+    pts.set(e.pointerId, [e.clientX, e.clientY]);
   }, true);
   const gone = (e) => pts.delete(e.pointerId);
   document.addEventListener('pointerup', gone, true);
@@ -171,7 +190,7 @@ function choose(el, block) {
   const d = describe(el);
   state.target = { sec: d.sec, sel: d.record && d.count > 1 ? d.all : d.one };
   state.post({ type: 'crdc-design-pick', item: d });
-  const r = el.getBoundingClientRect();
+  const r = rectOf(el);
   if (r.bottom < 40 || r.top > innerHeight - 40) go(scrollY + r.top - innerHeight / 3);
   place();
 }
@@ -179,6 +198,7 @@ export function chooseItem(id) { if (state) choose($(`ds-item.it-${CSS.escape(id
 function onChoose(e) {
   if (e.origin !== location.origin || e.source !== window.parent || e.data?.type !== 'crdc-design-choose') return;
   const m = e.data;
+  if (m.pic) return A && resizePic(m.pic);
   if (m.item) return chooseItem(m.item);
   if (Number.isInteger(m.img)) return choose(pictures(m.sec)[m.img], false);
   if (m.sel) choose(find(m), true);
@@ -232,7 +252,7 @@ function describe(el) {
   const parents = [];
   for (let x = el.parentElement; x && x !== sec; x = x.parentElement) if (!x.matches('.dc-outer, .dc')) parents.unshift({ sel: pathOf(x, sec, true), kind: KIND(x) });
   const px = (v) => Math.round(parseFloat(v) || 0);
-  const cs = getComputedStyle(el); const r = el.getBoundingClientRect();
+  const cs = getComputedStyle(el); const r = rectOf(el);
   return {
     sec: sec.dataset.ds, all, one, count, record, kind: KIND(el),
     canText: !record && plainText(el), canPic: !record && el.tagName === 'IMG',
@@ -248,7 +268,7 @@ function describe(el) {
 /** Would a click here choose an element (rather than the whole section)? */
 export const picks = (t) => !!(state && pickable(t));
 function pickable(t) {
-  if (!(t instanceof Element) || t.closest('.pe-box, .site-header, .site-footer, dialog, .ds-bg, [data-pe-editing]')) return null;
+  if (!(t instanceof Element) || t.closest('.pe-box, .pe-adj, .site-header, .site-footer, dialog, .ds-bg, [data-pe-editing]')) return null;
   const sec = sectionOf(t); if (!sec) return null;
   const it = t.closest('ds-item'); if (it) return it;   // an added item is one thing (an empty block is itself)
   const el = t.closest(PICKABLE);
@@ -263,10 +283,13 @@ function onHover(e) {
 function onDown(e) {
   if (state.editing) { if (e.target.closest('[data-pe-editing]')) return; finishText(true); }
   if (e.button > 0) return;
-  if (e.pointerType === 'touch' && pts.size >= 1 && !pts.has(e.pointerId)) { cancelDrag(); e.preventDefault(); return; }   // two fingers: scrolling
+  if (A && e.target === state.adj) return holdPic(e);
+  if (e.pointerType === 'touch' && pts.size >= 1 && !pts.has(e.pointerId)) {   // two fingers: on the chosen picture they resize it, anywhere else they scroll
+    cancelDrag(); e.preventDefault(); startPinch(e); return;
+  }
   if (e.target.closest('[data-pe-handle]') && state.sel && !locked(state.sel)) {
     e.preventDefault(); e.stopPropagation();
-    const r = state.sel.getBoundingClientRect();
+    const r = rectOf(state.sel);
     const [hx, hy] = e.target.closest('[data-pe-handle]').dataset.peHandle.split(',').map(Number);
     state.drag = { mode: 'size', x: e.clientX, y: e.clientY, w: r.width, h: r.height, id: e.pointerId, side: { x: hx, y: tall(state.sel) ? hy : 0 }, cap: capture(state.sel), from: [r.left, r.top], base: [cur('dx'), cur('dy')], dx: 0, dy: 0, ...snapInfo(state.sel) };
     return;
@@ -274,7 +297,8 @@ function onDown(e) {
   const el = pickable(e.target);
   if (!el) return;
   e.preventDefault(); e.stopPropagation();
-  if (state.block && state.sel && state.sel !== el && state.sel.contains(el)) {   // a whole block is chosen: drag it, or click to choose the item inside
+  // a whole block is chosen, or one that lies over or under others: drag it there, or click to choose what the click was on
+  if (state.sel && state.sel !== el && (state.block ? state.sel.contains(el) : overlaps(state.sel) && within(state.sel, e))) {
     state.drag = { mode: 'move', x: e.clientX, y: e.clientY, moved: false, id: e.pointerId, base: [cur('dx'), cur('dy')], inside: el, still: locked(state.sel), ...snapInfo(state.sel) };
     return;
   }
@@ -288,7 +312,11 @@ function onDown(e) {
   if (locked(el)) return;   // chosen (to see or unlock it), never moved
   state.drag = { mode: 'move', x: e.clientX, y: e.clientY, moved: false, id: e.pointerId, base: [cur('dx'), cur('dy')], ...snapInfo(el) };
 }
+const within = (el, e) => { const r = rectOf(el); return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom; };
+const overlaps = (el) => { const cs = getComputedStyle(el); return cs.zIndex !== 'auto' || (!!cs.translate && cs.translate !== 'none'); };
 function onMove(e) {
+  if (A?.on.has(e.pointerId)) return movePic(e);
+  if (state.pinch) return movePinch(e);
   const d = state.drag; if (!d || e.pointerId !== d.id) return;
   const dx = e.clientX - d.x; const dy = e.clientY - d.y;
   if (pts.size > 1) return cancelDrag();
@@ -309,7 +337,7 @@ function onMove(e) {
 }
 /** While resizing: the opposite side stays where it was, also when the page centres the element. */
 function stay(d) {
-  const st = state.sel.style; st.setProperty('translate', `${d.base[0]}px ${d.base[1]}px`); const r = state.sel.getBoundingClientRect();
+  const st = state.sel.style; st.setProperty('translate', `${d.base[0]}px ${d.base[1]}px`); const r = rectOf(state.sel);
   d.dx = Math.round(d.from[0] + (d.side.x < 0 ? d.w - r.width : 0) - r.left); d.dy = Math.round(d.from[1] + (d.side.y < 0 ? d.h - r.height : 0) - r.top);
   if (d.dx || d.dy) st.setProperty('translate', `${d.base[0] + d.dx}px ${d.base[1] + d.dy}px`);
 }
@@ -323,6 +351,8 @@ function cur(axis) {
   return axis === 'dx' ? x : (y || 0);
 }
 function onUp(e) {
+  if (A?.on.has(e.pointerId)) return dropPic(e);
+  if (state.pinch) return endPinch(e);
   const d = state.drag; if (!d || e.pointerId !== d.id) return;
   state.drag = null;
   clearGuides();
@@ -337,8 +367,39 @@ function onUp(e) {
   // The studio sends the design back; until then keep what was dragged.
   setTimeout(() => { el.style.removeProperty('translate'); el.style.removeProperty('width'); el.style.removeProperty('max-width'); el.style.removeProperty('height'); place(); }, 600);
 }
+/** Two fingers on the chosen picture: larger and smaller in its own proportions; its middle follows the fingers. */
+function startPinch(e) {
+  const el = state.sel; const [first] = pts; if (!el || locked(el) || !tall(el) || pts.size !== 1) return;
+  const r = rectOf(el); const at = [first[1], [e.clientX, e.clientY]];
+  if (!at.every(([x, y]) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom)) return;
+  state.pinch = { p: new Map([[first[0], at[0]], [e.pointerId, at[1]]]), s: span2(at), w: r.width, h: r.height, c: [r.left + r.width / 2, r.top + r.height / 2], base: [cur('dx'), cur('dy')], cap: capture(el), dx: 0, dy: 0 };
+}
+/** Two points: how far apart they are and their middle. */
+const span2 = ([a, b]) => ({ d: Math.max(20, Math.hypot(a[0] - b[0], a[1] - b[1])), x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2 });
+function movePinch(e) {
+  const d = state.pinch; if (!d.p.has(e.pointerId)) return;
+  d.p.set(e.pointerId, [e.clientX, e.clientY]);
+  const now = span2([...d.p.values()]); const k = Math.max(24 / Math.min(d.w, d.h), Math.min(4000 / Math.max(d.w, d.h), now.d / d.s.d));
+  d.nw = Math.round(d.w * k); d.nh = Math.round(d.h * k); d.to = [d.c[0] + now.x - d.s.x, d.c[1] + now.y - d.s.y];
+  const st = state.sel.style; st.width = `${d.nw}px`; st.maxWidth = 'none'; st.height = `${d.nh}px`;
+  centre(d); place();
+}
+/** The middle of the element goes where the fingers have it. */
+function centre(d) {
+  const st = state.sel.style; st.setProperty('translate', `${d.base[0]}px ${d.base[1]}px`); const r = rectOf(state.sel);
+  d.dx = Math.round(d.to[0] - r.left - r.width / 2); d.dy = Math.round(d.to[1] - r.top - r.height / 2);
+  st.setProperty('translate', `${d.base[0] + d.dx}px ${d.base[1] + d.dy}px`);
+}
+function endPinch(e) {
+  const d = state.pinch; if (!d.p.has(e.pointerId)) return;
+  state.pinch = null; const el = state.sel; if (!d.nw || !el) return;
+  el.style.setProperty('translate', `${d.base[0]}px ${d.base[1]}px`);
+  const keep = hold(el, d.cap); centre(d);
+  state.post({ type: 'crdc-design-size', w: d.nw, h: d.nh, keep, dx: Math.round(d.base[0] + d.dx), dy: Math.round(d.base[1] + d.dy) });
+  setTimeout(() => { for (const x of ['translate', 'width', 'max-width', 'height']) el.style.removeProperty(x); place(); }, 600);
+}
 function onDbl(e) {
-  let el = state.sel;
+  let el = state.sel; if (A) return;
   if (!el || !el.contains(e.target)) return;
   const d = describe(el);
   if (d.item && wordsOf(el)) el = wordsOf(el);
@@ -366,6 +427,7 @@ function onKey(e) {
     else if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); finishText(true); }
     return;
   }
+  if (A && !e.ctrlKey && !e.metaKey && picKey(e)) return;
   if ((e.ctrlKey || e.metaKey) && !e.altKey && ['z', 'y', 's', 'c', 'x', 'v', 'd'].includes(e.key.toLowerCase()) && !e.target.closest?.('input, textarea, select')) {   // undo, save, copy… belong to the studio
     e.preventDefault(); state.post({ type: 'crdc-design-key', key: e.key.toLowerCase(), shift: e.shiftKey }); return;
   }
@@ -378,6 +440,150 @@ function onKey(e) {
   }
   if (e.key === 'Escape') { state.sel = null; state.post({ type: 'crdc-design-pick', item: null }); place(); }
   if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); state.post({ type: 'crdc-design-hide' }); }
+}
+
+// ------------------------------------------- one picture in its frame --
+/*
+ * The studio says which picture (a slide, a background picture, a picture on the page); until it says otherwise only
+ * that picture is shown and changed, and the frame around it stays. A: { t: which one, el, bg: drawn as a CSS
+ * background, clip, g: its size and place now, on: fingers down }.
+ */
+let A = null;
+const TEXTS = 'h1, h2, h3, h4, h5, h6, p, blockquote, li, label, a, button, video, ds-item';
+const PROPS = ['object-fit', 'object-position', 'background-size', 'background-position', 'background-attachment', 'transform-origin', 'scale', 'clip-path', 'transition', 'transform'];
+function picOf(t) {
+  const sec = document.querySelector(`[data-ds="${CSS.escape(t.sec)}"]`); if (!sec) return null;
+  const host = t.sel ? find(t) : sec; if (!host) return null;
+  if (t.what === 'pic') return { el: host, clip: true };
+  if (t.what === 'item') {
+    const it = $(`ds-item.it-${CSS.escape(t.id)}`, sec); if (!it) return null;
+    return Number.isInteger(t.slide) ? { el: $(`img[data-k="${t.slide}"]`, it), clip: !!$('.ds-gal', it) } : { el: $('img', it), clip: true };
+  }
+  if (t.what === 'main') return { el: $(':scope > .opening-media > .ds-under > .ds-bg-img', host) || $(':scope > .ds-bg > .ds-bg-img', host), bg: true };
+  const lay = $(`:scope > .ds-bg > .ds-lay-${t.i}`, host);
+  return Number.isInteger(t.slide) ? { el: lay && $(`img[data-k="${t.slide}"]`, lay) } : { el: lay, bg: true };
+}
+/** The studio's word on which picture is adjusted (also after every redraw), or null. */
+export function adjust(t) {
+  if (!state) return;
+  const before = A; const same = before && t && JSON.stringify(before.t) === JSON.stringify(t);
+  const live = same && !!before.g && (before.live || before.on.size > 0);   // a redraw in the middle of a movement
+  if (before?.el && !live) PROPS.forEach((p) => !before.kept?.[p] && before.el.style.removeProperty(p));
+  const p = t && picOf(t);
+  if (!p?.el) { A = null; state.adj.hidden = true; return; }
+  A = { t, clip: false, bg: false, ...p, on: same ? before.on : new Map(), moved: same && before.moved, at0: before?.at0, from: before?.from, p0: before?.p0, g: live ? before.g : null, live, timer: same ? before.timer : 0 };
+  A.kept = Object.fromEntries(PROPS.map((k) => [k, A.el.style.getPropertyValue(k)]).filter(([, v]) => v));   // what the page itself wrote on it
+  showSlide(A.el);
+  if (A.clip) for (const [k, v] of [['transition', 'none'], ['transform', 'none']]) A.el.style.setProperty(k, v, 'important');   // no hover zoom under the fingers
+  if (live) draw(); else measure(!same);
+  if (!same) {
+    state.hover = null; const r = frameRect();
+    if (r.bottom < 90 || r.top > innerHeight - 90) go(scrollY + r.top - 20);
+  }
+  placePic();
+}
+/** A slide is shown at once, and the others are not. */
+function showSlide(img) {
+  const track = img.closest('.dc-track'); if (!track) return;
+  const all = $$('img', track); all.forEach((x) => { x.style.transition = 'none'; x.classList.toggle('is-on', x === img); }); img.loading = 'eager';
+  $$('.dc-dots button', track.parentElement).forEach((b, i) => (all[i] === img ? b.setAttribute('aria-current', 'true') : b.removeAttribute('aria-current')));
+}
+const frameRect = () => { const { el } = A; const bg = el.closest('.ds-bg, .ds-under'); return bg ? bg.getBoundingClientRect() : rectOf(el); };
+const pair = (v) => { const m = /^([-\d.]+)% ([-\d.]+)%/.exec(v || ''); return m ? [m[1] / 100, m[2] / 100] : [0.5, 0.5]; };
+/** The picture's own size, then how large it is drawn and where it lies in its frame. */
+async function measure(first) {
+  const a = A; const { el } = a; const cs = getComputedStyle(el);
+  let nat = el;
+  if (a.bg) { const u = /url\("?(.+?)"?\)/.exec(cs.backgroundImage)?.[1]; if (!u) return; nat = new Image(); nat.src = u; }
+  if (!nat.complete || !nat.naturalWidth) await nat.decode().catch(() => { /* a picture that does not load stays as it is */ });
+  if (A !== a || !nat.naturalWidth || !el.isConnected) return;
+  const W = a.bg ? el.offsetWidth : el.clientWidth; const H = a.bg ? el.offsetHeight : el.clientHeight; if (!W || !H) return;
+  const nW = nat.naturalWidth; const nH = nat.naturalHeight; const cover = Math.max(W / nW, H / nH); const whole = Math.min(W / nW, H / nH);
+  const z = parseFloat(cs.scale) || 1; const fit = a.bg ? cs.backgroundSize : cs.objectFit; const part = /^([\d.]+)%( auto)?$/.exec(fit);
+  const s = z * (part ? (W * part[1]) / 100 / nW : fit === 'contain' || fit === 'scale-down' ? whole : fit === 'auto' || fit === 'none' ? 1 : cover);
+  const [px, py] = pair(a.bg ? cs.backgroundPosition : cs.objectPosition);
+  a.g = { W, H, nW, nH, cover, whole, s, x: px * (W - nW * s), y: py * (H - nH * s), px, py, tiled: a.bg && !/^no-repeat/.test(cs.backgroundRepeat), sized: false };
+  tell(first);
+}
+/** Draw it as the fingers have it. Kept inside: a picture larger than its frame always covers it, a smaller one stays in it. */
+function draw() {
+  const { g, el, bg, clip } = A; const set = (k, v) => el.style.setProperty(k, v, 'important');
+  const inside = (v, room) => (Math.abs(room) < 1 ? null : Math.min(Math.max(v, Math.min(0, room)), Math.max(0, room)));
+  const rx = g.W - g.nW * g.s; const ry = g.H - g.nH * g.s; const x = inside(g.x, rx); const y = inside(g.y, ry);
+  if (x !== null) g.px = x / rx; if (y !== null) g.py = y / ry;
+  const at = (v) => Math.round(v * 10000) / 100; g.pos = `${at(g.px)}% ${at(g.py)}%`;
+  set('transition', 'none');
+  if (bg) { set('background-position', g.pos); set('background-attachment', 'scroll'); } else set('object-position', g.pos);
+  set('transform-origin', g.pos);
+  if (!g.sized) { if (clip) placed({ pos: g.pos, zoom: 100 * (parseFloat(getComputedStyle(el).scale) || 1) }, { clip }).filter((d) => d.startsWith('clip-path')).forEach((d) => set('clip-path', d.slice(11))); return; }
+  if (g.tiled) { set('background-size', `${(g.nW * g.s * 100) / g.W}% auto`); set('scale', '1'); return; }
+  g.fit = g.s >= g.cover * 0.999 ? 'cover' : 'contain'; g.zoom = Math.round((g.s / (g.fit === 'cover' ? g.cover : g.whole)) * 1000) / 10;
+  set(bg ? 'background-size' : 'object-fit', g.fit); set('scale', String(g.zoom / 100));
+  if (clip) set('clip-path', placed({ pos: g.pos, zoom: g.zoom }, { clip }).find((d) => d.startsWith('clip-path'))?.slice(11) || 'none');
+}
+/** The size in the studio's bar: 100% just fills the frame. */
+const tell = (first = false) => A?.g && state.post({ type: 'crdc-design-pic-now', size: Math.round((A.g.s / A.g.cover) * 100), stuck: A.stuck || '', first });
+function send() {
+  const { g } = A; A.live = false; clearTimeout(A.timer);
+  state.post({ type: 'crdc-design-pic', pos: g.pos, ...(g.sized ? (g.tiled ? { scale: Math.round((g.nW * g.s * 100) / g.W) } : { fit: g.fit, zoom: g.zoom }) : {}) });
+}
+/** Resize around a point of the frame that stays where it is. */
+function sizeTo(s, fx, fy, from = A.g) {
+  const { g } = A;
+  s = g.tiled ? Math.min((4 * g.W) / g.nW, Math.max((0.05 * g.W) / g.nW, s)) : Math.min(g.cover * 6, Math.max(g.whole * 0.1, s)); const k = s / from.s;
+  [g.x, g.y] = [fx - (fx - from.x) * k, fy - (fy - from.y) * k]; g.s = s; g.sized = true;
+}
+/** Where the picture lies now (after it was kept inside its frame), for the next movement. */
+const settle = () => { const { g } = A; g.x = g.px * (g.W - g.nW * g.s); g.y = g.py * (g.H - g.nH * g.s); return { x: g.x, y: g.y, s: g.s }; };
+const inFrame = (x, y) => { const r = frameRect(); return [x - r.left, y - r.top]; };
+function holdPic(e) {
+  e.preventDefault(); e.stopPropagation(); if (!A.g || A.on.size >= 2) return;
+  A.on.set(e.pointerId, [e.clientX, e.clientY]); try { state.adj.setPointerCapture(e.pointerId); } catch { /* the finger is gone already */ }
+  if (A.on.size === 1) { A.moved = false; A.at0 = [e.clientX, e.clientY]; } else A.moved = true;
+  A.from = settle(); A.p0 = [...A.on.values()].map((p) => [...p]); state.adj.classList.add('is-held');
+}
+function movePic(e) {
+  A.on.set(e.pointerId, [e.clientX, e.clientY]); const p = [...A.on.values()]; const { g } = A; if (!g) return;
+  if (!A.moved && Math.hypot(e.clientX - A.at0[0], e.clientY - A.at0[1]) < (e.pointerType === 'touch' ? 8 : 3)) return;
+  A.moved = true; A.live = true;
+  if (p.length === 2) {
+    const a = span2(A.p0); const b = span2(p); const [fx, fy] = inFrame(a.x, a.y);
+    sizeTo((A.from.s * b.d) / a.d, fx, fy, A.from); g.x += b.x - a.x; g.y += b.y - a.y;
+  } else {
+    const dx = p[0][0] - A.p0[0][0]; const dy = p[0][1] - A.p0[0][1];
+    g.x = A.from.x + dx; g.y = A.from.y + dy;
+    const room = Math.abs(dx) > Math.abs(dy) ? [g.W - g.nW * g.s, 'sideways'] : [g.H - g.nH * g.s, 'up or down']; A.stuck = Math.abs(room[0]) < 2 ? room[1] : '';
+  }
+  draw(); tell();
+}
+function dropPic(e) {
+  A.on.delete(e.pointerId);
+  if (A.on.size) { A.from = settle(); A.p0 = [...A.on.values()].map((p) => [...p]); return; }   // one finger left: it goes on moving the picture
+  state.adj.classList.remove('is-held');
+  if (A.moved) { if (A.live) send(); return; }
+  // a tap: on a text, a button or an added item it chooses that one instead
+  const under = document.elementsFromPoint(e.clientX, e.clientY).find((x) => x !== state.adj && x !== A.el && x.closest(TEXTS) && pickable(x));
+  if (under) { const el = pickable(under.closest(TEXTS)); state.post({ type: 'crdc-design-pic-end' }); adjust(null); choose(el, false); }
+}
+const later = () => { A.live = true; clearTimeout(A.timer); A.timer = setTimeout(() => A?.live && !A.on.size && send(), 350); };
+function wheelPic(e) {
+  if (!A.g || A.on.size) return; settle();
+  const dy = e.deltaMode === 1 ? e.deltaY * 40 : e.deltaY; const [fx, fy] = inFrame(e.clientX, e.clientY);
+  sizeTo(A.g.s * Math.exp(-Math.max(-200, Math.min(200, dy)) * (e.ctrlKey ? 0.01 : 0.0012)), fx, fy); draw(); tell(); later();
+}
+/** The studio's + and − buttons. */
+function resizePic(k) { if (!A.g) return; settle(); sizeTo(A.g.s * k, A.g.W / 2, A.g.H / 2); draw(); tell(); later(); }
+function picKey(e) {
+  const by = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+  if (by && A.g) { e.preventDefault(); settle(); const k = e.shiftKey ? 20 : 4; A.g.x += by[0] * k; A.g.y += by[1] * k; draw(); later(); return true; }
+  if (['+', '=', '-'].includes(e.key)) { e.preventDefault(); resizePic(e.key === '-' ? 1 / 1.1 : 1.1); return true; }
+  if (e.key === 'Escape') { e.preventDefault(); state.post({ type: 'crdc-design-pic-end' }); adjust(null); place(); return true; }
+  return ['Delete', 'Backspace'].includes(e.key);
+}
+function placePic() {
+  const { adj } = state; if (!A?.el.isConnected) { adj.hidden = true; return; }
+  const r = frameRect(); adj.hidden = false;
+  Object.assign(adj.style, { left: `${r.left + scrollX}px`, top: `${r.top + scrollY}px`, width: `${r.width}px`, height: `${r.height}px` });
 }
 
 // --------------------------------------------------------------- locks --
@@ -395,7 +601,7 @@ function badges() {
 // -------------------------------------------------------------- guides --
 /** How near counts as lined up: 6 px on the screen, whatever the preview's scale. */
 const snapPx = () => { try { const w = window.frameElement?.getBoundingClientRect().width; return w ? Math.max(3, Math.min(30, 6 * (innerWidth / w))) : 6; } catch { return 6; } };
-const docRect = (el) => { const r = el.getBoundingClientRect(); return { l: r.left + scrollX, t: r.top + scrollY, r: r.right + scrollX, b: r.bottom + scrollY }; };
+const docRect = (el) => { const r = rectOf(el); return { l: r.left + scrollX, t: r.top + scrollY, r: r.right + scrollX, b: r.bottom + scrollY }; };
 /**
  * When a drag starts: where the element is, and the edges and centres it can line up with: the other elements in
  * its section that can be chosen (not the ones inside it or around it) and the section itself.
@@ -405,7 +611,7 @@ const docRect = (el) => { const r = el.getBoundingClientRect(); return { l: r.le
  * change the space after the element is set so that they stand there again (hold). The studio uses both too, for
  * sizes that are typed.
  */
-const boxOf = (x) => { const w = x.ownerDocument.defaultView; const r = x.getBoundingClientRect(); return [r.left + w.scrollX, r.top + w.scrollY, r.width, r.height]; };
+const boxOf = (x) => { const w = x.ownerDocument.defaultView; const r = rectOf(x); return [r.left + w.scrollX, r.top + w.scrollY, r.width, r.height]; };
 export function capture(el) {
   const sec = el.closest('[data-ds]'); const w = el.ownerDocument.defaultView; el.style.transition = 'none';
   const others = sec ? [...sec.querySelectorAll('*')].filter((x) => !x.contains(el) && !el.contains(x) && !x.closest('ds-bg, svg') && x.getClientRects().length).slice(0, 400) : [];
@@ -436,7 +642,7 @@ function snapInfo(el) {
     for (const x of sec.querySelectorAll(PICKABLE)) {
       if (others.length >= 200) break;
       if (x === el || x.contains(el) || el.contains(x) || x.closest('.pe-box, [hidden]')) continue;
-      const r = x.getBoundingClientRect();
+      const r = rectOf(x);
       if (r.width < 4 || r.height < 4) continue;
       others.push(docRect(x));
     }
@@ -494,7 +700,7 @@ function place() {
   const { box, hov } = state;
   const put = (b, el) => {
     if (!el || !el.isConnected) { b.hidden = true; return; }
-    const r = el.getBoundingClientRect();
+    const r = rectOf(el);
     b.hidden = false;
     Object.assign(b.style, { left: `${r.left + scrollX}px`, top: `${r.top + scrollY}px`, width: `${r.width}px`, height: `${r.height}px` });
     return r;
@@ -508,5 +714,7 @@ function place() {
     $$('.pe-on').forEach((x) => x !== state.sel && x.classList.remove('pe-on'));
     state.sel.classList.add('pe-on');
   }
-  put(hov, state.hover);
+  put(hov, A ? null : state.hover);
+  if (A) box.hidden = true;
+  placePic();
 }

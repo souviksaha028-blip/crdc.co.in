@@ -16,10 +16,10 @@
    always undo what it did before.
    ========================================================================== */
 import { $, $$, esc, url, thumb, icon, reveal, fmtDate } from './components.js';
-import { canvasHTML, canvasCss, canvasFonts, startSlides, stopSlides } from './canvas.js';
+import { placed, canvasHTML, canvasCss, canvasFonts, startSlides, stopSlides } from './canvas.js';
 import { fontStack, ensureFonts } from './typography.js';
 import { SITE_PAGES, isCustomId } from './sitepages.js';
-import { hasBg, bgRules, bgElement, putUnder, picShown, ownBg, followsOwn, putSurface, surfaceRules, surfaceWords, boxDecl, wideDecl, arrangeRules, sectionBox, itemsOf, itemOfSel, itemRules, blockDrawer, resetBlocks, upgradeNames } from './blocks.js';
+import { layerZ, hasBg, bgRules, bgElement, putUnder, picShown, ownBg, followsOwn, putSurface, surfaceRules, surfaceWords, boxDecl, wideDecl, arrangeRules, sectionBox, itemsOf, itemOfSel, itemRules, blockDrawer, resetBlocks, upgradeNames } from './blocks.js';
 import { screensOf, perScreen, hiddenRanges, wrapMq, mqOf, unitRule, fluidDecl } from './screens.js';
 
 /** The homepage's own sections, in their order in index.html (folio numbers follow the order shown). */
@@ -92,7 +92,7 @@ const col = (v) => (isColor(v) ? v.trim() : null);
 /** Addresses that are safe inside CSS url("…") and HTML attributes (the server allows the same). */
 export const safeUrl = (v) => (typeof v === 'string' && v && v.length <= 1000 && !/[\s"'()<>\\`{};]/.test(v) && (/^https:\/\/[a-z0-9.-]+(:\d+)?(\/|$)/i.test(v) || (/^\/(?!\/)/.test(v)) || (/^[a-z0-9_][a-z0-9_./%@~+=&?-]*$/i.test(v) && !v.split('?')[0].includes(':') && !v.includes('..'))) ? v : null);
 const num = (v, lo, hi) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : null);
-const POS = /^(center|top|bottom|left|right|top left|top right|bottom left|bottom right|\d{1,3}% \d{1,3}%)$/;
+const POS = /^(center|top|bottom|left|right|top left|top right|bottom left|bottom right|\d{1,3}(?:\.\d{1,2})?% \d{1,3}(?:\.\d{1,2})?%)$/;
 const pos = (v) => (typeof v === 'string' && POS.test(v) ? v : null);
 
 // --------------------------------------------------------------- styles --
@@ -168,6 +168,8 @@ export function designCss(d, manifest = fontManifest) {
     for (const x of hiddenRanges(sectionHide(st), screens)) r.push(`${mqOf(x)} { ${sel} { display: none !important; } }`);
   }
   r.push(...itemRules(d), ...editsCss(d, manifest, screens));
+  // a picture made larger inside its frame, or laid over the edge of the page, must not make the page wider than the screen
+  if (/"p?zoom":|"overlap":true/.test(JSON.stringify([d.items, d.edits]))) r.push('#main { overflow-x: clip; }');
   return r.join('\n');
 }
 
@@ -190,15 +192,16 @@ function editDecl(s = {}, manifest, own = {}) {
   if (['left', 'center', 'right', 'justify'].includes(s.align)) o.push(`text-align: ${s.align}`);
   if (n('ls', -0.1, 1) !== null) o.push(`letter-spacing: ${s.ls}em`);
   if (n('lh', 0.7, 3) !== null) o.push(`line-height: ${s.lh}`);
-  const layer = s.overlap === true && n('z', 0, 999) !== null ? Math.round(s.z) : null;   // its own layer (Enable overlap)
+  const layer = s.overlap === true ? layerZ(s.z) : null;   // its own layer (Enable overlap)
   if (n('dx', -3000, 3000) !== null || n('dy', -3000, 3000) !== null) o.push(`translate: ${n('dx', -3000, 3000) ?? 0}px ${n('dy', -3000, 3000) ?? 0}px`, 'position: relative', `z-index: ${layer ?? 2}`);
   else if (layer !== null) o.push('position: relative', `z-index: ${layer}`);
   if (n('w', 10, 4000) !== null) o.push(`width: ${s.w}px`, 'max-width: none');
-  if (n('h', 10, 4000) !== null) o.push(`height: ${s.h}px`, 'object-fit: cover');
+  if (n('h', 10, 4000) !== null) o.push(`height: ${s.h}px`, `object-fit: ${s.pfit === 'contain' ? 'contain' : 'cover'}`);
   if (n('pad', 0, 200) !== null) o.push(`padding: ${s.pad}px`);
   o.push(...boxDecl(s, own));   // border, shadow, margins and inner space of each side
   if (n('radius', 0, 500) !== null) o.push(`border-radius: ${s.radius}px`, 'overflow: hidden');
   if (n('opacity', 0, 100) !== null) o.push(`opacity: ${s.opacity / 100}`);
+  o.push(...placed({ pos: s.ppos, zoom: s.pzoom, fit: s.pfit }, { clip: true, radius: n('radius', 0, 500) || 0 }));   // a picture moved or resized inside its frame
   return o;
 }
 const BUTTON_LOOK = ['color', 'bg', 'border', 'bw', 'bs', 'font', 'size', 'weight', 'italic', 'upper', 'underline', 'ls', 'lh', 'pad', 'pt', 'pr', 'pb', 'pl', 'radius', 'shadow'];
@@ -236,7 +239,7 @@ function editsCss(d, manifest, screens) {
     if (fontCss(e.s?.hf, manifest)) r.push(`${sel} :is(h1, h2, h3, h4, h5, h6, blockquote) { font-family: ${fontCss(e.s.hf, manifest)}; }`);
     if (fontCss(e.s?.tf, manifest)) r.push(`${sel}, ${sel} :is(p, li, dd, dt, figcaption, .ds-it-text > .ds-t) { font-family: ${fontCss(e.s.tf, manifest)}; }`);
     const layer = { overlap: e.s?.overlap, z: e.s?.z };   // the layer holds on every screen size
-    let place = [...editDecl({ dx, dy, w, h, ...layer }, manifest), ...wideDecl(e.s)]; if (e.s?.fluid) place = fluidDecl(place);
+    let place = [...editDecl({ dx, dy, w, h, ...(h ? { pfit: rest.pfit } : {}), ...layer }, manifest), ...wideDecl(e.s)]; if (e.s?.fluid) place = fluidDecl(place);
     if (place.length) r.push(`@media (min-width: 701px) { ${sel} { ${place.join('; ')}; } }`);
     if (typeof e.text === 'string' && e.text.includes('\n')) r.push(`${sel} { white-space: pre-line; }`);
     for (const v of perScreen(e, screens)) {
@@ -256,10 +259,11 @@ function applyWords(d, main, preview = false) {
   const locks = preview ? (Array.isArray(d?.edits) ? d.edits : []).filter((e) => e.s?.lock && SAFE_ID.test(e.sec || '') && safeSelector(e.sel)) : [];
   const list = (Array.isArray(d?.edits) ? d.edits : []).filter((e) => e.one && (typeof e.text === 'string' || e.src) && SAFE_ID.test(e.sec || '') && safeSelector(e.sel));
   watcher?.disconnect();
-  if (!list.length && !blocks.any && !locks.length) return;
+  if (!list.length && !blocks.any && !locks.length && !blocks.over) return;
   const run = () => {
     watcher?.disconnect();
     if (blocks.run()) startSlides(main, { auto: !preview });
+    blocks.lift();
     // In the Design Studio: elements locked in place (the editor will not move or resize them).
     for (const e of locks) try { $$(`[data-ds="${e.sec}"] > ${e.sel}`, main).forEach((el) => { el.dataset.peLocked = ''; }); } catch { /* odd selector */ }
     for (const e of list) {
@@ -607,13 +611,14 @@ export function liveDesign(page = 'home', { after = () => {} } = {}) {
     current = e.data.design;
     applyDesign(current, { preview: true, selected: e.data.selected || null });
     after();
-    editing.then((m) => requestAnimationFrame(() => { m.reselect(e.data.item || null); if (e.data.choose) m.chooseItem(e.data.choose); }));
+    editing.then((m) => { m.adjust(e.data.adjust || null); requestAnimationFrame(() => { m.reselect(e.data.item || null); if (e.data.choose) m.chooseItem(e.data.choose); }); });
     if (e.data.scroll) document.querySelector(`[data-ds="${CSS.escape(e.data.selected || '')}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   });
   // Choosing a section (outside any element) selects it in the editor; links do not leave the preview.
   document.addEventListener('click', (e) => {
     const sec = e.target.closest('[data-ds]');
     if (e.target.closest('a, button, form')) e.preventDefault();
+    if (e.target.closest('[data-lightbox]')) e.stopPropagation();   // a picture is chosen here, not opened full screen over the page
     editing.then((m) => { if (sec && current && !m.picks(e.target)) post({ type: 'crdc-design-select', id: sec.dataset.ds }); });
   }, true);
   document.addEventListener('submit', (e) => e.preventDefault(), true);

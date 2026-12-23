@@ -3353,19 +3353,24 @@ await step('Design Studio blocks: added content, background layers and box setti
     { id: 'iaaaa3', type: 'embed', sec: 'listing', src: 'https://evil.example/embed' }, { id: 'iaaaa4', type: 'embed', sec: 'listing', src: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' },
     { id: 'iaaaa5', type: 'embed', sec: 'listing', src: 'https://www.youtube.com.evil.example/embed/dQw4w9WgXcQ' },
     { id: 'iaaaa6', type: 'html', sec: 'hero', text: '<script>' }, { id: 'iaaaa7', type: 'box', sec: 'nowhere' }, { id: 'iaaaa8', type: 'box', sec: 'hero', in: 'div{}body' },
-    { id: 'iaaaa9', type: 'gallery', sec: 'listing', cols: 99, slides: [{ src: 'assets/images/works/ruin.jpg', alt: 'Ruin' }, { src: 'javascript:1' }], free: { x: 900, y: 5 } },
+    { id: 'iaaab1', type: 'image', sec: 'listing', src: 'assets/images/works/ruin.jpg', pos: '12.5% 80.25%', zoom: 9000 },
+    { id: 'iaaaa9', type: 'gallery', sec: 'listing', cols: 99, slides: [{ src: 'assets/images/works/ruin.jpg', alt: 'Ruin', pos: '33.33% 7%', zoom: 145.5, fit: 'contain', evil: 1 }, { src: 'javascript:1' }], free: { x: 900, y: 5 } },
   ],
   edits: [{ sec: 'hero', sel: 'ds-item.it-iaaaa1', s: { pt: 20, lay: 'grid', cols: 40, hc: '#abcdef', self: 'center', bs: 'wavy' }, bg: { layers: [{ type: 'color', color: '#112233' }] }, m: { pt: 5, dy: 3 } }] });
   const st0 = d.sections[0].style;
   assert.deepEqual(st0.box, { mt: 500, pl: 40, bw: 3, border: '#112233', shadow: { x: 4, blur: 300, inset: true }, overlap: true, z: 4 }, 'a section: only its own box settings, within limits');
   assert.equal(st0.bg.layers.length <= 8, true); assert.deepEqual(st0.bg.layers[0], { type: 'color', color: '#112233', opacity: 100, blend: 'multiply' });
   assert.equal(st0.bg.layers[1].texture, 'grain'); assert.ok(!st0.bg.layers.some((l) => l.type === 'html')); assert.equal(st0.bg.layers.find((l) => l.type === 'video').src, undefined);
-  assert.deepEqual(d.items.map((x) => x.id), ['iaaaa1', 'iaaaa2', 'iaaaa3', 'iaaaa4', 'iaaaa5', 'iaaaa9'], 'unknown kinds, places and repeated names are dropped');
+  assert.deepEqual(d.items.map((x) => x.id), ['iaaaa1', 'iaaaa2', 'iaaaa3', 'iaaaa4', 'iaaaa5', 'iaaab1', 'iaaaa9'], 'unknown kinds, places and repeated names are dropped');
   const item = (id) => d.items.find((x) => x.id === id);
   assert.deepEqual(item('iaaaa1'), { id: 'iaaaa1', type: 'heading', sec: 'hero', in: 'div.wrap', at: 'start', text: '<b>Hi</b>', level: 'h2' }, 'wording is kept as plain text (the page writes it as text)');
   assert.deepEqual([item('iaaaa2').href, item('iaaaa2').new_tab, item('iaaaa2').style], [undefined, undefined, 'solid'], 'no script links');
   assert.deepEqual([item('iaaaa3').src, item('iaaaa5').src], [undefined, undefined], 'other websites cannot be embedded'); assert.match(item('iaaaa4').src, /youtube/);
   assert.equal(item('iaaaa9').cols, 6); assert.equal(item('iaaaa9').slides.length, 1); assert.equal(item('iaaaa9').free.x, 150);
+  assert.deepEqual(item('iaaaa9').slides[0], { src: 'assets/images/works/ruin.jpg', alt: 'Ruin', pos: '33.33% 7%', zoom: 145.5, fit: 'contain' }, 'each picture keeps its own place and size'); assert.deepEqual([item('iaaab1').pos, item('iaaab1').zoom], ['12.5% 80.25%', 600]);
+  const [p1] = (await put({ ...d, edits: [{ sec: 'hero', sel: 'div.wrap > img', s: { ppos: '10% 20.5%', pzoom: 2000, pfit: 'contain' }, m: { ppos: '10%;} body{', pzoom: 100, pfit: 'evil' } }], sections: [{ ...d.sections[0], style: { bg: { image: 'assets/images/works/ruin.jpg', pos: '1.234% 5%', zoom: 100, layers: [{ type: 'slideshow', slides: [{ src: 'assets/images/works/ruin.jpg', pos: '101% 0%', zoom: 'x', fit: 'fill' }] }] } } }, d.sections[1]] })).edits;
+  assert.deepEqual([p1.s, p1.m], [{ ppos: '10% 20.5%', pzoom: 600, pfit: 'contain' }, { pzoom: 100 }], 'a picture inside its frame: only positions and sizes');
+  const bg1 = (await boss.from('site_settings').select('value').eq('key', key).single()).data.value.sections[0].style.bg; assert.deepEqual([bg1.pos, bg1.zoom, bg1.layers[0].slides], [undefined, undefined, [{ src: 'assets/images/works/ruin.jpg' }]]); await put(d);
   assert.deepEqual(d.edits[0].s, { pt: 20, lay: 'grid', cols: 12, hc: '#abcdef', self: 'center' }); assert.equal(d.edits[0].bg.layers.length, 1); assert.deepEqual(d.edits[0].m, { pt: 5, dy: 3 });
   assert.deepEqual(await put(d), d, 'saving again changes nothing');
   // staff: a new picture in an added item or a layer needs design.media; a locked section keeps what was added to it

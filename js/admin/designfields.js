@@ -4,6 +4,7 @@
 import { esc, url } from '../components.js';
 import { ctx } from './shell.js';
 import { isColor } from '../design.js';
+import { numBox } from '../numbox.js';
 
 export const canMediaHere = () => ctx.isAdmin() || ctx.can('design.media');
 
@@ -32,8 +33,8 @@ export const check = (k, v, label) => {
 export const checkOn = (k, v, label) => `<label class="check small"><input type="checkbox" data-k="${k}" data-bool="on" ${v !== false ? 'checked' : ''}> ${esc(label)}</label>`;
 export function range(k, v, lo, hi, step, unit, label, def = '') {
   const has = typeof v === 'number'; const f = has ? undefined : inh(k); const at = typeof f === 'number' ? f : def === '' ? lo : def;
-  return `<div class="ds-range"><span>${esc(label)}</span><input type="range" aria-label="${esc(label)}" min="${lo}" max="${hi}" step="${step}" value="${has ? v : at}" data-k="${k}" data-num data-unit="${unit}">
-    <output>${has ? `${v}${unit}` : typeof f === 'number' ? `${f}${unit}` : 'default'}</output>${has ? `<button type="button" class="link small" data-clear="${k}">${isScreenKey(k) ? 'follow' : 'default'}</button>` : ''}</div>`;
+  return `<div class="ds-range" data-nb-row><span>${esc(label)}</span><input type="range" aria-label="${esc(label)}" min="${lo}" max="${hi}" step="${step}" value="${has ? v : at}" data-k="${k}" data-num data-unit="${unit}">
+    ${numBox({ v: has ? v : '', ph: typeof f === 'number' ? String(f) : 'default', unit, label })}${has ? `<button type="button" class="link small" data-clear="${k}">${isScreenKey(k) ? 'follow' : 'default'}</button>` : ''}</div>`;
 }
 /** A number box (empty = as the page has it; the grey number is what the page has now). */
 export const numF = (k, v, label, hint, lo, hi, now = '—') => `<label class="ds-num"><span>${esc(label)}</span><input type="number" inputmode="numeric" data-k="${k}" data-num min="${lo}" max="${hi}" step="1" value="${v ?? ''}" placeholder="${esc(String(now === '—' ? inh(k) ?? now : now))}">${hint ? `<small class="muted">${esc(hint)}</small>` : ''}</label>`;
@@ -51,12 +52,14 @@ export function mediaPick(k, v, label, kind = 'image') {
       <input data-k="${k}" data-url value="${esc(v || '')}" placeholder="${kind === 'video' ? 'or paste a YouTube / Vimeo link or a file address' : 'or paste an image address'}">` : '<small class="muted">Changing pictures needs “Design Studio: pictures and videos”.</small>'}</div>`;
 }
 
+/** How a picture is moved and resized with what the person has: fingers or a mouse. */
+export const byHand = () => (matchMedia('(any-pointer: coarse)').matches ? 'One finger moves it, two fingers resize it.' : 'Drag it to move it, turn the mouse wheel over it to resize it.');
 export const POSITIONS = [['center', 'Centre'], ['top', 'Top'], ['bottom', 'Bottom'], ['left', 'Left'], ['right', 'Right'], ['top left', 'Top left'], ['top right', 'Top right'], ['bottom left', 'Bottom left'], ['bottom right', 'Bottom right']];
 /** Which part of a picture is kept in view: a named place, or X and Y sliders. */
 export function posField(k, v, label) {
   const named = POSITIONS.some(([p]) => p === v);
   return field(label, select(k, named || !v ? (v || '') : 'custom', [['', 'Centre (default)'], ...POSITIONS.slice(1), ['custom', 'Custom…']]))
-    + (v && !named ? `<div class="ds-xy" data-xy="${k}">X <input type="range" min="0" max="100" value="${parseInt(v, 10)}" data-x aria-label="${esc(label)}: across"> Y <input type="range" min="0" max="100" value="${parseInt(v.split(' ')[1], 10)}" data-y aria-label="${esc(label)}: down"></div>` : '');
+    + (v && !named ? `<div class="ds-xy" data-xy="${k}">${[['x', 'Across', parseFloat(v)], ['y', 'Down', parseFloat(v.split(' ')[1])]].map(([a, l, n]) => `<div class="ds-range" data-nb-row><span>${l}</span><input type="range" min="0" max="100" step="0.1" value="${n}" data-${a} aria-label="${esc(label)}: ${l.toLowerCase()}">${numBox({ v: n, unit: '%', label: l })}</div>`).join('')}</div>` : '');
 }
 
 /** A slider that always shows its number, also while it has no value of its own (def). */

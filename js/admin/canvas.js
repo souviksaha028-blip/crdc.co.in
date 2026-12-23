@@ -20,6 +20,7 @@ import { REF, DEV_LABEL, EL_TYPES, canvasHTML, canvasCss, layoutFor, boxOf, read
 import { isColor, safeUrl } from '../design.js';
 import { fontChoices, faces, weightName, ensureFonts } from '../typography.js';
 import { openColorPicker } from './colorpicker.js';
+import { numBox } from '../numbox.js';
 
 const clone = (v) => JSON.parse(JSON.stringify(v));
 const r1 = (v) => Math.round(v * 100) / 100;
@@ -219,7 +220,7 @@ function sectionPanel() {
   const hKey = dev === 'd' ? 'd' : dev === 't' ? (c.tablet === 'free' ? 't' : null) : (c.mobile === 'free' ? 'm' : null);
   return `<h3 class="h6 mb-0">Section</h3><p class="small muted">Click an element to change it. Click empty space to come back here.</p>
     ${fld('Width', sel('width', c.width, [['contained', 'Within the page width'], ['full', 'Full screen width']]))}
-    ${hKey ? fld(`Height on ${DEV_LABEL[dev].toLowerCase()}s`, `<input type="range" min="120" max="3000" step="10" data-f="h.${hKey}" data-num value="${c.h[hKey] || c.h.d}"><output>${c.h[hKey] || c.h.d}px at ${REF[hKey]}px wide</output>`) : ''}
+    ${hKey ? `<div class="ds-range" data-nb-row><span>Height on ${DEV_LABEL[dev].toLowerCase()}s <small class="muted">at ${REF[hKey]}px wide</small></span><input type="range" min="120" max="3000" step="10" data-f="h.${hKey}" data-num aria-label="Height" value="${c.h[hKey] || c.h.d}">${numBox({ v: c.h[hKey] || c.h.d, unit: 'px', label: 'Height' })}</div>` : ''}
     <div class="ds-group"><p class="eyebrow mb-0">Tablets</p>
       ${sel('tablet', c.tablet, [['scale', 'Same as computers, scaled down'], ['free', 'Their own layout']])}</div>
     <div class="ds-group"><p class="eyebrow mb-0">Phones</p>
@@ -236,7 +237,7 @@ function elementPanel(e) {
     <div class="ds-lockrow">${chk('locked', e.locked, 'Lock this element')} <span class="small muted">${e.locked ? '🔒 It cannot be moved or resized until you unlock it.' : 'A locked element stays where it is while you work on the others.'}</span></div>
     ${free() ? `<div class="dce-nums ${e.locked ? 'is-locked' : ''}">${numIn('box.x', r1(b.x), -100, 200, 0.5, 'Left', '%')}${numIn('box.y', r1(b.y), -100, 200, 0.5, 'Top', '%')}${numIn('box.w', r1(b.w), 0.5, 300, 0.5, 'Width', '%')}${numIn('box.h', r1(b.h), 0.2, 300, 0.5, 'Height', '%')}</div>` : ''}
     ${chk('hide', hidden, `Hide on ${DEV_LABEL[E.dev].toLowerCase()}s`)}
-    <div class="ds-range"><span>Opacity</span><input type="range" min="0" max="100" step="5" data-f="opacity" data-num value="${e.opacity ?? 100}"><output>${e.opacity ?? 100}%</output><span></span></div>`;
+    <div class="ds-range" data-nb-row><span>Opacity</span><input type="range" min="0" max="100" step="5" data-f="opacity" data-num aria-label="Opacity" value="${e.opacity ?? 100}">${numBox({ v: e.opacity ?? 100, unit: '%', label: 'Opacity' })}</div>`;
   return common + (({ text: textPanel, image: imagePanel, video: videoPanel, slideshow: slidesPanel, button: buttonPanel, shape: shapePanel })[e.type]?.(e) || '');
 }
 
@@ -547,7 +548,7 @@ function wire(root) {
     const k = el.dataset.f; if (!k) return;
     let v;
     if (el.type === 'checkbox') v = el.checked || undefined;
-    else if (el.dataset.num !== undefined) { v = el.value === '' ? undefined : +el.value; const o = el.nextElementSibling; if (o?.tagName === 'OUTPUT') o.textContent = k.startsWith('h.') ? `${v}px at ${REF[k.slice(2)]}px wide` : `${v}%`; }
+    else if (el.dataset.num !== undefined) { v = el.value === '' ? undefined : +el.value; }
     else if (el.dataset.url !== undefined) { v = el.value.trim() || undefined; if (v && !safeUrl(v)) { el.setCustomValidity('Use an https:// address or a path inside the website'); el.reportValidity(); return; } el.setCustomValidity(''); }
     else if (k === 'weight') v = el.value ? +el.value : undefined;
     else v = el.value === '' ? undefined : el.value;

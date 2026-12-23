@@ -231,6 +231,7 @@ Logic used by many pages.
 | **552** | [`js/blocks.js`](../js/blocks.js) | Design Studio blocks on the page: background layers, main picture under a slideshow, borders, shadows, flex and grid, added content, embeds from four allowed sites | #535 #754 | 30 KB |
 | **553** | [`js/screens.js`](../js/screens.js) | Design Studio screens: what computers, tablets, phones and added width ranges have of their own, what they follow, where things are hidden, sizes that follow the screen | #535 #552 #733 | 8 KB |
 | **554** | [`js/draftpreview.js`](../js/draftpreview.js) | Preview Website: this tab shows the designer's own unpublished drafts, with a bar to go back or close; visitors never see them | #535 #615 #1066 | 4 KB |
+| **555** | [`js/numbox.js`](../js/numbox.js) | A number to type beside every slider (less, number, more): Design Studio, Fonts, Creative Editor, Video Editor | #733 #753 | 5 KB |
 
 ## 6 · JAVASCRIPT — PUBLIC PAGE CODE (600–699) — folder js/pages/
 

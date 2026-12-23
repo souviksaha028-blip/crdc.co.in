@@ -14,6 +14,7 @@
 import { autosave } from './editor.js';
 import { media } from './media.js';
 import { esc } from '../components.js';
+import { numBox, showNum } from '../numbox.js';
 import { FONTS } from './imagepipe.js';
 
 const ASPECTS = [['original', 'Original'], ['16:9', '16:9'], ['9:16', '9:16'], ['1:1', '1:1'], ['4:5', '4:5'], ['4:3', '4:3'], ['21:9', '21:9']];
@@ -92,7 +93,7 @@ export async function mount({ d, side, stage, bar, item, key }) {
   const sideEl = document.createElement('div');
   const stageEl = document.createElement('div'); stageEl.className = 'ce-video';
   const barEl = document.createElement('div'); barEl.style.display = 'contents';
-  const sl = (k, label, min, max, step = 1) => `<div class="ce-row"><label>${label}<output data-out="${k}"></output></label><input type="range" data-k="${k}" min="${min}" max="${max}" step="${step}"></div>`;
+  const sl = (k, label, min, max, step = 1) => `<div class="ce-row" data-nb-row><div class="ce-lab">${label}${numBox({ label, attrs: `data-out="${k}"` })}</div><input type="range" data-k="${k}" min="${min}" max="${max}" step="${step}"></div>`;
   const grp = (id, t, body, open) => `<details class="ce-group" ${open ? 'open' : ''}><summary>${t}</summary><div class="ce-panel">${body}</div></details>`;
   sideEl.innerHTML = `<div data-restore></div>
     ${grp('trim', 'Trim', `<p class="ce-note">Drag the two handles under the video, or play to a moment and set it:</p>
@@ -146,7 +147,7 @@ export async function mount({ d, side, stage, bar, item, key }) {
     sync(); paint();
   }
   function sync() {
-    $$('[data-k]').forEach((el) => { const v = r[el.dataset.k]; if (el.type === 'checkbox') el.checked = !!v; else el.value = v; const o = $(`[data-out="${el.dataset.k}"]`); if (o) o.textContent = v; });
+    $$('[data-k]').forEach((el) => { const v = r[el.dataset.k]; if (el.type === 'checkbox') el.checked = !!v; else el.value = v; showNum($(`[data-out="${el.dataset.k}"]`), v); });
     $$('[data-aspect]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.aspect === r.aspect)));
     $$('[name=ce-render]').forEach((i) => { i.checked = i.value === render; });
     $('[data-k=format]').hidden = render === 'none';
@@ -199,7 +200,7 @@ export async function mount({ d, side, stage, bar, item, key }) {
     r[k] = e.target.type === 'checkbox' ? e.target.checked : ['title', 'display', 'format'].includes(k) ? e.target.value : +e.target.value;
     if (k === 'start' || k === 'end') { r.start = Math.max(0, Math.min(r.start, dur)); r.end = Math.max(r.start + 0.1, Math.min(r.end || dur, dur)); }
     r.crop = cropFor(r, video.videoWidth, video.videoHeight);
-    const o = $(`[data-out="${k}"]`); if (o) o.textContent = r[k];
+    showNum($(`[data-out="${k}"]`), r[k]);
     sync(); paint();
   });
   sideEl.addEventListener('change', (e) => {

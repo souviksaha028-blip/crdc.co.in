@@ -50,7 +50,13 @@
 .ce-group[open] > summary { color: var(--gold-soft); }
 .ce-panel { padding: 0 1.1rem 1.1rem; display: grid; gap: .75rem; }
 .ce-row { display: grid; gap: .3rem; }
-.ce-row > label, .ce-label { display: flex; justify-content: space-between; font-size: .76rem; color: rgba(241, 235, 223, .82); }
+.ce-row > label, .ce-lab, .ce-label { display: flex; justify-content: space-between; font-size: .76rem; color: rgba(241, 235, 223, .82); }
+.ce-lab { align-items: center; gap: .5rem; }
+.ce-row .nb { display: inline-flex; align-items: center; flex: none; height: 34px; border: 1px solid rgba(241, 235, 223, .3); border-radius: 6px; background: none; overflow: hidden; }
+.ce-row .nb input[type="number"] { width: 3.4rem; height: 100%; min-height: 0; margin: 0; border: 0; background: none; box-shadow: none; color: #fff; font: 500 .9rem/1 var(--f-sans); text-align: right; padding: 0 .3rem 0 0; -moz-appearance: textfield; appearance: textfield; }
+.ce-row .nb input::-webkit-inner-spin-button { display: none; }
+.ce-row .nb i { font-style: normal; color: inherit; opacity: .7; padding-right: .3rem; }
+.ce-row .nb button { width: 32px; height: 100%; padding: 0; border: 0; background: rgba(241, 235, 223, .1); color: inherit; font-size: 1.05rem; line-height: 1; cursor: pointer; touch-action: manipulation; }
 .ce-row output { color: var(--gold-soft); font-variant-numeric: tabular-nums; }
 .ce-side input[type=range] { width: 100%; accent-color: var(--gold); }
 .ce-side input[type=text], .ce-side input[type=number], .ce-side select, .ce-side textarea { width: 100%; background: rgba(241, 235, 223, .06); border: 1px solid rgba(241, 235, 223, .2); color: var(--ivory);

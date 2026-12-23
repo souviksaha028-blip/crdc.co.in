@@ -25,6 +25,7 @@
 
 /* 02 Process: sideways rail on a dark band */
 .st-process { overflow: hidden; }
+.st-motion { overflow-x: clip; }   /* the films do not make the page wider than a tablet */
 .st-rail { display: grid; grid-auto-flow: column; grid-auto-columns: clamp(220px, 26vw, 360px); gap: clamp(1rem, 2.2vw, 1.8rem); overflow-x: auto; scroll-snap-type: x mandatory;
   --st-pad: max(var(--gutter), calc((100vw - var(--max)) / 2));
   padding: 0 var(--gutter) 1.2rem var(--st-pad); scroll-padding-inline-start: var(--st-pad); scrollbar-width: thin; scrollbar-color: var(--gold) transparent; }
