@@ -314,6 +314,7 @@ One file per group of public pages.
 | **753** | [`js/admin/designfields.js`](../js/admin/designfields.js) | Design Studio form fields and the ten folding groups of its panels | #733 #754 | 6 KB |
 | **754** | [`js/admin/blocks.js`](../js/admin/blocks.js) | Design Studio panel: background layers, borders, arrangement, added content (add, edit, copy, order, remove) | #733 #753 #552 | 26 KB |
 | **755** | [`js/admin/blockkit.js`](../js/admin/blockkit.js) | Design Studio: copy, cut, paste and templates of blocks and sections, copying a look, a copy of the page's own blocks | #733 #754 #1066 | 16 KB |
+| **756** | [`js/admin/designlibrary.js`](../js/admin/designlibrary.js) | Design Studio: Saved designs, one library of page drafts, templates and published versions with real previews; use a design on a chosen page | #733 #535 #554 #1067 | 24 KB |
 
 ## 8 · PICTURES, LOGOS, FONTS, VIDEO (800–899) — folder assets/
 
@@ -464,7 +465,7 @@ Runs on Supabase, not on the website host. Change only if you know SQL/Deno.
 | **972** | [`database/mysql/advance.sql`](../database/mysql/advance.sql) | Advance homepage pop-up posts (title, text, picture, link, priority, dates) | #1060 | 1.5 KB |
 | **973** | [`database/mysql/finance.sql`](../database/mysql/finance.sql) | Accounts & GST returns: expenses, GSTR-2B lines, income-tax records, return status | #1062 | 7 KB |
 | **974** | [`database/mysql/pages.sql`](../database/mysql/pages.sql) | Pages created in the Design Studio: site_pages (draft, published, deleted) | #1065 | 1 KB |
-| **975** | [`database/mysql/designtools.sql`](../database/mysql/designtools.sql) | Design Studio: each person's working drafts (autosave) and saved templates | #1066 | 2 KB |
+| **975** | [`database/mysql/designtools.sql`](../database/mysql/designtools.sql) | Design Studio: each person's working drafts (autosave), saved block templates, and Saved Designs (whole pages) | #1066 #1067 | 4 KB |
 
 ## 10 · TOOLS, GUIDES, SITE FILES (930–999)
 
@@ -562,7 +563,8 @@ Runs on Hostinger beside the pages and replaces Supabase. Secrets are never in t
 | **1063** | [`api/lib/Security.php`](../api/lib/Security.php) | API: security event log (failed sign-ins masked, lock-outs with admin alert, password/passkey changes, blocked page content reports via functions/v1/csp-report) | #1029 #1005 | 7 KB |
 | **1064** | [`api/restore-check.php`](../api/restore-check.php) | Backup restore test (command line only): loads the newest backup into a scratch database, compares every table with live (rows + checksum), then empties the scratch database | #1034 | 6 KB |
 | **1065** | [`api/lib/Pages.php`](../api/lib/Pages.php) | API: pages created in the Design Studio (functions/v1/pages: create, rename, publish, duplicate, delete, restore) | #974 #551 | 9 KB |
-| **1066** | [`api/lib/Studio.php`](../api/lib/Studio.php) | API: Design Studio working drafts and block templates (functions/v1/studio) | #975 #733 #755 | 11 KB |
+| **1066** | [`api/lib/Studio.php`](../api/lib/Studio.php) | API: Design Studio working drafts and block templates (functions/v1/studio) | #975 #733 #755 #1067 | 11 KB |
+| **1067** | [`api/lib/DesignLibrary.php`](../api/lib/DesignLibrary.php) | API: Saved Designs (page drafts, page templates, published versions): list, open, save, copy, rename, delete, restore, use on a page | #975 #756 #1066 | 28 KB |
 
 ## Uploading changes to GitHub
 

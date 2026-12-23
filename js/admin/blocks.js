@@ -1,6 +1,7 @@
 // FILE #754 · Design Studio: background layers, borders, arrangement and added content (panel fields and their buttons) · see docs/FILE-MAP.md
 import { esc, url, toast } from '../components.js';
 import { LAYER_TYPES, BLENDS, TEXTURES, REPEATS, MAX_LAYERS, FLEX_DIRS, ITEM_TYPES, SHAPES, ICONS, RATIOS, MIXES, isThrough, embedSrc, gradientCss } from '../blocks.js';
+import { CHANGES, CHANGE_LIST, changeOf } from '../canvas.js';
 import { field, input, area_, select, check, checkOn, range, rangeNow, numF, colourBtn, mediaPick, posField, byHand, box, canMediaHere } from './designfields.js';
 
 const opts = (o) => Object.entries(o);
@@ -111,7 +112,8 @@ function slidesField(k, list, max) {
       <span class="ds-tools">${[['up', '↑', 'Earlier', i === 0], ['down', '↓', 'Later', i === list.length - 1], ['del', '×', 'Remove', false]].map(([a, t, n, off]) => `<button type="button" class="icon-btn" data-slide="${a}" data-list="${k}" data-i="${i}" aria-label="${n}" title="${n}" ${off || !ok ? 'disabled' : ''}>${t}</button>`).join('')}</span></div>${own(s, i)}`).join('') || '<p class="small muted mb-0">No pictures yet.</p>'}
     ${ok && list.length < max ? `<button type="button" class="btn small ghost" data-slide="add" data-list="${k}">+ Add pictures</button>` : ''}</div>`;
 }
-const showFields = (k, s) => `${range(`${k}.interval`, s.interval, 2, 20, 1, 's', 'Each picture stays', 5)}${field('Change', select(`${k}.transition`, s.transition || 'fade', [['fade', 'Fade'], ['slide', 'Slide']]))}`;
+const showFields = (k, s) => `${range(`${k}.interval`, s.interval, 2, 20, 1, 's', 'Each picture stays', 5)}${field('How the pictures change', select(`${k}.transition`, changeOf(s.transition), CHANGE_LIST))}${s.transition === 'none' ? '' : range(`${k}.change`, s.change, 0.1, 10, 0.1, 's', 'The change takes', CHANGES[changeOf(s.transition)][1])}
+  ${(s.slides || []).length > 1 ? `<button type="button" class="btn small ghost" data-play="${k}">▶ See the change on the page</button>` : ''}${s.change > (s.interval ?? 5) ? '<p class="small muted mb-0">The change cannot take longer than each picture stays, so it is shortened to that.</p>' : ''}`;
 
 // -------------------------------------------------------- box settings --
 /** Four numbers around a block. p: "p" inner space, "m" outer space. */

@@ -85,10 +85,32 @@ function videoInner(e) {
   return `<video src="${esc(url(src))}" ${safeUrl(e.poster) ? `poster="${esc(url(e.poster))}"` : ''} ${e.autoplay ? 'autoplay muted playsinline' : 'playsinline'} ${e.loop ? 'loop' : ''} ${e.muted ? 'muted' : ''} ${e.controls ? 'controls' : ''} preload="metadata" ${e.title ? `aria-label="${esc(e.title)}"` : ''}></video>`;
 }
 
+/*
+ * How a slideshow changes pictures: [name, seconds it takes if none were chosen, the new picture, the old picture].
+ * While they change, the picture with the higher zIndex lies on top. forth is 1, or -1 on the way back (the ‹ arrow).
+ */
+const FULL = 'calc(100% / var(--dc-z, 1))'; const BACK = 'calc(-100% / var(--dc-z, 1))';   // a picture made larger moves by its frame's width, not its own
+const seen = { opacity: 1 }; const gone = { opacity: 0 };
+const push2 = (axis) => (forth) => { const [a, b] = forth > 0 ? [FULL, BACK] : [BACK, FULL]; return [[{ ...seen, transform: `translate${axis}(${a})` }, { ...seen, transform: 'none' }], [{ ...seen, transform: 'none' }, { ...seen, transform: `translate${axis}(${b})` }]]; };
+const over = (from, to) => [[{ ...seen, zIndex: 1, clipPath: from }, { ...seen, zIndex: 1, clipPath: to }], [seen, seen]];
+export const CHANGES = {
+  fade: ['Fade', 0.9, () => [[gone, seen], [seen, gone]]],
+  through: ['Fade out, then fade in', 1.6, () => [[gone, { ...gone, offset: 0.5 }, seen], [seen, { ...gone, offset: 0.5 }, gone]]],
+  blur: ['Soft blur', 1.4, () => [[{ ...gone, filter: 'blur(24px)' }, { ...seen, filter: 'blur(0)' }], [{ ...seen, filter: 'blur(0)' }, { ...gone, filter: 'blur(24px)' }]]],
+  zoom: ['Fade with a slow zoom', 1.6, () => [[{ ...gone, transform: 'scale(1.15)' }, { ...seen, transform: 'none' }], [{ ...seen, transform: 'none' }, { ...gone, transform: 'scale(1.08)' }]]],
+  slide: ['Slide sideways', 0.7, push2('X')],
+  slide_up: ['Slide upwards', 0.7, push2('Y')],
+  wipe: ['Uncover from the side', 1, (forth) => over(forth > 0 ? 'inset(0 0 0 100%)' : 'inset(0 100% 0 0)', 'inset(0 0 0 0)')],
+  circle: ['Open from the middle', 1.1, () => over('circle(0% at 50% 50%)', 'circle(72% at 50% 50%)')],
+  none: ['No effect', 0, null],
+};
+export const CHANGE_LIST = Object.entries(CHANGES).map(([k, [label]]) => [k, label]);
+export const changeOf = (k) => (Object.hasOwn(CHANGES, k) ? k : 'fade');
+
 function slidesInner(e) {
   const slides = (e.slides || []).map((s, k) => ({ ...s, k })).filter((s) => safeUrl(s.src));
   if (!slides.length) return '<div class="dc-empty">Slideshow</div>';
-  return `<div class="dc-slides is-${e.transition === 'slide' ? 'slide' : 'fade'}" data-dc-slides data-interval="${n(e.interval, 2, 20, 5)}" data-autoplay="${e.autoplay === false ? '0' : '1'}" role="group" aria-roledescription="slideshow">
+  return `<div class="dc-slides" data-dc-slides data-style="${changeOf(e.transition)}" data-change="${n(e.change, 0.1, 10, CHANGES[changeOf(e.transition)][1])}" data-interval="${n(e.interval, 2, 20, 5)}" data-autoplay="${e.autoplay === false ? '0' : '1'}" role="group" aria-roledescription="slideshow">
     <div class="dc-track">${slides.map((s, i) => `<img src="${esc(url(s.src))}" alt="${esc(s.alt || '')}" data-k="${s.k}" style="${placed(s).join('; ')}" ${i ? 'loading="lazy"' : ''} class="${i ? '' : 'is-on'}">`).join('')}</div>
     ${slides.length > 1 && e.arrows !== false ? '<button type="button" class="dc-prev" aria-label="Previous picture">‹</button><button type="button" class="dc-next" aria-label="Next picture">›</button>' : ''}
     ${slides.length > 1 && e.dots !== false ? `<div class="dc-dots">${slides.map((_, i) => `<button type="button" aria-label="Picture ${i + 1}" ${i ? '' : 'aria-current="true"'}></button>`).join('')}</div>` : ''}</div>`;
@@ -242,12 +264,26 @@ export function startSlides(root, { auto = true } = {}) {
     const imgs = [...box.querySelectorAll('.dc-track img')]; const dots = [...box.querySelectorAll('.dc-dots button')];
     if (imgs.length < 2) return;
     let i = 0;
-    const show = (k) => { i = (k + imgs.length) % imgs.length; imgs.forEach((im, j) => im.classList.toggle('is-on', j === i)); dots.forEach((d, j) => (j === i ? d.setAttribute('aria-current', 'true') : d.removeAttribute('aria-current'))); };
-    box.querySelector('.dc-prev')?.addEventListener('click', (ev) => { ev.preventDefault(); show(i - 1); });
-    box.querySelector('.dc-next')?.addEventListener('click', (ev) => { ev.preventDefault(); show(i + 1); });
-    dots.forEach((d, j) => d.addEventListener('click', (ev) => { ev.preventDefault(); show(j); }));
+    const every = (+box.dataset.interval || 5) * 1000; const frames = CHANGES[changeOf(box.dataset.style)][2];
+    const show = (k, forth = 1) => {
+      const was = imgs.findIndex((im) => im.classList.contains('is-on')); i = (k + imgs.length) % imgs.length; if (i === was) return;
+      imgs.forEach((im, j) => { im.getAnimations().forEach((a) => a.cancel()); im.classList.toggle('is-on', j === i); });
+      if (frames && !still && imgs[was]) {
+        const time = { duration: Math.min((+box.dataset.change || 0.9) * 1000, every), easing: 'ease' }; const [come, go] = frames(forth);
+        if (box.dataset.style === 'through') time.easing = 'linear';
+        imgs[i].animate(come, time); imgs[was].animate(go, time);
+      }
+      imgs[(i + 1) % imgs.length].loading = 'eager';   // the next one is there when its turn comes
+      dots.forEach((d, j) => (j === i ? d.setAttribute('aria-current', 'true') : d.removeAttribute('aria-current')));
+    };
+    const now = () => Math.max(0, imgs.findIndex((im) => im.classList.contains('is-on')));   // the studio may have shown another one
+    imgs[1].loading = 'eager';
+    box.addEventListener('dc-next', () => show(now() + 1));   // the studio's "See the change"
+    box.querySelector('.dc-prev')?.addEventListener('click', (ev) => { ev.preventDefault(); show(now() - 1, -1); });
+    box.querySelector('.dc-next')?.addEventListener('click', (ev) => { ev.preventDefault(); show(now() + 1); });
+    dots.forEach((d, j) => d.addEventListener('click', (ev) => { ev.preventDefault(); show(j, j < now() ? -1 : 1); }));
     if (auto && !still && box.dataset.autoplay !== '0') {
-      const t = setInterval(() => { if (!document.hidden && box.isConnected) show(i + 1); else if (!box.isConnected) { clearInterval(t); timers.delete(t); } }, (+box.dataset.interval || 5) * 1000);
+      const t = setInterval(() => { if (!document.hidden && box.isConnected) show(i + 1); else if (!box.isConnected) { clearInterval(t); timers.delete(t); } }, every);
       timers.add(t);
     }
   });

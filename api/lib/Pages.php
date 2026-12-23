@@ -123,6 +123,16 @@ final class Pages
         return Db::one('SELECT * FROM site_pages WHERE id = ?', [$id]);
     }
 
+    /** A new draft page for a saved design (api/lib/DesignLibrary.php); its design is put there by the caller, in the same transaction. */
+    public static function make(string $title, string $from): array
+    {
+        self::adminOnly();
+        $title = self::text($title, 120) ?? self::raise('Please give the page a name.');
+        $r = self::insert($title, null, self::freeSlug($title), $from);
+        Activity::log(['action' => 'page.create', 'section' => 'design', 'entity' => 'site_pages', 'entity_id' => $r['id'], 'new' => ['slug' => $r['slug'], 'title' => $title, 'from' => $from]]);
+        return self::out($r);
+    }
+
     private static function create(array $b): array
     {
         self::adminOnly();

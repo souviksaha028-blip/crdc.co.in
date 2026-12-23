@@ -20,6 +20,8 @@ namespace Crdc;
  *   templates, template_get { id }, template_save { name, kind, data }, template_rename { id, name },
  *   template_delete { id }, template_restore { id }   (rename, delete, restore: its maker or the administrator)
  *
+ * Saved Designs (library*): whole page drafts, page templates and published versions, see api/lib/DesignLibrary.php.
+ *
  * All designs pass through Design::clean(): plain checked values, never HTML, scripts or CSS.
  */
 final class Studio
@@ -48,7 +50,7 @@ final class Studio
             'template_rename' => self::templateRename($b),
             'template_delete' => self::templateMark($b, true),
             'template_restore' => self::templateMark($b, false),
-            default => self::raise('Unknown action'),
+            default => DesignLibrary::handle((string) ($b['action'] ?? ''), $b),
         });
     }
 
@@ -115,7 +117,7 @@ final class Studio
     private static function draftDrop(string $key): array
     {
         self::mayEdit();
-        Db::run('DELETE FROM design_drafts WHERE user_id = ? AND design_key = ?', [Ctx::uid(), $key]);
+        DesignLibrary::forgetDraft($key);
         return ['ok' => true, 'live_hash' => self::liveHash($key)];
     }
 

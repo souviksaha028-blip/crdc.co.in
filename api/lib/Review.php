@@ -164,7 +164,7 @@ final class Review
     }
 
     /** Throw away one's own draft. Daily Journal drafts need "Delete their own drafts". */
-    private static function discard(string $id): array
+    public static function discard(string $id): array
     {
         $r = self::find($id);
         if ($r['section'] === 'journal' && !Ctx::isAdmin() && !Ctx::can('journal.delete_own')) self::deny('You do not have permission to delete Daily Journal drafts');

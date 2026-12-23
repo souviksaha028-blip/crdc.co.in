@@ -199,6 +199,11 @@ function onChoose(e) {
   if (e.origin !== location.origin || e.source !== window.parent || e.data?.type !== 'crdc-design-choose') return;
   const m = e.data;
   if (m.pic) return A && resizePic(m.pic);
+  if (m.play) {
+    const el = picOf(m.play)?.el; const box = el?.closest('[data-dc-slides]') || el?.querySelector('[data-dc-slides]'); if (!box) return;
+    const r = box.getBoundingClientRect(); if (r.bottom < 90 || r.top > innerHeight - 90) go(scrollY + r.top - 40);
+    return box.dispatchEvent(new Event('dc-next'));
+  }
   if (m.item) return chooseItem(m.item);
   if (Number.isInteger(m.img)) return choose(pictures(m.sec)[m.img], false);
   if (m.sel) choose(find(m), true);
@@ -485,7 +490,7 @@ export function adjust(t) {
 /** A slide is shown at once, and the others are not. */
 function showSlide(img) {
   const track = img.closest('.dc-track'); if (!track) return;
-  const all = $$('img', track); all.forEach((x) => { x.style.transition = 'none'; x.classList.toggle('is-on', x === img); }); img.loading = 'eager';
+  const all = $$('img', track); all.forEach((x) => { x.getAnimations().forEach((a) => a.cancel()); x.classList.toggle('is-on', x === img); }); img.loading = 'eager';
   $$('.dc-dots button', track.parentElement).forEach((b, i) => (all[i] === img ? b.setAttribute('aria-current', 'true') : b.removeAttribute('aria-current')));
 }
 const frameRect = () => { const { el } = A; const bg = el.closest('.ds-bg, .ds-under'); return bg ? bg.getBoundingClientRect() : rectOf(el); };

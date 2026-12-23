@@ -589,8 +589,10 @@ try {
     if (!$hadPages) $say('database upgraded: pages created in the Design Studio');
     // Design Studio upgrade Phase 6: working drafts (autosave) and block templates.
     $hadDrafts = (int) $pdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'design_drafts'")->fetchColumn();
+    $hadSaved = (int) $pdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'design_saved'")->fetchColumn();   // Saved Designs (page drafts, templates and versions)
     $pdo->exec((string) file_get_contents(dirname(__DIR__) . '/database/mysql/designtools.sql'));
     if (!$hadDrafts) $say('database upgraded: Design Studio drafts and templates');
+    if (!$hadSaved) $say('database upgraded: Saved Designs of the Design Studio');
     if (!$hadReviews) $say('database upgraded: client reviews and ratings');
     $addCheck('bill_customers', 'bill_customers_source_chk', "source IN ('staff', 'customer') AND (source = 'staff' OR user_id IS NOT NULL)");
     foreach (['services', 'artworks', 'courses'] as $t) $addedD += $addCols($t, ['tax_treatment' => 'VARCHAR(24) NULL']);

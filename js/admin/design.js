@@ -26,6 +26,7 @@ import { upgradeNames, boxPerScreen, ownBg, ITEM_TYPES } from '../blocks.js';
 import { screensOf, screenAt, bandOf, followedBy, unitAt, BANDS, MAX_SCREENS } from '../screens.js';
 import { pictures, find as findOnPage, contentPath, capture, hold } from '../pageedit.js';
 import { numBox, showNum } from '../numbox.js';
+import { savedDesigns } from './designlibrary.js';
 import { putClip, getClip, packItem, packSection, pasteBlock, pasteSection, snapshot, lookOf, wearLook } from './blockkit.js';
 import { byHand, setFollow, canMediaHere, field, input, area_, select, check, range, numF, colourBtn, mediaPick, panel, setOpen, box } from './designfields.js';
 import { backgroundFields, surfaceFields, sides, borderFields, arrangeFields, limits, addContent, itemList, itemFields, itemPlace, itemName, removeItem, duplicateItem, copySectionParts, readEmbed, adjustBtn, setPicked, onBlockClick, onBlockSelect } from './blocks.js';
@@ -111,6 +112,7 @@ const S = {
   live: null, work: null, rev: null, reviewing: null, selected: null, width: innerWidth <= 600 ? 390 : innerWidth <= 900 ? 834 : 1366, every: false, tab: 'sections',
   undo: [], redo: [], removed: [], frameReady: false, proposal: null, showing: 'work', ai: null,
   pages: null, pageFilter: '',
+  saved: null,   // one of the Saved Designs is open instead of the page: { ref, id, name, type, mode, opened } (see openSaved)
 };
 /** The device the previewed width belongs to. */
 const device = () => ({ d: 'desktop', t: 'tablet', m: 'mobile' }[bandOf(S.width)]);
@@ -148,16 +150,17 @@ export async function render() {
     if (!mine) { area().innerHTML = `<p class="notice warn">This page does not exist any more. <a href="${studioUrl('home')}">Open the homepage design</a>.</p>`; return; }
     choosePage(ASKED, mine);
   } else choosePage(pageDef(ASKED) ? ASKED : 'home');
+  const ref = new URLSearchParams(location.search).get('design'); const saved = ref ? await fetchSaved(ref) : null; if (saved === 'moved') return;
   logVisit(HOME ? 'admin/design.html' : `admin/design.html?page=${PAGE}`, 'design');
   if (!HOME) { document.title = `Edit Page Design: ${P.name} — CRDC`; const h = $('[data-admin-title]'); if (h) h.textContent = `Edit Page Design: ${P.name}`; }
   const [live, fonts, mine, list] = await Promise.all([getSetting(KEY).catch(() => ({})), getSetting('fonts').catch(() => ({})),
-    canEdit() ? studio('draft_get', { page: PAGE }).catch(() => null) : null, canEdit() ? studio('draft_list').catch(() => null) : null]);
+    canEdit() && !saved ? studio('draft_get', { page: PAGE }).catch(() => null) : null, canEdit() ? studio('draft_list').catch(() => null) : null]);
   fontManifest = fonts;
   S.drafts = new Set((list?.drafts || []).map((x) => x.design));
   S.live = normal(live?.sections?.length ? live : defaultDesign(PAGE));
   S.work = clone(S.live);
 
-  const revId = new URLSearchParams(location.search).get('revision');
+  const revId = !saved && new URLSearchParams(location.search).get('revision');
   if (revId) {
     try {
       const r = (await drafts('get', { id: revId })).revision;
@@ -166,11 +169,11 @@ export async function render() {
         S.work = normal(r.data);
       }
     } catch (err) { showError(err); }
-  } else if (usesDrafts()) {
+  } else if (usesDrafts() && !saved) {
     S.rev = await openDraft('site_settings', KEY).catch(() => null);
     if (S.rev?.data) S.work = normal(S.rev.data);
   }
-  if (!S.reviewing) loadWork(mine);
+  if (saved) openSaved(saved); else if (!S.reviewing) loadWork(mine);
   S.selected = S.work.sections[0]?.id || null;
   const back = restorePlace();
 
@@ -178,7 +181,7 @@ export async function render() {
   area().innerHTML = `<div class="studio" data-media-section="design" data-sheet="half">
     <div class="studio-bar st-bar">
       <a class="st-ic studio-exit" href="${url('admin/dashboard.html')}" title="Back to the admin panel" aria-label="Back to the admin panel">${ICON.back}</a>
-      <div class="studio-where"><button type="button" class="studio-page" data-show-pages title="Choose another page, or create one"><span>Page:</span> <strong>${esc(P.name)}</strong>${P.custom ? ` <span class="badge ${currentCustom()?.status === 'published' ? 'ok' : 'warn'}">${currentCustom()?.status === 'published' ? 'Published' : 'Draft'}</span>` : ''}${ICON.down}</button><small data-state></small></div>
+      <div class="studio-where"><button type="button" class="studio-page" data-show-pages>${whereHtml()}</button><small data-state></small></div>
       <div class="seg studio-dev" role="group" aria-label="Preview size">${Object.entries(DEVICES).map(([k, [, l]]) => `<button type="button" data-device="${k}" aria-pressed="${k === device()}">${l}</button>`).join('')}</div>
       <details class="st-pop" data-pop="screen"><summary title="Screen width, and which screens a change is for"><span data-screen-label></span>${ICON.down}</summary><div class="st-pop-in"><div class="ds-screen" data-screenbar></div></div></details>
       <button type="button" class="st-ic" data-undo title="Undo (Ctrl+Z)" aria-label="Undo">${ICON.undo}</button><button type="button" class="st-ic" data-redo title="Redo (Ctrl+Shift+Z)" aria-label="Redo">${ICON.redo}</button>
@@ -186,7 +189,7 @@ export async function render() {
       <details class="st-pop" data-pop="more"><summary class="st-ic" title="More" aria-label="More">${ICON.more}</summary><div class="st-pop-in st-menu">
         <div data-more-actions></div>
         <a class="btn small ghost" href="${url(P.file)}" target="_blank" rel="noopener">Open live ${esc(pageName)} ↗</a>
-        ${ctx.isAdmin() ? '<button type="button" class="btn small ghost" data-history>Version history</button>' : ''}
+        ${ctx.isAdmin() && !S.saved ? '<button type="button" class="btn small ghost" data-history>Version history</button>' : ''}
         <button type="button" class="btn small ghost" data-full></button></div></details>
       <span data-main-actions></span>
     </div>
@@ -224,6 +227,97 @@ export async function render() {
   draw();
   fit();
 }
+
+/** What is being edited, in the top row: a page, or one of the Saved Designs. */
+const KIND = { draft: 'Saved draft', template: 'Template', published: 'Published version' };
+function whereHtml() {
+  if (S.saved) return `<span class="sd-type is-${S.saved.type}">${KIND[S.saved.type]}</span> <strong>${esc(S.saved.name)}</strong>${ICON.down}`;
+  return `<span>Page:</span> <strong>${esc(P.name)}</strong>${P.custom ? ` <span class="badge ${currentCustom()?.status === 'published' ? 'ok' : 'warn'}">${currentCustom()?.status === 'published' ? 'Published' : 'Draft'}</span>` : ''}${ICON.down}`;
+}
+function drawWhere() { const b = $('[data-show-pages]'); if (!b) return; b.innerHTML = whereHtml(); b.title = S.saved ? `Open now: ${KIND[S.saved.type].toLowerCase()} “${S.saved.name}” (${P.name}). Choose another saved design or page.` : 'Choose another page, or create one'; $('.studio').classList.toggle('is-saved', !!S.saved); }
+
+// ------------------------------------------------------- saved designs --
+/*
+ * One of the Saved Designs can be open in the studio instead of a page (?design=<ref>, js/admin/designlibrary.js). What is
+ * changed then goes to that design and never to the page. S.saved.mode says how:
+ *   auto  one's own saved draft: saved by itself, like the draft of a page
+ *   ask   a template: kept in this browser until "Save template"
+ *   copy  something that may not change (a published version, somebody else's template): the first change makes a new saved draft
+ */
+async function fetchSaved(ref) {
+  try {
+    const d = (await studio('library_get', { ref })).design;
+    if (d.page !== PAGE) { location.replace(designUrl(d)); return 'moved'; }
+    return d;
+  } catch (err) { showError(err); history.replaceState(null, '', studioUrl(PAGE)); return null; }
+}
+const designUrl = (d) => { if (d.status === 'autosaved') return studioUrl(d.page); const u = new URL(studioUrl(d.page), location.href); if (d.ref.startsWith('rev:')) u.searchParams.set('revision', d.ref.slice(4)); else u.searchParams.set('design', d.ref); return u.href; };
+function adoptSaved(d) {
+  const mode = !d.ref.startsWith('saved:') || !d.may_change ? 'copy' : d.type === 'template' ? 'ask' : 'auto';
+  S.saved = { ref: d.ref, id: d.ref.slice(6), name: d.name || (d.type === 'published' && d.updated_at ? `${P.name}, ${when(d.updated_at)}` : P.name), type: d.type, mode, opened: S.saved?.opened };
+  LOCAL = `crdc-design-work:${d.ref}`; SV.ver = d.version ?? null; SV.at = d.updated_at || null; SV.stale = false;
+}
+const when = (d) => new Date(d).toLocaleString([], { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+/** Show a saved design exactly as it was saved, or with what this browser could not save yet. */
+function openSaved(d) {
+  adoptSaved(d); S.live = normal(d.data); S.work = clone(S.live); S.saved.opened = clone(S.live); SV.state = 'saved';
+  let keep = null; try { keep = JSON.parse(localStorage.getItem(LOCAL) || 'null'); } catch { /* nothing kept */ }
+  if (!keep?.work || keep.synced || keep.user !== ctx.profile?.id || same(normal(keep.work), S.work)) return forgetLocal();
+  if (keep.ver === SV.ver) { S.work = normal(keep.work); queueSave(1500); } else S.other = { work: keep.work, at: keep.at };
+}
+/** Save the open design into itself (a new one when it may not change). Returns true when it is there. */
+async function saveSaved({ force = false } = {}) {
+  clearTimeout(SV.timer); if (!canEdit()) return true; if (SV.busy) await SV.busy;
+  if (S.conflict && !force) return false; if (!dirty()) { SV.state = 'saved'; state(); return true; }
+  const work = clone(S.work); const o = S.saved; SV.state = 'saving'; state();
+  SV.busy = (async () => {
+    try {
+      const r = await studio('library_save', o.mode === 'copy' ? { kind: 'draft', name: `${o.name} (changed)`.slice(0, 80), page: PAGE, data: work } : { id: o.id, data: work, version: SV.ver, force });
+      if (r.conflict) { S.conflict = { draft: { data: r.design.data, version: r.design.version, saved_at: r.design.updated_at } }; SV.state = 'conflict'; banner(); return false; }
+      if (o.mode === 'copy') {
+        forgetLocal(); adoptSaved(r.design); history.replaceState(null, '', designUrl(r.design)); drawWhere(); LIB.stale();
+        toast(`Your changes are kept as the new saved draft “${r.design.name}”. “${o.name}” itself stays as it was.`, 'success');
+      }
+      S.live = work; SV.ver = r.design.version; SV.at = r.design.updated_at; S.conflict = null;
+      if (same(work, S.work)) { SV.state = 'saved'; forgetLocal(); } else { SV.state = 'waiting'; keepLocal(); queueSave(); }
+      if (force) banner(); actions();
+      return true;
+    } catch (err) {
+      SV.state = 'error'; SV.error = err.message; clearTimeout(SV.timer); if (err.code !== 404 && err.code !== 403) SV.timer = setTimeout(() => saveSaved(), 15000); return false;
+    } finally { state(); }
+  })();
+  const ok = await SV.busy; SV.busy = null; return ok;
+}
+/** Before a design is used, previewed or copied: what is open and not saved yet goes in first. */
+async function flush(ref) {
+  if (S.reviewing || !dirty() || ref !== openRef()) return true;
+  if (S.saved?.mode === 'ask' && !(await confirmDialog(`Save the template “${S.saved.name}” first?`, 'It has changes that are not saved in it yet.', 'Save the template'))) return false;
+  if (S.saved ? await saveSaved() : await saveDraft()) return true;
+  toast(S.conflict ? 'First choose which version to keep.' : `Not saved: ${SV.error}`); return false;
+}
+const openRef = () => (S.saved ? S.saved.ref : S.reviewing ? `rev:${S.reviewing.id}` : S.rev && SV.ver === null && !dirty() ? `rev:${S.rev.id}` : `draft:${PAGE}`);
+/** Leave without the browser's question: what was open is gone or saved. */
+const go = (href) => { clearTimeout(SV.timer); SV.leaving = true; if (new URL(href, location.href).href === location.href) location.reload(); else location.href = href; };
+let lib = null;
+const LIB = {
+  get: () => (lib ||= savedDesigns({
+    studio, askName, page: () => PAGE, pages: () => S.pages?.pages || [], canEdit: () => canEdit(), isAdmin: () => ctx.isAdmin(), openRef, flush,
+    settle: async () => { if (!dirty() || !savesDrafts() || await saveDraft()) return true; toast(S.conflict ? 'First choose which draft to keep.' : `Your open draft could not be saved, so nothing was changed: ${SV.error}`); return false; },
+    open: (d) => leave(designUrl(d)),
+    current: () => ({ name: S.saved ? S.saved.name : P.name, data: S.work }),
+    renamed: (ref, name) => { if (S.saved?.ref === ref) { S.saved.name = name; drawWhere(); } },
+    removed: async (ref) => {
+      if (ref !== openRef() && !(ref === `draft:${PAGE}` && !S.saved)) return;
+      clearTimeout(SV.timer); if (SV.busy) await SV.busy; clearTimeout(SV.timer); forgetLocal(); S.drafts?.delete(PAGE); go(studioUrl(PAGE));
+    },
+    applied: async ({ page, how }) => {
+      if (how === 'draft' || how === 'new') { if (S.saved?.mode === 'ask' && dirty()) keepLocal(); return go(studioUrl(page)); }
+      if (how === 'live' && page === PAGE && !S.saved) go(studioUrl(page));
+    },
+  })),
+  mounted: () => S.tab === 'library' && !!$('[data-pane] > .sd'),
+  stale: () => { if (LIB.mounted()) LIB.get().refresh(); },
+};
 
 /** A design in the shape the studio expects (every section with content and style). */
 function normal(d) {
@@ -503,7 +597,7 @@ function scrollbar() {
 // --------------------------------------------------------------- levels --
 /** Three separate levels of settings: the whole page, one section, one element. */
 const LEVELS = [['page', 'Page'], ['section', 'Section'], ['element', 'Element']];
-const PAGE_TABS = () => [['pages', 'Pages'], ['sections', 'Sections'], ['templates', 'Templates'], ['theme', 'Colours & fonts'], ...(HOME ? [['ai', 'AI assistant']] : [])];
+const PAGE_TABS = () => [['pages', 'Pages'], ['library', 'Saved designs'], ['sections', 'Sections'], ['templates', 'Blocks'], ['theme', 'Colours & fonts'], ...(HOME ? [['ai', 'AI assistant']] : [])];
 const levelOf = (tab) => (tab === 'edit' ? 'section' : tab === 'item' ? 'element' : 'page');
 let lastPageTab = 'sections';
 function levels() {
@@ -512,7 +606,7 @@ function levels() {
   $$('[data-level]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.level === lv)));
   const pt = $('[data-pagetabs]'); if (pt) pt.hidden = lv !== 'page';
   const s = sec();
-  const note = { page: P.name, section: s ? sectionLabel(s) : 'none chosen', element: S.item ? S.item.kind : 'none chosen' };
+  const note = { page: S.saved ? S.saved.name : P.name, section: s ? sectionLabel(s) : 'none chosen', element: S.item ? S.item.kind : 'none chosen' };
   $$('[data-level-note]').forEach((n) => { n.textContent = note[n.dataset.levelNote]; });
 }
 
@@ -535,7 +629,7 @@ let timer = null;
  */
 const studio = (action, body = {}) => invoke('studio', { action, ...body });
 const SV = { ver: null, base: null, at: null, timer: null, busy: null, state: '', stale: false };
-const savesDrafts = () => canEdit() && !S.reviewing && !(usesDrafts() && S.rev?.status === 'pending');
+const savesDrafts = () => canEdit() && !S.reviewing && S.saved?.mode !== 'ask' && !(usesDrafts() && S.rev?.status === 'pending');
 const clock = (d) => { const t = new Date(d); return t.toDateString() === new Date().toDateString() ? t.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : fmtDateTime(d); };
 function keepLocal(synced = false) { try { localStorage.setItem(LOCAL, JSON.stringify({ user: ctx.profile?.id, work: S.work, at: Date.now(), ver: SV.ver, base: SV.base, synced })); } catch { /* full */ } }
 function forgetLocal() { try { localStorage.removeItem(LOCAL); sessionStorage.removeItem(`${LOCAL}:undo`); } catch { /* private mode */ } S.restored = null; S.other = null; }
@@ -565,6 +659,7 @@ function keepUndo() { for (const n of [30, 8]) try { sessionStorage.setItem(`${L
 function queueSave(ms = 2500) { if (!savesDrafts() || S.conflict) return; if (SV.state !== 'saving') SV.state = 'waiting'; clearTimeout(SV.timer); SV.timer = setTimeout(() => saveDraft(), ms); }
 /** Save the draft on the website now. Returns true when it is there (or there is nothing to save). */
 async function saveDraft({ force = false } = {}) {
+  if (S.saved) return S.saved.mode === 'ask' && !force ? true : saveSaved({ force });
   clearTimeout(SV.timer); if (!savesDrafts()) return true;
   if (SV.busy) await SV.busy;
   if (S.conflict && !force) return false;
@@ -593,7 +688,7 @@ async function dropDraft() {
   SV.ver = null; SV.at = null; SV.state = ''; SV.stale = false; S.conflict = null; S.drafts?.delete(PAGE); forgetLocal();
 }
 /** Save first, then leave for another page of the studio. */
-async function leave(href) { if (dirty() && savesDrafts()) await saveDraft(); SV.leaving = SV.state !== 'error' && SV.state !== 'conflict'; location.href = href; }
+async function leave(href) { if (dirty() && savesDrafts()) await saveDraft(); else if (dirty() && S.saved) keepLocal(); SV.leaving = SV.state !== 'error' && SV.state !== 'conflict'; location.href = href; }
 /** Where the person was (section, item, width, place on the page), for after a reload. */
 let placeTimer = null;
 function keepPlace() {
@@ -604,16 +699,17 @@ function restorePlace() {
   try {
     const p = JSON.parse(localStorage.getItem(`${LOCAL}:place`) || 'null'); if (!p || p.user !== ctx.profile?.id || Date.now() - p.at > 864e5) return null;
     if (S.work.sections.some((x) => x.id === p.sec)) S.selected = p.sec;
-    if (['pages', 'sections', 'theme', 'templates', 'edit', 'item'].includes(p.tab)) S.tab = p.tab; if (p.width >= WIDTHS[0] && p.width <= WIDTHS[1]) S.width = p.width;
+    if (['pages', 'library', 'sections', 'theme', 'templates', 'edit', 'item'].includes(p.tab)) S.tab = p.tab; if (p.width >= WIDTHS[0] && p.width <= WIDTHS[1]) S.width = p.width;
     return { item: p.item, top: p.top };
   } catch { return null; }
 }
 /** The whole website with the drafts of this person (js/draftpreview.js), in its own tab. */
 async function previewSite() {
+  if (S.saved && !(await flush(S.saved.ref))) return;
   const w = window.open('', 'crdc-preview');   // opened at once: a browser refuses windows that open later
   if (!w) { toast('The browser blocked the preview tab. Allow pop-ups for this website, then try again.'); return; }
   if (!S.reviewing && dirty() && savesDrafts() && !(await saveDraft())) { w.close(); toast(S.conflict ? 'First choose which draft to keep.' : `The draft could not be saved, so there is nothing new to preview: ${SV.error}`); return; }
-  const f = url(P.file); w.location.href = `${f}${f.includes('?') ? '&' : '?'}draft-preview=${S.reviewing ? S.reviewing.id : 1}`;
+  const f = url(P.file); w.location.href = `${f}${f.includes('?') ? '&' : '?'}draft-preview=${S.saved ? encodeURIComponent(`${S.saved.ref}@${PAGE}`) : S.reviewing ? S.reviewing.id : 1}`;
 }
 /** Record a change: preview at once, undo step after a pause, kept in this browser. */
 function changed({ redraw = false, scroll = false, choose = null } = {}) {
@@ -638,14 +734,22 @@ function undo(dir) {
 }
 const dirty = () => !same(S.work, S.rev?.data ? normal(S.rev.data) : S.live);
 
+function savedState(changedNow) {
+  const of = matchMedia('(max-width: 700px)').matches ? KIND[S.saved.type] : P.name;   // on a phone the kind stands here, the name needs the row above
+  if (!canEdit()) return `${of} · only to look at`;
+  if (!changedNow) return S.saved.mode === 'copy' ? `${of} · a change makes a new draft` : `${of} · saved ${clock(SV.at)}`;
+  return S.saved.mode === 'ask' ? matchMedia('(max-width: 700px)').matches ? 'Template · not saved yet' : 'Changes not saved in the template yet (kept in this browser)' : SV.state === 'waiting' ? 'Saving soon…' : 'Not saved yet';
+}
 function state() {
   const el = $('[data-state]'); if (!el) return;
   const changedNow = dirty();
+  const sv = S.saved;
   el.textContent = S.reviewing ? 'Reviewing a submitted design'
-    : SV.state === 'conflict' ? 'Not saved: this draft was changed on another device'
+    : SV.state === 'conflict' ? `Not saved: this ${sv ? 'design' : 'draft'} was changed on another device`
       : SV.state === 'error' ? 'Not saved on the website yet (kept in this browser). Trying again…'
-        : SV.state === 'saving' ? 'Saving the draft…' : SV.state === 'waiting' && changedNow ? 'Saving soon…'
+        : SV.state === 'saving' ? `Saving the ${sv?.type === 'template' ? 'template' : 'draft'}…` : sv ? savedState(changedNow) : SV.state === 'waiting' && changedNow ? 'Saving soon…'
           : changedNow ? (SV.at ? `Draft saved ${clock(SV.at)} · not published` : 'Not published') : S.rev && !ctx.isAdmin() ? 'Same as your saved draft' : `Same as the live ${pageName}`;
+  if (sv?.mode === 'ask' && canEdit() && changedNow !== !!$('[data-main-actions] [data-save-now]')) actions();   // "Save template" while there is something to save
   el.classList.toggle('is-bad', SV.state === 'conflict' || SV.state === 'error');
   $('[data-undo]').disabled = S.undo.length < 2; $('[data-redo]').disabled = !S.redo.length;
 }
@@ -657,8 +761,8 @@ function draw() {
   levels();
   $$('[data-device]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.device === device())));
   screenBar(); setFollow({ value: followed, from: followName() });
-  const pane = $('[data-pane]');
-  pane.innerHTML = S.tab === 'pages' ? pagesPane() : S.tab === 'sections' ? sectionsPane() : S.tab === 'item' ? itemPane() : S.tab === 'edit' ? editPane() : S.tab === 'theme' ? themePane() : S.tab === 'templates' ? templatesPane() : aiPane();
+  const pane = $('[data-pane]'); drawWhere();
+  if (S.tab === 'library') { if (LIB.mounted()) LIB.get().redraw(); else LIB.get().mount(pane); } else pane.innerHTML = S.tab === 'pages' ? pagesPane() : S.tab === 'sections' ? sectionsPane() : S.tab === 'item' ? itemPane() : S.tab === 'edit' ? editPane() : S.tab === 'theme' ? themePane() : S.tab === 'templates' ? templatesPane() : aiPane();
   banner(); actions(); state(); keepPlace();
   if (!S.undo.length) S.undo.push(JSON.stringify(S.work));
 }
@@ -712,7 +816,7 @@ async function reloadPages() { S.pages = await invoke('pages', { action: 'list' 
 
 /** Page panel buttons: returns true when the click was one of them. */
 async function onPagesClick(t) {
-  if (t.closest('[data-show-pages]')) { S.tab = 'pages'; draw(); return true; }
+  if (t.closest('[data-show-pages]')) { S.tab = S.saved ? 'library' : 'pages'; if ($('.studio').dataset.sheet === 'small') sheet('half'); draw(); return true; }
   if (t.closest('[data-page-new]')) {
     const v = await pageForm('New page'); if (!v) return true;
     const r = await invoke('pages', { action: 'create', ...v });
@@ -756,14 +860,24 @@ async function onPagesClick(t) {
   return false;
 }
 
+/** The menu of an open saved design. */
+async function onSavedClick(a) {
+  const l = LIB.get(); const d = { ref: S.saved.ref, name: S.saved.name, page: PAGE, type: S.saved.type, status: 'saved', updated_at: SV.at || '', version: SV.ver };
+  if (a === 'use') return l.use(d);
+  if (a === 'rename') return l.act('rename', d);
+  if (a.startsWith('keep-')) return l.keep(a.slice(5));
+  if (a === 'close') return leave(studioUrl(PAGE));
+  if (a === 'back') { if (same(S.work, S.saved.opened)) return toast('It is as it was when you opened it.'); if (!(await confirmDialog('Go back to how it was when you opened it?', 'Your changes since then are taken back. Undo brings them back while this page stays open.', 'Go back'))) return; S.work = clone(S.saved.opened); S.item = null; return changed({ redraw: true }); }
+}
+
 function banner() {
   const b = $('[data-banner]');
   const parts = [];
   if (S.reviewing) {
     parts.push(`<div class="draft-bar is-${esc(S.reviewing.status)}">${statusPill(S.reviewing.status)} <span class="small">Submitted by ${esc(S.reviewing.author_name || 'a staff member')}. You are looking at their design; correct it here if needed, then approve and publish, or <button type="button" class="link" data-rv-changes>ask for corrections</button>.</span>
       ${S.reviewing.author_comment ? `<p class="draft-feedback"><strong>Note:</strong> ${esc(S.reviewing.author_comment)}</p>` : ''}</div>`);
-  } else if (usesDrafts()) parts.push(draftBar(S.rev));
-  if (S.conflict) parts.push(`<div class="notice warn small" role="alert"><p>${S.conflict.draft ? `This draft was also changed somewhere else, ${esc(clock(S.conflict.draft.saved_at))} (another device or tab). Nothing has been overwritten.` : 'This draft was published or thrown away somewhere else (another device or tab), while changes were made here.'} Which one do you want to keep?</p>
+  } else if (usesDrafts() && !S.saved) parts.push(draftBar(S.rev));
+  if (S.conflict) parts.push(`<div class="notice warn small" role="alert"><p>${S.conflict.draft ? `This ${S.saved?.type === 'template' ? 'template' : 'draft'} was also changed somewhere else, ${esc(clock(S.conflict.draft.saved_at))} (another device or tab). Nothing has been overwritten.` : 'This draft was published or thrown away somewhere else (another device or tab), while changes were made here.'} Which one do you want to keep?</p>
     <div class="flex wrap-gap"><button type="button" class="btn small" data-keep-mine>Keep what I see here</button><button type="button" class="btn small ghost" data-take-other>${S.conflict.draft ? 'Use the other one' : 'Use the published page'}</button></div></div>`);
   if (S.other) parts.push(`<p class="notice warn small">This browser also has changes from ${esc(clock(S.other.at))} that were never saved to your draft. <button type="button" class="link" data-use-local>Use those instead</button> <button type="button" class="link" data-forget-local>Throw them away</button></p>`);
   if (SV.stale && !S.reviewing) parts.push('<p class="notice warn small">This page was published again after you started this draft; publishing replaces that version (it stays in the version history).</p>');
@@ -776,6 +890,10 @@ function actions() {
   const box = $('[data-main-actions]'); const more = $('[data-more-actions]');   // the main button stays in the top row, the others are in its menu
   if (S.reviewing) {
     box.innerHTML = '<button type="button" class="btn small gold" data-rv-approve>Approve<span class="st-wide"> & publish</span></button>'; more.innerHTML = PREVIEW_BTN;
+  } else if (S.saved) {
+    const ask = S.saved.mode === 'ask'; const b = (k, l, t = '') => `<button type="button" class="btn small ghost" data-sv="${k}" title="${t}">${l}</button>`;
+    box.innerHTML = !canEdit() ? '' : ask && dirty() ? '<button type="button" class="btn small gold" data-save-now><span class="st-wide">Save template</span><span class="st-narrow">Save</span></button>' : `<button type="button" class="btn small gold" data-sv="use" title="Put this design on a page: as a draft, on the website, or as a new page"><span class="st-wide">Use on a page…</span><span class="st-narrow">Use…</span></button>`;
+    more.innerHTML = `<button type="button" class="btn small ghost" data-preview-site>Preview this design ↗</button>${canEdit() ? `${ask && dirty() ? b('use', 'Use on a page…') : ''}${b('keep-draft', 'Save as a new draft')}${b('keep-template', 'Save as a template')}${S.saved.mode === 'copy' ? '' : b('rename', 'Rename')}${b('back', 'Back to how it was when opened')}` : ''}${b('close', `Close it and open the ${esc(P.name)} page`)}`;
   } else if (!canEdit()) box.innerHTML = more.innerHTML = '';
   else if (ctx.isAdmin()) {
     box.innerHTML = '<button type="button" class="btn small gold" data-publish>Publish</button>';
@@ -784,7 +902,7 @@ function actions() {
     box.innerHTML = `<button type="button" class="btn small gold" data-more-open>${S.rev?.status === 'pending' ? 'Submitted' : 'Submit…'}</button>`;
     more.innerHTML = `<div class="draft-actions" data-draftbox>${PREVIEW_BTN}${S.rev?.status === 'pending' ? '' : '<button type="button" class="btn small ghost" data-save-draft>Save draft</button>'}${draftButtons(S.rev)}${S.restored && !S.conflict ? '<button type="button" class="btn small ghost" data-drop-local>Throw my changes away</button>' : ''}</div>`;
   }
-  if (usesDrafts() && !S.reviewing && canEdit()) {
+  if (usesDrafts() && !S.reviewing && canEdit() && !S.saved) {
     const save = wireDraft($('[data-draftbox]'), {
       getRev: () => S.rev, setRev: (r) => { S.rev = r; },
       collect: async () => S.work, base: { kind: 'site_settings', op: 'update', target_id: KEY },
@@ -1010,6 +1128,7 @@ function wire() {
       const lv = t.closest('[data-level]'); if (lv) { S.tab = lv.dataset.level === 'section' ? 'edit' : lv.dataset.level === 'element' ? 'item' : lastPageTab; if ($('.studio').dataset.sheet === 'small') sheet('half'); return draw(); }
       if (t.closest("[data-sheet-toggle]")) return sheet();
       if (await onPagesClick(t)) return;
+      const sv = t.closest('[data-sv]'); if (sv) return onSavedClick(sv.dataset.sv);
       const dev = t.closest('[data-device]'); if (dev) { closePops(); [S.width] = DEVICES[dev.dataset.device]; draw(); fit(); return; }
       if (await onScreenClick(t)) return;
       if (t.closest('[data-undo]')) return undo('undo');
@@ -1019,7 +1138,7 @@ function wire() {
       if (t.closest('[data-save-now]')) return saveNow();
       if (t.closest('[data-preview-site]')) return previewSite();
       if (t.closest('[data-keep-mine]')) { if (await saveDraft({ force: true })) toast('Kept. The draft on the website is now what you see here.', 'success'); return; }
-      if (t.closest('[data-take-other]')) { const d = S.conflict.draft; S.conflict = null; SV.ver = d?.version ?? null; SV.at = d?.saved_at || null; if (!d) { forgetLocal(); SV.leaving = true; location.reload(); return; } S.work = normal(d.data); SV.state = 'saved'; S.undo.push(JSON.stringify(S.work)); keepLocal(true); S.item = null; draw(); return push(); }
+      if (t.closest('[data-take-other]')) { const d = S.conflict.draft; S.conflict = null; SV.ver = d?.version ?? null; SV.at = d?.saved_at || null; if (!d) { forgetLocal(); SV.leaving = true; location.reload(); return; } S.work = normal(d.data); if (S.saved) S.live = clone(S.work); SV.state = 'saved'; S.undo.push(JSON.stringify(S.work)); keepLocal(true); S.item = null; draw(); return push(); }
       if (t.closest('[data-use-local]')) { S.work = normal(S.other.work); S.other = null; return changed({ redraw: true }); }
       if (t.closest('[data-forget-local]')) { S.other = null; keepLocal(true); return banner(); }
       const go = t.closest('a[data-open-page], a.studio-exit'); if (go && !e.ctrlKey && !e.metaKey && !e.shiftKey) { e.preventDefault(); return leave(go.href); }
@@ -1037,6 +1156,7 @@ function wire() {
       if (t.closest('[data-sec-dup]')) return duplicateSection(sec());
       if (t.closest('[data-sec-reset]')) { if (editable(sec()) && await confirmDialog('Go back to this section’s original look?', 'Its layout, background, colours, borders and spacing are cleared. You can undo this.', 'Clear')) { sec().style = {}; changed({ redraw: true }); } return; }
       const ab = t.closest('[data-adjust]'); if (ab) { if (adjusting()?.k === ab.dataset.adjust) return adjustEnd(); return blockEditable() ? adjustStart(ab.dataset.adjust) : toast('This section cannot be changed.'); }
+      const pl = t.closest('[data-play]'); if (pl) return playChange(pl.dataset.play);
       const as = t.closest('[data-adj]'); if (as) return adjustBar(as.dataset.adj);
       if (S.adjust && t.closest('[data-lay], [data-lay-add], [data-slide], [data-item-act]')) { S.adjust = null; }   // the list changes: the picture has another place in it
       if (t.closest('[data-lay], [data-lay-add], [data-slide], [data-shadow], [data-gradient], [data-icon], [data-add-item], [data-item-act]')) { if (blockEditable() && await onBlockClick(t, blockApi)) return; }
@@ -1153,6 +1273,7 @@ function wire() {
     if (SIZES.test(k)) keepOthers(k.slice(5, k.lastIndexOf('.')));
     else if (/^edit\..*\.m[br]$/.test(k)) set(target(k), path(k).replace(/m([br])$/, 'k$1'), undefined);   // a margin of the person's own
     if (k === 'content.source') { delete sec().content.ref; return changed({ redraw: true }); }
+    if (/\.(transition|change)$/.test(k)) playChange(k.replace(/\.\w+$/, ''), 900);   // the page shows at once what was chosen
     if (el.tagName === 'SELECT' || el.type === 'checkbox') return changed({ redraw: el.type !== 'checkbox' || /\.(lock|overlap|fluid|new_tab|through|pic_on|shade)$/.test(k) });
     changed();
   });
@@ -1258,12 +1379,20 @@ function adjusting() {
 }
 /** The same picture, as the page finds it (js/pageedit.js picOf). */
 function adjTarget() {
-  const a = adjusting(); if (!a) return null;
-  const { k } = a; const slide = /\.slides\.(\d+)$/.exec(k); const more = slide ? { slide: +slide[1] } : {};
+  const a = adjusting(); return a ? targetOf(a.k) : null;
+}
+function targetOf(k) {
+  const slide = /\.slides\.(\d+)$/.exec(k); const more = slide ? { slide: +slide[1] } : {};
   if (k === 'edit') return { ...tgt(), what: 'pic' };
   if (k.startsWith('item')) return { sec: S.item.sec, what: 'item', id: S.item.item, ...more };
   const at = k.startsWith('edit.') ? tgt() : { sec: S.selected }; const lay = /\.layers\.(\d+)/.exec(k);
   return lay ? { ...at, what: 'layer', i: +lay[1], ...more } : { ...at, what: 'main' };
+}
+/** The slideshow at k changes to its next picture once, on the page. */
+let playTimer = null;
+function playChange(k, wait = 0) {
+  clearTimeout(playTimer);
+  playTimer = setTimeout(() => { if (S.adjust) { S.adjust = null; draw(); push(); adjBar(); return playChange(k, 400); } toPage({ play: targetOf(k) }); }, wait);
 }
 /** The names under which its place and size are kept. */
 function adjKeys() {
@@ -1322,6 +1451,7 @@ function duplicateSection(s) {
 }
 // ------------------------------------- copy, cut, paste, templates --
 async function saveNow() {
+  if (S.saved) { if (!dirty()) return toast('Nothing to save: the design is as it was saved.'); if (await saveSaved()) toast(`“${S.saved.name}” is saved. No page changed.`, 'success'); else if (!S.conflict) toast(`Not saved: ${SV.error}. Your work is kept in this browser.`); return; }
   if (usesDrafts()) { $('[data-save-draft]')?.click(); return; }
   if (!dirty()) { toast(`Nothing to save: this is the live ${pageName}.`); return; }
   if (await saveDraft()) toast('Draft saved. Visitors do not see it until you publish.', 'success'); else if (!S.conflict) toast(`Not saved: ${SV.error}. Your work is kept in this browser.`);
@@ -1381,7 +1511,7 @@ async function kit(act) {
   if (act === 'template') {
     if (!canEdit()) return;
     const name = await askName('Save as a template', p.name, 'It is kept with its content, background and settings for every screen, and can be used on any page. Everyone who designs can use it.', 'Save'); if (!name) return;
-    await studio('template_save', { name, kind: p.kind, data: p.data }); S.templates = null; toast(`“${name}” is saved. You find it under Page, Templates, and in “Add content”.`, 'success'); draw();
+    await studio('template_save', { name, kind: p.kind, data: p.data }); S.templates = null; toast(`“${name}” is saved. You find it under Page, Blocks, and in “Add content”.`, 'success'); draw();
   }
 }
 function cutSection(s) { S.work.sections.splice(S.work.sections.indexOf(s), 1); S.work.items = S.work.items.filter((x) => x.sec !== s.id); S.work.edits = S.work.edits.filter((x) => x.sec !== s.id); S.selected = S.work.sections[0]?.id; }

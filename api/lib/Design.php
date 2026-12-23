@@ -357,7 +357,7 @@ final class Design
                 break;
             case 'slideshow':
                 $o['slides'] = self::slides($c['slides'] ?? null, 20);
-                $o['interval'] = self::num($c['interval'] ?? 5, 2, 20, 5, true); $o['transition'] = self::pick($c['transition'] ?? '', ['fade', 'slide'], 'fade');
+                $o['interval'] = self::num($c['interval'] ?? 5, 2, 20, 5, true); self::change($o, $c);
                 $flags(['autoplay' => true, 'arrows' => true, 'dots' => true]); $fit();
                 break;
             case 'video':
@@ -391,6 +391,13 @@ final class Design
             $out[$x['id']] = $o;
         }
         return array_values($out);
+    }
+
+    /** How a slideshow changes pictures (js/canvas.js CHANGES), and in how many seconds (none chosen = the style's own). */
+    private static function change(array &$o, array $v): void
+    {
+        $o['transition'] = self::pick($v['transition'] ?? '', ['fade', 'through', 'blur', 'zoom', 'slide', 'slide_up', 'wipe', 'circle', 'none'], 'fade');
+        if (isset($v['change']) && is_numeric($v['change'])) $o['change'] = self::num($v['change'], 0.1, 10, 0.9);
     }
 
     /** Pictures of a slideshow or gallery. */
@@ -488,7 +495,7 @@ final class Design
             case 'slideshow':
                 $o['slides'] = self::slides($l['slides'] ?? null, 12);
                 $o['interval'] = self::num($l['interval'] ?? 5, 2, 20, 5, true);
-                $o['transition'] = self::pick($l['transition'] ?? '', ['fade', 'slide'], 'fade');
+                self::change($o, $l);
                 self::picture($o, $l);
                 break;
             default: return null;
@@ -791,7 +798,7 @@ final class Design
                 case 'slideshow':
                     $x['slides'] = self::slides($e['slides'] ?? null, 12);
                     $x['interval'] = self::num($e['interval'] ?? 5, 2, 20, 5, true);
-                    $x['transition'] = self::pick($e['transition'] ?? '', ['fade', 'slide'], 'fade');
+                    self::change($x, $e);
                     $x['fit'] = self::pick($e['fit'] ?? '', ['cover', 'contain'], 'cover');
                     foreach (['autoplay' => true, 'arrows' => true, 'dots' => true] as $k => $def) $x[$k] = array_key_exists($k, $e) ? self::bool($e[$k]) : $def;
                     if (isset($e['radius']) && is_numeric($e['radius'])) $x['radius'] = self::num($e['radius'], 0, 50, 0, true);

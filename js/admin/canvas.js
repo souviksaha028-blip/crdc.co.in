@@ -16,7 +16,7 @@
    ========================================================================== */
 import { $, $$, esc, url, toast, showError, confirmDialog, dialog } from '../components.js';
 import { getSetting, getNav } from '../database.js';
-import { REF, DEV_LABEL, EL_TYPES, canvasHTML, canvasCss, layoutFor, boxOf, readingOrder, startSlides } from '../canvas.js';
+import { REF, DEV_LABEL, EL_TYPES, canvasHTML, canvasCss, layoutFor, boxOf, readingOrder, startSlides, CHANGES, CHANGE_LIST, changeOf } from '../canvas.js';
 import { isColor, safeUrl } from '../design.js';
 import { fontChoices, faces, weightName, ensureFonts } from '../typography.js';
 import { openColorPicker } from './colorpicker.js';
@@ -293,7 +293,8 @@ function slidesPanel(e) {
       ${sl.map((x, i) => `<div class="dce-slide"><img src="${esc(url(x.src))}" alt=""><input data-slide-alt="${i}" value="${esc(x.alt || '')}" placeholder="Description" maxlength="300">
         <span><button type="button" class="icon-btn" data-slide-mv="${i}:-1" ${i ? '' : 'disabled'} aria-label="Earlier">↑</button><button type="button" class="icon-btn" data-slide-mv="${i}:1" ${i < sl.length - 1 ? '' : 'disabled'} aria-label="Later">↓</button><button type="button" class="icon-btn" data-slide-rm="${i}" aria-label="Remove">×</button></span></div>`).join('')}
       ${E.opts.canMedia && sl.length < 12 ? '<button type="button" class="btn small ghost" data-slides-add>+ Add pictures…</button>' : ''}</div>
-    <div class="dce-row">${numIn('interval', e.interval ?? 5, 2, 20, 1, 'Seconds each')}${fld('Change', sel('transition', e.transition || 'fade', [['fade', 'Fade'], ['slide', 'Slide']]))}</div>
+    <div class="dce-row">${numIn('interval', e.interval ?? 5, 2, 20, 1, 'Seconds each')}${numIn('change', e.change ?? CHANGES[changeOf(e.transition)][1], 0.1, 10, 0.1, 'Seconds the change takes')}</div>
+    ${fld('How the pictures change', sel('transition', changeOf(e.transition), CHANGE_LIST))}
     <div class="flex wrap-gap">${chk('autoplay', e.autoplay !== false, 'Change by itself')}${chk('arrows', e.arrows !== false, 'Arrows')}${chk('dots', e.dots !== false, 'Dots')}</div>
     ${fld('Fit', sel('fit', e.fit || 'cover', [['cover', 'Fill the box'], ['contain', 'Show whole pictures']]))}${numIn('radius', e.radius ?? '', 0, 50, 1, 'Rounded corners', '%')}`;
 }

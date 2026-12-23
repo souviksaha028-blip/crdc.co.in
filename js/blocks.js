@@ -175,7 +175,7 @@ export function bgElement(bg = {}, { preview = false } = {}) {
     if (!layerReady(l)) return;
     const d = document.createElement('div'); d.className = `ds-lay ds-lay-${i}`;
     if (l.type === 'video') videoLayer(l, d, preview);
-    if (l.type === 'slideshow') d.innerHTML = elementHTML({ type: 'slideshow', id: `bg${i}`, slides: l.slides.map((s) => ({ ...s, pos: pos(s?.pos) || pos(l.pos) || undefined })), interval: l.interval, transition: l.transition, autoplay: true, arrows: false, dots: false });
+    if (l.type === 'slideshow') d.innerHTML = elementHTML({ type: 'slideshow', id: `bg${i}`, slides: l.slides.map((s) => ({ ...s, pos: pos(s?.pos) || pos(l.pos) || undefined })), interval: l.interval, transition: l.transition, change: l.change, autoplay: true, arrows: false, dots: false });
     el.appendChild(d);
   });
   return el;

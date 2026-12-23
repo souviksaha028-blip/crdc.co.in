@@ -3372,6 +3372,9 @@ await step('Design Studio blocks: added content, background layers and box setti
   assert.deepEqual([p1.s, p1.m], [{ ppos: '10% 20.5%', pzoom: 600, pfit: 'contain' }, { pzoom: 100 }], 'a picture inside its frame: only positions and sizes');
   const bg1 = (await boss.from('site_settings').select('value').eq('key', key).single()).data.value.sections[0].style.bg; assert.deepEqual([bg1.pos, bg1.zoom, bg1.layers[0].slides], [undefined, undefined, [{ src: 'assets/images/works/ruin.jpg' }]]); await put(d);
   assert.deepEqual(d.edits[0].s, { pt: 20, lay: 'grid', cols: 12, hc: '#abcdef', self: 'center' }); assert.equal(d.edits[0].bg.layers.length, 1); assert.deepEqual(d.edits[0].m, { pt: 5, dy: 3 });
+  const showOf = async (l) => { const show = { type: 'slideshow', slides: [{ src: 'assets/images/works/ruin.jpg' }], ...l }; const x = await put({ ...d, items: [{ id: 'iaaac1', sec: 'hero', ...show }], sections: [{ ...d.sections[0], style: { bg: { layers: [show] } } }] }); return [x.items[0], x.sections[0].style.bg.layers[0]].map((v) => [v.transition, v.change]); };
+  assert.deepEqual(await showOf({ transition: 'circle', change: 2.5 }), [['circle', 2.5], ['circle', 2.5]], 'how the pictures change, and in how many seconds');
+  assert.deepEqual(await showOf({ transition: 'spin', change: 99 }), [['fade', 10], ['fade', 10]]); assert.deepEqual(await showOf({ transition: 'none', change: 'x' }), [['none', undefined], ['none', undefined]]);
   assert.deepEqual(await put(d), d, 'saving again changes nothing');
   // staff: a new picture in an added item or a layer needs design.media; a locked section keeps what was added to it
   ok(await manage(boss, { action: 'update', user_id: ninaId, category: 'design', actions: ['design.view', 'design.edit'] }));
@@ -3400,7 +3403,7 @@ await step('Design Studio drafts: private to each person, never visible to visit
   const before = ok(await studio(boss, { action: 'draft_get', page: 'contact' }));
   const one = ok(await studio(boss, { action: 'draft_save', page: 'contact', data: design(40), version: null, base_hash: before.live_hash })); assert.deepEqual([one.version, one.stale], [1, false]);
   assert.equal((await anon.from('site_settings').select('value').eq('key', key).maybeSingle()).data, null, 'the website has not changed');
-  for (const t of ['design_drafts', 'design_templates']) for (const c of [anon, alice, nina]) { const r = await c.from(t).select('*'); assert.ok(r.error || r.data.length === 0, `${t} is not readable from outside`); }
+  for (const t of ['design_drafts', 'design_templates', 'design_saved', 'design_marks']) for (const c of [anon, alice, nina]) { const r = await c.from(t).select('*'); assert.ok(r.error || r.data.length === 0, `${t} is not readable from outside`); }
   const got = ok(await studio(boss, { action: 'draft_get', page: 'contact' })).draft; assert.deepEqual(got.data.edits[0].s, { size: 40 }, 'checked values only');
   assert.equal(ok(await studio(nina, { action: 'draft_get', page: 'contact' })).draft, null, 'nobody sees the draft of another person');
   assert.equal(ok(await studio(nina, { action: 'draft_save', page: 'contact', data: design(20), version: null })).version, 1);
@@ -3437,6 +3440,66 @@ await step('Design Studio templates: blocks and sections kept for any page, plai
   ok(await studio(nina, { action: 'template_restore', id: t.id })); assert.equal(ok(await studio(nina, { action: 'templates' })).templates.length, 2);
   for (const id of [t.id, b.id]) ok(await studio(boss, { action: 'template_delete', id }));
   ok(await manage(boss, { action: 'update', user_id: ninaId, category: 'design', actions: [] })); await denied(studio(nina, { action: 'templates' }), 'permission taken away');
+});
+
+await step('Saved Designs: drafts, templates and published versions in one library; opened exactly as saved, applied to one page only, nothing overwritten or lost', async () => {
+  const lib = (c, action, body = {}) => c.functions.invoke('studio', { body: { action, ...body } }); const run = async (c, a, b) => ok(await lib(c, a, b)); const key = 'design:contact';
+  const design = (size, more = {}) => ({ v: 2, theme: { colors: { bg: '#112233' } }, sections: [{ id: 'hero', type: 'builtin', key: 'hero', content: { title: `Title ${size}`, size: 'tall' }, style: { min_height: 50 } }, { id: 'text-aaa', type: 'text', content: { title: 'Mine' }, style: { colors: { bg: '#445566' } } }, { id: 'listing', type: 'builtin', key: 'listing', style: { pad_top: 3 } }],
+    items: [{ id: 'iaaaa1', type: 'heading', sec: 'text-aaa', text: 'Added' }, { id: 'iaaaa2', type: 'heading', sec: 'listing', text: 'Among the records' }], edits: [{ sec: 'hero', sel: 'div.wrap > h1', one: true, text: 'Words', s: { size } }, { sec: 'text-aaa', sel: 'ds-item.it-iaaaa1', one: true, s: { size: 33 } }], ...more });
+  const live = async (k) => (await anon.from('site_settings').select('value').eq('key', k).maybeSingle()).data?.value ?? null;
+  await denied(lib(anon, 'library'), 'signed out'); await denied(lib(alice, 'library'), 'a visitor account'); await denied(lib(nina, 'library'), 'staff without the permission');
+  ok(await manage(boss, { action: 'update', user_id: ninaId, category: 'design', actions: ['design.view'] }));
+  ok(await boss.from('site_settings').upsert({ key, value: design(40) })); ok(await boss.from('site_settings').upsert({ key, value: design(41) }));
+  const seen = (await run(nina, 'library')).designs.filter((d) => d.page === 'contact' && d.type === 'published'); assert.deepEqual(seen.slice(0, 2).map((d) => [d.type, d.status, d.may_change]), [['published', 'live', false], ['published', 'earlier', false]]);
+  await denied(lib(nina, 'library_save', { name: 'X', kind: 'draft', page: 'contact', data: design(1) }), 'viewing is not editing'); await denied(lib(nina, 'library_copy', { ref: seen[0].ref, kind: 'draft', name: 'X' }));
+  ok(await manage(boss, { action: 'update', user_id: ninaId, category: 'design', actions: ['design.view', 'design.edit'] }));
+  // a draft of one's own
+  await denied(lib(nina, 'library_save', { name: '  ', kind: 'draft', page: 'contact', data: design(1) }), 'a name'); await denied(lib(nina, 'library_save', { name: 'X', kind: 'page', page: 'contact', data: design(1) })); await denied(lib(nina, 'library_save', { name: 'X', kind: 'draft', page: 'nowhere', data: design(1) }));
+  const d1 = (await run(nina, 'library_save', { name: '  Spring   look ', kind: 'draft', page: 'contact', data: { ...design(50), evil: 'x' } })).design; assert.deepEqual([d1.name, d1.type, d1.page, d1.version], ['Spring look', 'draft', 'contact', 1]);
+  const got = (await run(nina, 'library_get', { ref: d1.ref })).design; assert.equal(got.data.evil, undefined); assert.equal(got.data.edits[0].s.size, 50); assert.equal(got.data.items.length, 2);
+  assert.ok(!(await run(boss, 'library')).designs.some((d) => d.ref === d1.ref), 'a draft is its maker’s'); for (const a of ['library_get', 'library_delete', 'library_rename', 'library_copy', 'library_apply']) await denied(lib(boss, a, { ref: d1.ref, name: 'X', kind: 'draft', page: 'contact', how: 'draft' }), a);
+  const v2 = (await run(nina, 'library_save', { id: d1.ref.slice(6), version: 1, data: design(51) })).design; assert.equal(v2.version, 2);
+  const late = await run(nina, 'library_save', { id: d1.ref.slice(6), version: 1, data: design(52) }); assert.equal(late.conflict, true); assert.equal(late.design.data.edits[0].s.size, 51, 'nothing is overwritten unseen');
+  // a template: used by everybody, changed by its maker or the administrator
+  const t = (await run(boss, 'library_copy', { ref: seen[1].ref, kind: 'template', name: 'House style' })).design; assert.equal(t.type, 'template'); assert.deepEqual((await run(nina, 'library_get', { ref: t.ref })).design.data, (await run(nina, 'library_get', { ref: seen[1].ref })).design.data, 'exactly as it was published');
+  await denied(lib(nina, 'library_save', { id: t.ref.slice(6), version: 1, data: design(1) }), 'somebody else’s template'); await denied(lib(nina, 'library_delete', { ref: t.ref })); assert.equal((await run(nina, 'library')).designs.find((d) => d.ref === t.ref).may_change, false);
+  // another page: its own words and records stay, the look and the added sections come
+  const about = { v: 2, sections: [{ id: 'hero', type: 'builtin', key: 'hero', content: { title: 'About us' } }, { id: 'listing', type: 'builtin', key: 'listing', locked: true }, { id: 'text-old', type: 'text', content: { title: 'Old' } }], items: [{ id: 'iold01', type: 'heading', sec: 'text-old', text: 'Old' }, { id: 'iown01', type: 'heading', sec: 'listing', text: 'Own' }], edits: [{ sec: 'hero', sel: 'div.wrap > h1', one: true, s: { size: 9 } }] };
+  ok(await boss.from('site_settings').upsert({ key: 'design:about', value: about })); const aboutLive = await live('design:about');
+  const fit = (await run(nina, 'library_get', { ref: t.ref, page: 'about' })).design; const f = fit.data;
+  assert.deepEqual(f.sections.map((s) => s.id), ['hero', 'text-aaa', 'listing']); assert.deepEqual([f.sections[0].content.title, f.sections[0].content.size, f.sections[0].style.min_height], ['About us', 'tall', 50]); assert.equal(f.sections[2].locked, true); assert.equal(f.sections[2].style.pad_top, 3);
+  assert.deepEqual(f.items.map((x) => x.id), ['iaaaa1', 'iown01']); assert.deepEqual(f.edits.map((e) => [e.sec, e.s.size, e.text]), [['hero', 40, undefined], ['text-aaa', 33, undefined]]); assert.equal(f.theme.colors.bg, '#112233'); assert.equal(fit.left_out, 1);
+  const home = (await run(boss, 'library_get', { ref: t.ref, page: 'home' })).design.data; assert.equal(home.sections.filter((s) => s.type === 'builtin').length, 18, 'every section of the homepage is still there'); assert.ok(home.sections.some((s) => s.id === 'text-aaa'));
+  // as a draft: a draft that is already there is kept
+  ok(await lib(nina, 'draft_save', { page: 'about', data: about, version: null })); const ap = await run(nina, 'library_apply', { ref: t.ref, page: 'about', how: 'draft', keep_name: 'About: before' }); assert.equal(ap.kept, 'About: before');
+  assert.deepEqual((await run(nina, 'draft_get', { page: 'about' })).draft.data, f, 'as previewed'); assert.deepEqual(await live('design:about'), aboutLive, 'the website has not changed'); assert.equal((await run(nina, 'library_get', { ref: t.ref })).design.version, 1, 'nor has the template');
+  const kept = (await run(nina, 'library')).designs.find((d) => d.name === 'About: before'); assert.equal((await run(nina, 'library_get', { ref: kept.ref })).design.data.sections[2].id, 'text-old');
+  const s = (await run(nina, 'library_apply', { ref: t.ref, page: 'about', how: 'saved', title: 'Trial' })).design; assert.deepEqual([s.page, s.type], ['about', 'draft']);
+  for (const how of ['live', 'new']) await denied(lib(nina, 'library_apply', { ref: t.ref, page: 'about', how, title: 'X' }), 'only the administrator'); await denied(lib(nina, 'library_apply', { ref: t.ref, page: 'about', how: 'x' }));
+  // published at once, and an earlier version brought back
+  const contactLive = await live(key); await run(boss, 'library_apply', { ref: t.ref, page: 'about', how: 'live' }); assert.deepEqual(await live('design:about'), f); assert.deepEqual(await live(key), contactLive, 'no other page changes');
+  const vs = (await run(boss, 'library')).designs.filter((d) => d.page === 'about' && d.type === 'published'); assert.deepEqual(vs.slice(0, 2).map((d) => d.status), ['live', 'earlier']);
+  await run(boss, 'library_apply', { ref: vs[1].ref, page: 'about', how: 'live' }); assert.deepEqual(await live('design:about'), aboutLive, 'exactly as before');
+  // a new page
+  const np = await run(boss, 'library_apply', { ref: t.ref, how: 'new', title: 'Library trial' }); assert.match(np.page, /^page:library-trial/); const nd = await live(`design:${np.page}`); assert.deepEqual(nd.sections.map((x) => [x.id, x.content.title]), [['hero', undefined], ['text-aaa', 'Mine']]);
+  const page = (await boss.functions.invoke('pages', { body: { action: 'list' } })).data.pages.find((x) => `page:${x.slug}` === np.page); assert.equal(page.status, 'draft'); ok(await boss.functions.invoke('pages', { body: { action: 'delete', id: page.id } }));
+  assert.equal((await run(boss, 'library')).designs.find((d) => d.page === np.page).page_gone, true); await denied(lib(boss, 'library_apply', { ref: t.ref, page: np.page, how: 'draft' }), 'a deleted page');
+  // names, deleting and bringing back
+  const at = (await run(nina, 'library')).designs.find((d) => d.ref === d1.ref).updated_at; await run(nina, 'library_rename', { ref: d1.ref, name: 'Summer look' }); const rn = (await run(nina, 'library')).designs.find((d) => d.ref === d1.ref); assert.deepEqual([rn.name, rn.updated_at], ['Summer look', at]);
+  const list = async (c) => { const r = await run(c, 'library'); return [r.designs.map((d) => d.ref), r.deleted.map((d) => d.ref)]; };
+  await run(nina, 'library_delete', { ref: d1.ref }); let [on, off] = await list(nina); assert.ok(!on.includes(d1.ref) && off.includes(d1.ref)); await denied(lib(nina, 'library_get', { ref: d1.ref })); await run(nina, 'library_restore', { ref: d1.ref }); [on] = await list(nina); assert.ok(on.includes(d1.ref));
+  await run(nina, 'library_rename', { ref: 'draft:about', name: 'My about' }); assert.equal((await run(nina, 'library')).designs.find((d) => d.ref === 'draft:about').name, 'My about');
+  const gone = await run(nina, 'library_delete', { ref: 'draft:about' }); assert.equal((await run(nina, 'draft_get', { page: 'about' })).draft, null); await run(nina, 'library_restore', { ref: gone.restore }); const back = (await run(nina, 'library_get', { ref: gone.restore })).design; assert.equal(back.name, 'My about'); assert.deepEqual(back.data, f, 'nothing is lost');
+  const old = (await run(boss, 'library')).designs.find((d) => d.page === 'about' && d.status === 'earlier'); await denied(lib(nina, 'library_delete', { ref: old.ref })); await denied(lib(nina, 'library_rename', { ref: old.ref, name: 'X' })); await run(boss, 'library_rename', { ref: old.ref, name: 'Opening week' });
+  await run(boss, 'library_delete', { ref: old.ref }); [on, off] = await list(boss); assert.ok(!on.includes(old.ref) && off.includes(old.ref)); assert.ok(ok(await boss.functions.invoke('review', { body: { action: 'versions', kind: 'site_settings', target_id: 'design:about' } })).some((v) => `version:${v.id}` === old.ref), 'the history keeps it');
+  await run(boss, 'library_restore', { ref: old.ref }); assert.equal((await run(boss, 'library')).designs.find((d) => d.ref === old.ref).name, 'Opening week');
+  await denied(lib(boss, 'library_delete', { ref: (await run(boss, 'library')).designs.find((d) => d.page === 'about' && d.status === 'live').ref }), 'what visitors see now');
+  // a design submitted for approval
+  const rev = ok(await nina.functions.invoke('drafts', { body: { action: 'save', kind: 'site_settings', op: 'update', target_id: key, data: design(61) } })).revision; assert.equal((await run(nina, 'library')).designs.find((d) => d.ref === `rev:${rev.id}`).status, 'draft'); await denied(lib(boss, 'library_get', { ref: `rev:${rev.id}` }), 'not submitted yet');
+  ok(await nina.functions.invoke('drafts', { body: { action: 'submit', id: rev.id } })); assert.equal((await run(boss, 'library_get', { ref: `rev:${rev.id}` })).design.data.edits[0].s.size, 61); await denied(lib(nina, 'library_apply', { ref: t.ref, page: 'contact', how: 'draft' }), 'waiting for approval'); await denied(lib(nina, 'library_delete', { ref: `rev:${rev.id}` }));
+  ok(await nina.functions.invoke('drafts', { body: { action: 'withdraw', id: rev.id } })); const rg = await run(nina, 'library_delete', { ref: `rev:${rev.id}` }); assert.ok(rg.restore.startsWith('saved:'));
+  for (const c of [nina, boss]) for (const d of (await run(c, 'library')).designs) if (d.ref.startsWith('saved:') && d.may_delete) await run(c, 'library_delete', { ref: d.ref });
+  for (const k of [key, 'design:about']) ok(await boss.from('site_settings').delete().eq('key', k)); ok(await manage(boss, { action: 'update', user_id: ninaId, category: 'design', actions: [] })); await denied(lib(nina, 'library'), 'permission taken away');
 });
 
 console.log(`${passed} checks passed`);

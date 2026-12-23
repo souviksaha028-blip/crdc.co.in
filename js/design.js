@@ -605,7 +605,8 @@ export function liveDesign(page = 'home', { after = () => {} } = {}) {
   let current = null;
   const post = (m) => window.parent.postMessage(m, location.origin);
   // Editing directly on the page: choose, drag, resize and rewrite elements (js/pageedit.js).
-  const editing = import('./pageedit.js').then((m) => { m.start({ post }); return m; });
+  // A small picture of a design (js/admin/designlibrary.js) is only drawn.
+  const editing = new URLSearchParams(location.search).has('design-thumb') ? new Promise(() => {}) : import('./pageedit.js').then((m) => { m.start({ post }); return m; });
   window.addEventListener('message', (e) => {
     if (e.origin !== location.origin || e.source !== window.parent || e.data?.type !== 'crdc-design') return;
     current = e.data.design;
