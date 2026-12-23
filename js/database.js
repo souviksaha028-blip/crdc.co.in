@@ -12,6 +12,8 @@
 import { CONFIG, isConfigured } from './config.js';
 import * as SEED from './content.js';
 
+import { compared, withCompared } from './compareframe.js';
+
 export class NotConfiguredError extends Error {
   constructor(what = 'This feature') {
     super(`${what} needs the CRDC backend, which has not been connected yet. See README → Setup.`);
@@ -28,7 +30,7 @@ async function busyRetryFetch(input, init) {
   for (let attempt = 0; ; attempt++) {
     const res = await fetch(input, init);
     const wait = res.status === 503 ? Number(res.headers.get('Retry-After')) : 0;
-    if (!wait || attempt >= 2 || (init?.body && typeof init.body.getReader === 'function')) return res;
+    if (!wait || attempt >= 2 || (init?.body && typeof init.body.getReader === 'function')) return compared ? withCompared(input, init, res) : res;
     await new Promise((r) => setTimeout(r, wait * 1000 * (0.5 + Math.random()) * (attempt + 1)));
   }
 }
@@ -435,7 +437,7 @@ export async function invoke(fn, body) {
 
 /** Privacy-friendly page view (no cookies, random per-browser id). */
 export async function trackView() {
-  if (!isConfigured() || navigator.doNotTrack === '1') return;
+  if (!isConfigured() || compared || navigator.doNotTrack === '1') return;
   try {
     let v = localStorage.getItem('crdc.v');
     if (!v) { v = Math.random().toString(36).slice(2) + Date.now().toString(36); localStorage.setItem('crdc.v', v); }

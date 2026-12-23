@@ -16,6 +16,7 @@
    written before the page draws, so returning visitors see no jump.
    Every value comes from the server's cleaned settings and is checked again here before it is written.
    ========================================================================== */
+import { compared } from './compareframe.js';
 
 /** The fonts the website ships with (css/style.css) and the faces that really exist for each. */
 export const BUILTIN_FONTS = {
@@ -183,6 +184,7 @@ function writeStyle(css) {
 /** Early, before anything is fetched: the CSS this browser saw last time (no jump for returning visitors). */
 export function applyCachedTypography() {
   if (document.body?.classList.contains('admin-body')) return;
+  if (compared) return;
   try { const css = localStorage.getItem(CACHE); if (css) writeStyle(css); } catch { /* storage off */ }
 }
 
@@ -214,6 +216,7 @@ export async function applyTypography(getSetting) {
     preload(manifest, t);
     const css = typographyCss(t, manifest, { page: document.body?.dataset.page || null });
     writeStyle(css);
+    if (compared) return;   // an unapproved look is never remembered (before and after view)
     try { if (css) localStorage.setItem(CACHE, css); else localStorage.removeItem(CACHE); } catch { /* full */ }
   } catch (e) { console.warn('[crdc] typography', e.message); }
 }

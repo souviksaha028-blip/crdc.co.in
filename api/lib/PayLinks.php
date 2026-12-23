@@ -292,6 +292,7 @@ final class PayLinks
         $l = self::load($id);
         if (!in_array($l['status'], ['pending', 'expired'], true)) self::bad('Only an open or expired link can be extended');
         $exp = self::expiry($until);
+        Activity::watch('payment_links', $l['id']);
         Db::run("UPDATE payment_links SET expires_at = ?, status = 'pending' WHERE id = ?", [$exp, $l['id']]);
         Activity::log(['action' => 'paylink.extend', 'section' => 'paylinks', 'entity' => 'payment_links', 'entity_id' => $l['id'], 'detail' => ['until' => $exp]]);
         return ['link' => self::staffView(self::load($id))];
@@ -304,6 +305,7 @@ final class PayLinks
             $l = self::load($id, true);
             if ($l['status'] === 'paid') self::bad('This link is already paid. Refund the payment instead.');
             if ($l['status'] === 'cancelled') return $l;
+            Activity::watch('payment_links', $l['id']);
             Db::run("UPDATE payment_links SET status = 'cancelled', cancelled_at = UTC_TIMESTAMP(6) WHERE id = ?", [$l['id']]);
             if ($l['quote_id']) Db::run('UPDATE quotes SET payment_link = NULL WHERE id = ? AND payment_link = ?', [$l['quote_id'], (string) self::url($l)]);
             return self::load($id);
@@ -322,6 +324,7 @@ final class PayLinks
         $l = Db::tx(function () use ($id, $decision, $note) {
             $l = self::load($id, true);
             if ($l['status'] !== 'paid' || $l['approval'] !== 'awaiting') self::bad('Only a paid link waiting for approval can be decided');
+            Activity::watch('payment_links', $l['id']);
             Db::run('UPDATE payment_links SET approval = ?, approval_note = ?, decided_at = UTC_TIMESTAMP(6), decided_by = ? WHERE id = ?', [$decision, $note !== '' ? $note : null, Ctx::uid(), $l['id']]);
             return self::load($id);
         });

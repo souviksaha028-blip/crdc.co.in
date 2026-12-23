@@ -127,6 +127,7 @@ final class Commission
             'description' => self::text($b['description'] ?? '', 20000),
             'reference' => $ref, 'finished' => $fin, 'portfolio_id' => $old['portfolio_id'],
         ];
+        Activity::watch('requests', $r['id']);
         Db::run('UPDATE requests SET project = ? WHERE id = ?', [json_encode($new, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), $r['id']]);
         Activity::log(['action' => 'commission.save', 'section' => 'requests', 'entity' => 'requests', 'entity_id' => $r['id'],
             'detail' => ['reference' => count($ref), 'finished' => count($fin), 'description' => $new['description'] !== '']]);

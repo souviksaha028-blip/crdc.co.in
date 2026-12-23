@@ -8,7 +8,7 @@
    publishes (functions/v1/review, and approvals.js). The server enforces all
    of this; these helpers only draw the buttons and the comparisons.
    ========================================================================== */
-import { $, esc, url, fmtDateTime, toast, showError, confirmDialog, dialog } from '../components.js';
+import { $, esc, url, money, fmtDateTime, toast, showError, confirmDialog, dialog } from '../components.js';
 import { invoke } from '../database.js';
 import { ctx } from './shell.js';
 
@@ -136,7 +136,7 @@ export async function requestDelete(kind, targetId, title) {
 const IMG = /\.(jpe?g|png|webp|gif|svg)(\?|$)|^data:image\//i;
 const isImg = (v) => typeof v === 'string' && IMG.test(v);
 const strip = (h) => String(h ?? '').replace(/<\/(p|li|h\d|div)>/gi, '\n').replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>');
-const human = (k) => k.replace(/^data\./, '').replace(/\[(\d+)\]/g, ' $1').replace(/[._]/g, ' ').replace(/\b\w/, (c) => c.toUpperCase());
+const human = (k) => k.replace(/^data\./, '').replace(/_paise$/, '').replace(/\[(\d+)\]/g, (_, n) => ` ${+n + 1}`).replace(/[._]/g, ' ').replace(/\b\w/, (c) => c.toUpperCase());
 const SKIP = new Set(['id', 'created_at', 'updated_at', 'author_id', 'updated_by', '_restored_from']);
 
 /** Flatten a value into { 'data.findings[0].text': value } (lists of plain values and images stay whole). */
@@ -150,63 +150,66 @@ function flat(v, prefix = '', out = {}) {
   return out;
 }
 
-/** Word-level difference of two texts: <del> removed, <ins> added. */
-export function wordDiff(a, b) {
+/** Word-level difference of two texts, one side each: [before with <del>, after with <ins>]. */
+export function wordSides(a, b) {
   const tok = (t) => strip(t).split(/(\s+|[.,;:!?()"“”‘’])/).filter((x) => x !== '');
   const A = tok(a); const B = tok(b);
-  if (A.length * B.length > 400000) return `<del>${esc(strip(a))}</del> <ins>${esc(strip(b))}</ins>`;
+  if (A.length * B.length > 400000) return [`<del>${esc(strip(a))}</del>`, `<ins>${esc(strip(b))}</ins>`];
   const n = A.length; const m = B.length;
   const L = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1));
   for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) L[i][j] = A[i] === B[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
-  let i = 0; let j = 0; let out = '';
-  while (i < n && j < m) {
-    if (A[i] === B[j]) { out += esc(A[i]); i++; j++; }
-    else if (L[i + 1][j] >= L[i][j + 1]) out += `<del>${esc(A[i++])}</del>`;
-    else out += `<ins>${esc(B[j++])}</ins>`;
+  let i = 0; let j = 0; let x = ''; let y = '';
+  while (i < n || j < m) {
+    if (i < n && j < m && A[i] === B[j]) { x += esc(A[i++]); y += esc(B[j++]); }
+    else if (j >= m || (i < n && L[i + 1][j] >= L[i][j + 1])) x += `<del>${esc(A[i++])}</del>`;
+    else y += `<ins>${esc(B[j++])}</ins>`;
   }
-  while (i < n) out += `<del>${esc(A[i++])}</del>`;
-  while (j < m) out += `<ins>${esc(B[j++])}</ins>`;
-  return out.replace(/<\/del><del>/g, '').replace(/<\/ins><ins>/g, '');
+  return [x.replace(/<\/del><del>/g, ''), y.replace(/<\/ins><ins>/g, '')];
 }
 
-const show = (v) => {
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const plain = (v, key = '', names = {}) => {
+  if (typeof v === 'boolean') return v ? 'Yes' : 'No';
+  if (typeof v === 'number' && /_paise$/.test(key)) return money(v);
+  if (typeof v === 'string' && UUID.test(v)) return names[v] || `(${v.slice(0, 8)}…)`;
+  if (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(v)) return fmtDateTime(v);
+  if (typeof v === 'string' && /(^|_|\.)(status|stage|payment_choice|approval)$/.test(key)) return v.replace(/_/g, ' ');
+  return typeof v === 'object' && v !== null ? JSON.stringify(v) : String(v);
+};
+const show = (v, key, names) => {
   if (v === undefined || v === null || v === '') return '<span class="muted">(empty)</span>';
   if (isImg(v)) return `<img class="diff-img" src="${esc(url(v))}" alt="">`;
-  if (Array.isArray(v)) return v.length ? v.map((x) => (isImg(x) ? `<img class="diff-img" src="${esc(url(x))}" alt="">` : `<span class="chip">${esc(typeof x === 'object' ? JSON.stringify(x) : x)}</span>`)).join(' ') : '<span class="muted">(none)</span>';
-  if (typeof v === 'boolean') return v ? 'Yes' : 'No';
-  return esc(strip(v));
+  if (typeof v === 'string' && /\.(mp4|webm|mov|m4v)(\?|$)/i.test(v)) return `<video class="diff-img" src="${esc(url(v))}" controls muted playsinline preload="metadata"></video>`;
+  if (Array.isArray(v)) return v.length ? v.map((x) => (isImg(x) ? show(x) : `<span class="chip">${esc(plain(x, key, names))}</span>`)).join(' ') : '<span class="muted">(none)</span>';
+  return esc(strip(plain(v, key, names)));
 };
 
 /**
- * Field-by-field comparison of two versions.
- * Returns { html, count }. Added fields are green, removed red, edited show both with word changes.
+ * Field-by-field comparison of two versions, before and after side by side.
+ * Returns { html, count }. names: { id: name } for values that are ids. gone: the whole item is taken away.
  */
-export function diffView(before, after, { beforeLabel = 'Published', afterLabel = 'Proposed', labels = {} } = {}) {
+export function diffView(before, after, { beforeLabel = 'Published', afterLabel = 'Proposed', labels = {}, names = {}, gone = false } = {}) {
   const a = flat(before ?? {}); const b = flat(after ?? {});
   const keys = [...new Set([...Object.keys(a), ...Object.keys(b)])];
   const rows = [];
+  const none = (v) => v === undefined || v === null || v === '' || (Array.isArray(v) && !v.length);
   for (const k of keys) {
     const x = a[k]; const y = b[k];
-    if (JSON.stringify(x ?? null) === JSON.stringify(y ?? null)) continue;
-    if (after && !(k in b) && before) continue;   // partial drafts: a field the draft does not touch is unchanged
-    const kind = x === undefined || x === null || x === '' ? 'added' : y === undefined || y === null || y === '' ? 'removed' : 'edited';
-    let change;
-    if (Array.isArray(x) || Array.isArray(y)) {
-      const xs = (x || []).map(String); const ys = (y || []).map(String);
-      const gone = xs.filter((v) => !ys.includes(v)); const added = ys.filter((v) => !xs.includes(v));
-      change = `${added.length ? `<div class="diff-add"><strong>Added:</strong> ${show(added)}</div>` : ''}${gone.length ? `<div class="diff-del"><strong>Removed:</strong> ${show(gone)}</div>` : ''}${!added.length && !gone.length ? '<div class="small muted">Order changed</div>' : ''}`;
-    } else if (isImg(x) || isImg(y)) {
-      change = `${x ? `<div class="diff-del"><strong>Removed:</strong> ${show(x)}</div>` : ''}${y ? `<div class="diff-add"><strong>Added:</strong> ${show(y)}</div>` : ''}`;
-    } else if (kind === 'edited' && (typeof x === 'string' || typeof y === 'string')) {
-      change = `<div class="diff-words">${wordDiff(x, y)}</div>`;
-    } else {
-      change = `<div class="diff-del">${show(x)}</div><div class="diff-add">${show(y)}</div>`;
-    }
-    rows.push(`<tr class="diff-${kind}"><th>${esc(labels[k] || human(k))}<div class="small muted">${kind}</div></th><td>${change}</td></tr>`);
+    if (JSON.stringify(x ?? null) === JSON.stringify(y ?? null) || (none(x) && none(y))) continue;
+    if (!gone && !(k in b) && before && !/\[\d+\]/.test(k)) continue;   // partial drafts: a field the draft does not touch is unchanged
+    const kind = none(x) ? 'added' : none(y) ? 'removed' : 'edited';
+    let l; let r;
+    if (Array.isArray(x) && Array.isArray(y)) {
+      const sx = x.map((v) => JSON.stringify(v)); const sy = y.map((v) => JSON.stringify(v));
+      const list = (vs, other, cls) => vs.map((v) => `<span class="${other.includes(JSON.stringify(v)) ? '' : cls}">${show([v], k, names)}</span>`).join(' ');
+      l = list(x, sy, 'is-gone'); r = list(y, sx, 'is-new');
+    } else if (kind === 'edited' && typeof x === 'string' && typeof y === 'string' && !isImg(x) && !isImg(y) && !UUID.test(x) && !UUID.test(y) && plain(x, k) === x && plain(y, k) === y) [l, r] = wordSides(x, y);
+    else { l = show(x, k, names); r = show(y, k, names); }
+    rows.push(`<tr class="diff-${kind}"><th scope="row">${esc(labels[k] || human(k))}<div class="small muted">${{ added: 'new', removed: 'taken away', edited: 'changed' }[kind]}</div></th><td class="diff-was" data-label="${esc(beforeLabel)}"><div class="diff-words">${l}</div></td><td class="diff-now" data-label="${esc(afterLabel)}"><div class="diff-words">${r}</div></td></tr>`);
   }
   return {
     count: rows.length,
-    html: rows.length ? `<div class="table-wrap"><table class="data diff-table"><thead><tr><th>Field</th><th>${esc(beforeLabel)} → ${esc(afterLabel)}</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>`
+    html: rows.length ? `<table class="data diff-table"><thead><tr><th>Field</th><th>${esc(beforeLabel)}</th><th>${esc(afterLabel)}</th></tr></thead><tbody>${rows.join('')}</tbody></table>`
       : '<p class="muted">No differences.</p>',
   };
 }

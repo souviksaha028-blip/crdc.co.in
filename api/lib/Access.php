@@ -121,6 +121,17 @@ final class Access
             'approve' => 'Review input tax credit: mark a bill’s GST eligible or not eligible',
             'export' => 'Download the registers, GST summary, accountant report and the GSTR-1 file',
         ], 'Work'],
+        'jobs' => ['Job Orders', 'Work given to staff, teachers, collaborators and students, with its last day and progress. Everybody sees and answers the job orders given to them without any permission. Giving and checking are separate: finished work is checked first by somebody with the check permission, and then goes to the administrator, who alone gives the final approval.', [
+            'view' => 'See every job order, not only their own',
+            'give_staff' => 'Give job orders to staff and employees',
+            'give_teachers' => 'Give job orders to teachers',
+            'give_collaborators' => 'Give job orders to collaborators',
+            'give_students' => 'Give job orders to students',
+            'change' => 'Change the job orders they gave, and ask somebody again',
+            'cancel' => 'Cancel the job orders they gave',
+            'check' => 'Check finished work: pass it to the administrator, ask for corrections, or reject it',
+            'manage' => 'Change and cancel job orders that others gave',
+        ], 'Work'],
         'reviews' => ['Reviews & Ratings', 'Reviews written by clients after a completed booking or course. Staff never write or change a client’s words or rating; the review settings and the “Highly rated” rule stay with the administrator.', [
             'view' => 'See every review, including those waiting for approval',
             'moderate' => 'Approve, hide or remove reviews and add CRDC’s public reply',
@@ -231,7 +242,7 @@ final class Access
     private const FULL_ONLY = ['content.edit_all', 'content.delete', 'content.categories', 'research.edit_all', 'research.delete', 'research.settings',
         'bookings.cancel', 'bookings.settings', 'bookings.links', 'journal.edit_all', 'journal.categories',
         'media.edit_original', 'media.edit_all', 'media.delete', 'calendar.delete', 'calendar.settings', 'requests.quote_approve', 'requests.receipts', 'requests.delete',
-        'artworks.delete', 'artworks.price', 'artworks.taxonomy', 'collaborators.professions', 'collaborators.delete', 'students.delete', 'orders.cancel', 'billing.issue', 'billing.tax', 'billing.design', 'finance.approve', 'finance.export', 'reviews.moderate', 'fonts.manage'];
+        'artworks.delete', 'artworks.price', 'artworks.taxonomy', 'collaborators.professions', 'collaborators.delete', 'students.delete', 'orders.cancel', 'billing.issue', 'billing.tax', 'billing.design', 'finance.approve', 'finance.export', 'reviews.moderate', 'fonts.manage', 'jobs.check', 'jobs.manage'];
 
     public static function level(string $token): string
     {

@@ -40,6 +40,9 @@ try {
         // Files kept with bills past their document type's retention period.
         $n = BillDocs::purge();
         if ($n) echo "deleted $n bill document file(s) at the end of their retention period", PHP_EOL;
+        // Job orders: a reminder the day before the last day.
+        $n = Jobs::remind();
+        if ($n) echo "sent $n job order reminder(s)", PHP_EOL;
     });
     // Video edits waiting for the server (Creative Editor), one at a time, for at most ~4 minutes.
     $jobs = Media::runJobs(240);

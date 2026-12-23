@@ -20,12 +20,44 @@ final class Activity
     /** True once this request wrote its own, more specific entry. */
     private static bool $done = false;
     private static ?array $me = null;
+    /** Rows as they were before this request changed them. */
+    private static array $watched = [];
+    /** Never copied into the history: identity documents, payments and sign-in data. */
+    private const UNWATCHED = ['bill_documents', 'payments', 'users', 'staff_passwords', 'audit_log', 'notifications'];
+    private const HIDDEN = '/(_hash|_enc|_tail|password.*|token.*|secret.*|change_log|client_messages)$|^(updated_at|updated_by|blocked_until|assigned_at|assigned_by|version|layout)$/';
 
     public static function reset(): void
     {
         self::$queue = [];
         self::$done = false;
         self::$me = null;
+        self::$watched = [];
+    }
+
+    /**
+     * Keep a row as it is before staff change it, so the entry can show what was there and what it became.
+     * Called by Db::updateRow, and by hand before a plain UPDATE.
+     */
+    public static function watch(string $table, mixed $id, ?string $key = null): void
+    {
+        if (!is_scalar($id) || isset(self::$watched["$table|$id"]) || count(self::$watched) >= 40 || in_array($table, self::UNWATCHED, true) || Ctx::uid() === null) return;
+        try {
+            if (!in_array(self::who(Ctx::uid())['type'], ['administrator', 'employee', 'collaborator'], true)) return;
+            $key ??= Db::primaryKey($table);
+            $row = Db::find($table, $key, $id);
+            if ($row) self::$watched["$table|$id"] = ['table' => $table, 'key' => $key, 'id' => (string) $id, 'row' => $row];
+        } catch (\Throwable $t) {
+            error_log('[crdc-api] activity watch: ' . $t->getMessage());
+        }
+    }
+
+    /** What changed in a watched row since watch(): [old, new], without secrets and bookkeeping. */
+    private static function seen(array $w): array
+    {
+        $now = Db::find($w['table'], $w['key'], $w['id']);
+        if (!$now) return [[], []];
+        $new = array_filter(Store::diff($w['row'], $now), fn($k) => !preg_match(self::HIDDEN, (string) $k), ARRAY_FILTER_USE_KEY);
+        return [array_intersect_key($w['row'], $new), $new];
     }
 
     /** Is the caller someone whose work is recorded (administrator, employee, collaborator)? */
@@ -60,6 +92,14 @@ final class Activity
     public static function log(array $e): void
     {
         try {
+            if (self::$watched && !preg_match('/^(draft|review|version)\./', (string) $e['action'])) {
+                foreach (self::$watched as $k => $x) {
+                    if ($x['id'] !== (string) ($e['entity_id'] ?? '')) continue;
+                    unset(self::$watched[$k]);
+                    [$old, $new] = self::seen($x);
+                    if ($new) { $e['old'] = ($e['old'] ?? []) + $old; $e['new'] = ($e['new'] ?? []) + $new; }
+                }
+            }
             $w = self::who(array_key_exists('actor', $e) ? $e['actor'] : Ctx::uid());
             Db::run('INSERT INTO audit_log (actor, action, entity, entity_id, detail, actor_name, actor_email, actor_type, section, old_value, new_value, status, outcome, ip)
                      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [
@@ -105,10 +145,11 @@ final class Activity
         $m = Http::method();
         if ($area === 'storage' && in_array($m, ['POST', 'PUT', 'DELETE'], true)) {
             self::log(['action' => $m === 'DELETE' ? 'file.remove' : 'upload', 'section' => 'files', 'entity' => 'file', 'entity_id' => self::filePath($path)]);
-        } elseif ($area === 'functions' && $m === 'POST' && !in_array($path, ['my-access', 'drafts', 'review', 'activity', 'studio'], true)) {   // these write their own entries (saving a draft while working is not one)
+        } elseif ($area === 'functions' && $m === 'POST' && !in_array($path, ['account-delete', 'jobs', 'my-access', 'drafts', 'review', 'activity', 'studio', 'team-chat'], true)) {   // these write their own entries (saving a draft while working is not one)
             $b = Http::json();
-            self::log(['action' => 'function', 'section' => self::functionSection($path), 'entity' => $path,
-                'detail' => array_filter(['action' => is_string($b['action'] ?? null) ? $b['action'] : null, 'type' => is_string($b['type'] ?? null) ? $b['type'] : null])]);
+            $x = reset(self::$watched) ?: null;   // the row it changed: shown with its values before and after
+            self::log(['action' => 'function', 'section' => self::functionSection($path), 'entity' => $path, 'entity_id' => $x['id'] ?? null,
+                'detail' => array_filter(['title' => $x['row']['code'] ?? $x['row']['title'] ?? $x['row']['name'] ?? null, 'action' => is_string($b['action'] ?? null) ? $b['action'] : null, 'type' => is_string($b['type'] ?? null) ? $b['type'] : null])]);
         }
     }
 
@@ -187,6 +228,7 @@ final class Activity
             'profiles', 'role_permissions' => 'staff',
             'content_revisions', 'content_versions' => 'approvals',
             'audit_log' => 'activity',
+            'job_orders' => 'jobs',
             default => $table,
         };
     }
@@ -244,6 +286,36 @@ final class Activity
         $s = json_encode($v, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
         if ($s !== false && strlen($s) > 60000) $s = json_encode(['note' => 'too large to keep in full', 'size' => strlen($s)]);
         return $s === false ? null : $s;
+    }
+
+    // ------------------------------------------ before and after (administrator) --
+    /** What employees and collaborators changed themselves, without needing an approval: newest first, with the values before and after. */
+    public static function direct(array $b): array
+    {
+        $sql = "SELECT * FROM audit_log WHERE actor_type IN ('employee','collaborator') AND outcome = 'ok' AND (old_value IS NOT NULL OR new_value IS NOT NULL)
+                AND action NOT LIKE 'draft.%' AND action NOT LIKE '%password%' AND action NOT LIKE 'login%'";
+        $p = [];
+        if (!empty($b['section'])) { $sql .= ' AND section = ?'; $p[] = (string) $b['section']; }
+        if (!empty($b['author'])) { $sql .= ' AND actor = ?'; $p[] = (string) $b['author']; }
+        if (!empty($b['before'])) { $sql .= ' AND id < ?'; $p[] = (int) $b['before']; }
+        $rows = array_map(fn($r) => Db::out('audit_log', $r), Db::all($sql . ' ORDER BY id DESC LIMIT 40', $p));
+        return ['rows' => $rows, 'names' => self::names($rows)];
+    }
+
+    /** The names behind the ids inside some values: { id: name }, so a comparison never shows a bare id. */
+    public static function names(mixed $values): array
+    {
+        preg_match_all('/"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})"/', (string) json_encode($values), $m);
+        $ids = array_slice(array_values(array_unique($m[1])), 0, 300);
+        if (!$ids) return [];
+        $in = implode(',', array_fill(0, count($ids), '?'));
+        $out = [];
+        foreach (['profiles' => 'full_name', 'consultants' => 'name', 'collaborators' => 'name', 'professions' => 'name', 'services' => 'title', 'artworks' => 'title',
+            'artwork_categories' => 'title', 'artwork_series' => 'title', 'entries' => 'title', 'site_categories' => 'title', 'cities' => 'name'] as $table => $col) {
+            if (!Db::hasColumn($table, $col)) continue;
+            foreach (Db::all("SELECT id, `$col` AS n FROM `$table` WHERE id IN ($in)", $ids) as $r) if ((string) $r['n'] !== '') $out[$r['id']] = $r['n'];
+        }
+        return $out;
     }
 
     // --------------------------------------------------- page visits --

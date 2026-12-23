@@ -301,6 +301,7 @@ final class Db
     public static function updateRow(string $table, string $key, mixed $id, array $changes): ?array
     {
         if ($changes) {
+            Activity::watch($table, $id, $key);
             $sets = [];
             $vals = [];
             foreach ($changes as $k => $v) {

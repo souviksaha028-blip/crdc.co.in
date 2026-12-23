@@ -17,19 +17,19 @@ import { billHTML, KIND_LABEL } from './bills.js';
 import { addressHTML, bindAddress, readAddress, pinHelperHTML, bindPinHelper } from './address.js';
 
 const view = () => $('[data-view]');
-let db; let user; let profile; let tz; let studioOk = false;
+let db; let user; let profile; let tz; let studioOk = false; let jobsN = null;
 const IST = 'Asia/Kolkata';
 const tzLabel = (z) => zoneLabel(z === 'Asia/Calcutta' ? IST : z);
 
 const NAV = [
   ['customer-dashboard', 'dashboard.html', 'Overview'], ['customer-bookings', 'bookings.html', 'Bookings'], ['customer-orders', 'orders.html', 'Orders'],
-  ['customer-requests', 'requests.html', 'Commissions & purchases'], ['customer-studio', 'studio.html', 'MY STUDIO'], ['customer-collaborate', 'collaborate.html', 'Collaborate with CRDC'],
+  ['customer-requests', 'requests.html', 'Commissions & purchases'], ['customer-studio', 'studio.html', 'MY STUDIO'], ['customer-jobs', 'jobs.html', 'Job orders'], ['customer-collaborate', 'collaborate.html', 'Collaborate with CRDC'],
   ['customer-profile', 'profile.html', 'Profile & documents'],
 ];
 function layout(page, title, inner) {
   view().innerHTML = `<section class="portal-wrap is-ivory"><div class="wrap portal-grid">
     <aside class="portal-nav"><p class="eyebrow">My CRDC</p><p class="portal-name">${esc(profile?.full_name || user?.email || '')}</p>
-      <nav>${NAV.filter(([p]) => p !== 'customer-studio' || studioOk).map(([p, h, l]) => `<a href="${url('customer/' + h)}" ${p === page ? 'aria-current="page"' : ''}>${esc(l)}</a>`).join('')}
+      <nav>${NAV.filter(([p]) => (p !== 'customer-studio' || studioOk) && (p !== 'customer-jobs' || jobsN)).map(([p, h, l]) => `<a href="${url('customer/' + h)}" ${p === page ? 'aria-current="page"' : ''}>${esc(l)}${p === 'customer-jobs' && jobsN.waiting ? ` (${jobsN.waiting})` : ''}</a>`).join('')}
       ${profile?.staff_type === 'collaborator' ? `<a href="${url('admin/dashboard.html')}">MY STUDIO</a>` : profile && profile.role !== 'customer' ? `<a href="${url('admin/dashboard.html')}">Administration</a>` : ''}
       <button class="link" data-signout>Sign out</button></nav></aside>
     <div class="portal-main"><h1>${esc(title)}</h1>${page !== 'customer-profile' && !profileComplete(profile) ? `<div class="notice mb-2"><strong>Please complete your profile.</strong> CRDC now asks every account for a full name, date of birth, contact number and education. <a href="${url('customer/profile.html')}?complete=1">Complete it now</a></div>` : ''}<div data-portal>${inner}</div></div>
@@ -599,6 +599,14 @@ async function studioPage() {
   await studio(pane(), { user, profile });
 }
 
+/* --------------------------------------------- job orders (students) -- */
+async function jobsPage() {
+  layout('customer-jobs', 'Job orders', '<p class="muted">Loading…</p>');
+  if (!jobsN) { pane().innerHTML = `<div class="empty">No job orders. ${profile?.role !== 'customer' ? `Yours are in the <a href="${url('admin/jobs.html')}">administration</a>.` : 'When CRDC gives you work as a student, you will see it here.'}</div>`; return; }
+  const { jobs } = await import('./jobs.js');
+  await jobs(pane());
+}
+
 /* ------------------------------------------- collaboration requests -- */
 const COLLAB = { artist: 'Artist Collaboration', student: 'Student Collaboration' };
 const COLLAB_STATUS = { submitted: 'Under review', more_info: 'More information needed', approved: 'Approved', rejected: 'Not accepted', withdrawn: 'Withdrawn' };
@@ -661,7 +669,7 @@ async function collaboratePage() {
   await draw();
 }
 
-const PAGES = { 'customer-collaborate': collaboratePage, 'customer-studio': studioPage, 'customer-dashboard': dashboard, 'customer-bookings': bookings, 'customer-orders': orders, 'customer-requests': requests, 'customer-profile': profilePage, 'customer-invoice': invoice, 'customer-quotation': quotation };
+const PAGES = { 'customer-collaborate': collaboratePage, 'customer-studio': studioPage, 'customer-jobs': jobsPage, 'customer-dashboard': dashboard, 'customer-bookings': bookings, 'customer-orders': orders, 'customer-requests': requests, 'customer-profile': profilePage, 'customer-invoice': invoice, 'customer-quotation': quotation };
 // Print buttons (no inline handlers: the site's Content-Security-Policy forbids them)
 document.addEventListener('click', (e) => { if (e.target.closest?.('[data-print]')) print(); });
 
@@ -677,5 +685,7 @@ export async function render(page) {
   tz = profile?.timezone || IST;   // CRDC works in India: IST unless the person chose another zone
   // MY STUDIO is listed only after CRDC approves a Student Collaboration request (the server checks again)
   studioOk = profile?.role === 'customer' ? await invoke('students', { action: 'access' }).then((r) => !!r.studio, () => false) : false;
+  // Job orders are listed for students, and for anybody who was given one.
+  jobsN = profile?.role === 'customer' ? await invoke('jobs', { action: 'count' }).then((r) => (r.takes_part ? r : null), () => null) : null;
   await PAGES[page]();
 }

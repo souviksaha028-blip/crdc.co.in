@@ -6,10 +6,11 @@ import { $, esc, url, money, fmtDate, statusBadge, toast, showError, confirmDial
 import { must } from '../database.js';
 import { ctx, area } from './shell.js';
 import { table, panel } from './ui.js';
+import { deleteAccount } from './accountdelete.js';
 
 const ROLES = ['customer', 'staff', 'editor', 'manager', 'admin'];
 let rows = []; let q = ''; let role = '';
-async function load() { rows = must(await ctx.db.from('profiles').select('*').order('created_at', { ascending: false }).limit(1000)); }
+async function load() { rows = must(await ctx.db.from('profiles').select('*').is('deleted_at', null).order('created_at', { ascending: false }).limit(1000)); }
 function draw() {
   const f = rows.filter((r) => (!role || r.role === role) && (!q || `${r.full_name} ${r.email} ${r.phone}`.toLowerCase().includes(q)));
   $('[data-list]').innerHTML = table([
@@ -29,7 +30,12 @@ async function open(id) {
     ${ctx.isAdmin() ? `<div class="field mt-1"><label>Role</label><select data-role>${ROLES.map((x) => `<option ${x === p.role ? 'selected' : ''}>${x}</option>`).join('')}</select><span class="hint">Staff roles see the administration area. Employees and collaborators are added and given permissions in Settings → Roles & permissions.</span></div>` : ''}
     <h3 class="mt-2">Bookings</h3>${table([{ label: 'Code', html: (x) => `<a href="${url('admin/bookings.html?id=' + x.id)}">${esc(x.code)}</a>` }, { label: 'Service', key: 'service_title' }, { label: 'When', html: (x) => esc(fmtDate(x.starts_at, { dateStyle: 'medium' })) }, { label: '', html: (x) => statusBadge(x.status) }], b.data || [], { empty: 'None.' })}
     <h3 class="mt-2">Orders</h3>${table([{ label: 'Code', key: 'code' }, { label: 'Total', html: (x) => money(x.total_paise) }, { label: '', html: (x) => statusBadge(x.status) }], o.data || [], { empty: 'None.' })}
-    <h3 class="mt-2">Requests</h3>${table([{ label: 'Code', key: 'code' }, { label: 'Type', key: 'kind' }, { label: 'Subject', key: 'subject' }, { label: '', html: (x) => statusBadge(x.status) }], r.data || [], { empty: 'None.' })}` });
+    <h3 class="mt-2">Requests</h3>${table([{ label: 'Code', key: 'code' }, { label: 'Type', key: 'kind' }, { label: 'Subject', key: 'subject' }, { label: '', html: (x) => statusBadge(x.status) }], r.data || [], { empty: 'None.' })}`,
+    extra: ctx.isAdmin() && p.role !== 'admin' ? '<button type="button" class="btn small ghost danger" data-delete>Delete account</button>' : '' });
+  d.addEventListener('click', async (e) => {
+    if (!e.target.closest('[data-delete]') || !(await deleteAccount(p.id))) return;
+    d.close(); d.remove(); rows = rows.filter((x) => x.id !== p.id); draw();
+  });
   d.addEventListener('change', async (e) => {
     const s = e.target.closest('[data-role]'); if (!s) return;
     if (!(await confirmDialog('Change role?', `${p.email} will become “${s.value}”.`, 'Change'))) { s.value = p.role; return; }

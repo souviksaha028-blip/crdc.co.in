@@ -137,6 +137,7 @@ final class Bookings
                 'raw' => ['cash' => true, 'received_by' => $uid, 'receipt' => $note],
             ]));
             // Only the sessions still open are paid: cancelled ones stay as they are.
+            Activity::watch('bookings', $lead['id']);
             Db::run('UPDATE bookings SET cash_confirmed_by = ?, cash_confirmed_at = UTC_TIMESTAMP(6), cash_receipt = ? WHERE id IN (' . implode(',', array_fill(0, count($open), '?')) . ')',
                 array_merge([$uid, $note !== '' ? $note : null], array_column($open, 'id')));
             $p = Payments::finalize($order, 'cashrcpt_' . bin2hex(random_bytes(10)), 'cash');

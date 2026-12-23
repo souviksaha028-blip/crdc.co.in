@@ -158,8 +158,11 @@ final class Review
         foreach (Db::all("SELECT id FROM profiles WHERE role = 'admin' AND is_active = 1") as $a) {
             Ctx::asService(fn() => Hooks::notify($a['id'], 'Waiting for your approval: ' . ($out['title'] ?? 'a change'), "$who submitted a change for approval.", 'admin/approvals.html#' . $out['id']));
         }
-        Notify::admin('review.submitted', 'Waiting for your approval: ' . ($out['title'] ?? 'a change'), [['Submitted by', $who], ['Section', $out['section']], ['Note', $out['author_comment'] ?? '']],
-            'admin/approvals.html#' . $out['id'], 'content_revisions', $out['id']);
+        $changes = $out['op'] === 'update' && !Design::isKey((string) $out['target_id']) ? self::fieldChanges($out['base'], $out['data']) : [];
+        Notify::approval('review.submitted', 'Waiting for your approval: ' . ($out['title'] ?? 'a change'), [
+            ['Submitted by', $who], ['Section', Access::CATALOG[$out['section']][0] ?? $out['section']],
+            ['Request', ['create' => 'Something new', 'update' => 'Changes', 'delete' => 'Delete this item', 'import' => 'Import starter content'][$out['op']] ?? $out['op']],
+            ['Their note', $out['author_comment'] ?? '']], $changes, 'admin/approvals.html#' . $out['id'], 'See before and after', 'content_revisions', $out['id']);
         return $out;
     }
 
@@ -195,6 +198,7 @@ final class Review
         $id = (string) ($b['id'] ?? '');
         match ((string) ($b['action'] ?? '')) {
             'list' => Http::send(self::listAll($b)),
+            'direct' => Http::send(Activity::direct($b)),
             'count' => Http::send(['pending' => (int) Db::value("SELECT COUNT(*) FROM content_revisions WHERE status = 'pending'")]),
             'get' => Http::send(self::detail($id)),
             'approve' => Http::send(['revision' => self::approve($id, $b)]),
@@ -221,6 +225,7 @@ final class Review
         $rows = Db::all($sql . ' ORDER BY COALESCE(r.submitted_at, r.updated_at) DESC LIMIT 300', $p);
         return array_map(function ($r) {
             $o = self::out($r);
+            $o['changed'] = $r['op'] === 'update' && !Design::isKey((string) $r['target_id']) ? array_column(self::fieldChanges($o['base'], $o['data']), 'label') : [];
             unset($o['base'], $o['data']);
             foreach (['author_name', 'author_email', 'author_type', 'author_role'] as $k) $o[$k] = $r[$k];
             return $o;
@@ -234,15 +239,63 @@ final class Review
         $live = $r['target_id'] !== null ? self::live($r['kind'], $r['target_id']) : null;
         $others = $r['target_id'] !== null ? array_map(fn($x) => array_diff_key(self::out($x), ['base' => 1]),
             Db::all("SELECT * FROM content_revisions WHERE kind = ? AND target_id = ? AND id <> ? AND status <> 'draft' ORDER BY created_at DESC LIMIT 30", [$r['kind'], $r['target_id'], $id])) : [];
+        [$before, $after] = self::sides($r, $live);
         $reviewer = $r['reviewed_by'] ? Db::value('SELECT full_name FROM profiles WHERE id = ?', [$r['reviewed_by']]) : null;
         return [
-            'revision' => $r, 'live' => $live,
+            'revision' => $r, 'live' => $live, 'before' => $before, 'after' => $after, 'names' => Activity::names([$before, $after]),
             // The live version changed after the draft was started (someone else published in between).
             'stale' => $r['op'] === 'update' && $r['base'] !== null && $live !== null && Store::diff(self::strip($r['base']), self::strip(self::forStaff($r['kind'], $r['target_id'], $live) ?? [])) !== [],
             'author' => ['name' => $a['full_name'] ?? null, 'email' => $a['email'] ?? null, 'type' => ($a['role'] ?? '') === 'admin' ? 'administrator' : ($a['staff_type'] ?? 'employee'), 'designation' => $a['designation'] ?? null],
             'reviewer' => $reviewer, 'previous' => $others,
             'versions' => $r['target_id'] !== null ? self::versions($r['kind'], $r['target_id']) : [],
         ];
+    }
+
+    /**
+     * The whole item before and after this submission (null: it does not exist on that side).
+     * Waiting work is compared with the website now; published work with the version it replaced, so the comparison stays true later.
+     */
+    private static function sides(array $r, mixed $live): array
+    {
+        if ($r['kind'] === 'import') return [null, null];
+        $before = $r['op'] === 'create' ? null : (in_array($r['status'], ['pending', 'admin_draft', 'changes_requested'], true) ? ($live ?? $r['base']) : ($r['base'] ?? $live));
+        $after = $r['data'];
+        if ($r['status'] === 'approved' && $r['published_version_id']) {
+            $v = Db::one('SELECT * FROM content_versions WHERE id = ?', [$r['published_version_id']]);
+            $old = Db::one('SELECT * FROM content_versions WHERE kind = ? AND target_id = ? AND id < ? ORDER BY id DESC LIMIT 1', [$r['kind'], (string) $r['target_id'], $r['published_version_id']]);
+            if ($r['op'] !== 'create' && $old) $before = self::vout($old)['data'];
+            if ($v && $r['op'] !== 'delete') $after = self::vout($v)['data'];
+        }
+        if ($r['op'] === 'delete') return [$before, null];
+        if ($r['kind'] !== 'site_settings' && is_array($after)) $after = $after + (is_array($before) ? $before : []);
+        return [$before, $after];
+    }
+
+    /** The fields a change touches, in plain words: [{label, before, after}]. Fields the draft does not carry are unchanged. */
+    private static function fieldChanges(mixed $base, mixed $data): array
+    {
+        $a = self::flatten($base);
+        $out = [];
+        foreach (self::flatten($data) as $k => $v) {
+            $was = $a[$k] ?? '';
+            if ($was === $v) continue;
+            $label = preg_replace('/^data (?=.)/', '', trim(preg_replace('/[._\s]+/', ' ', preg_replace_callback('/\.(\d+)(?=\.|$)/', fn($m) => ' ' . ((int) $m[1] + 1), $k))));
+            $out[] = ['label' => ucfirst($label), 'before' => $was, 'after' => $v];
+        }
+        return $out;
+    }
+
+    private static function flatten(mixed $v, string $at = ''): array
+    {
+        if (is_array($v)) {
+            $out = [];
+            foreach ($v as $k => $x) if (!in_array($k, ['id', 'created_at', 'updated_at', 'author_id'], true)) $out += self::flatten($x, $at === '' ? (string) $k : "$at.$k");
+            return $out;
+        }
+        if (is_bool($v)) $v = $v ? 'Yes' : 'No';
+        elseif (is_int($v) && str_ends_with($at, '_paise')) $v = '₹' . number_format($v / 100, 2);
+        $s = trim(html_entity_decode(strip_tags(preg_replace('#<(br|/p|/li|/h\d)[^>]*>#i', ' ', (string) $v)), ENT_QUOTES | ENT_HTML5));
+        return [preg_replace('/_paise$/', '', $at) => $s];
     }
 
     /** Approve & publish: the only way staff work reaches the public website. */
@@ -572,6 +625,7 @@ final class Review
 
     private static function titleOf(string $kind, ?string $target, mixed $row): string
     {
+        if ($kind === 'site_settings' && Design::isKey((string) $target)) return 'Page design: ' . ucfirst(str_replace(['page:', '-'], ['', ' '], Design::pageOf((string) $target)));
         if ($kind === 'site_settings') { $c = Access::settingCat((string) $target); return $c ? Access::CATALOG[$c][0] : (string) $target; }
         if ($kind === 'import') return self::LABELS['import'];
         $t = is_array($row) ? ($row['title'] ?? $row['name'] ?? null) : null;

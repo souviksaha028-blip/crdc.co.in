@@ -664,7 +664,10 @@ final class Students
         });
         Activity::log(['action' => $out['status'] === 'published' ? 'student.publish_direct' : 'student.submit', 'section' => 'students', 'entity' => 'student_posts', 'entity_id' => $id,
             'status' => $out['status'], 'detail' => ['title' => $out['title'], 'mode' => $s['publish_mode']]]);
-        if ($out['status'] === 'submitted') self::notifyModerators('Student work to review: ' . $out['title'], $s['display_name'] . ' submitted work for approval.', 'admin/students.html?tab=review');
+        if ($out['status'] === 'submitted') {
+            self::notifyModerators('Student work to review: ' . $out['title'], $s['display_name'] . ' submitted work for approval.', 'admin/students.html?tab=review');
+            Notify::approval('student.submitted', 'Student work waiting for your approval: ' . $out['title'], [['Student', $s['display_name']], ['Work', $out['title']]], [], 'admin/students.html?tab=review', 'Open the work', 'student_posts', $id);
+        }
         return ['post' => self::out($out)];
     }
 

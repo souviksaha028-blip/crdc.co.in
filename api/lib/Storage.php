@@ -13,12 +13,15 @@ namespace Crdc;
  *   uploads  private; owners write into <their id>/, visitors into anon/,
  *            staff with the requests permission anywhere; read by the owner
  *            or staff with the requests or bookings permission           (20 MB)
+ *   chat     private; the people of a team conversation read and add files  (50 MB)
  */
 final class Storage
 {
     private const BUCKETS = [
         'media' => ['public' => true, 'limit' => 52428800],
         'uploads' => ['public' => false, 'limit' => 20971520],
+        'chat' => ['public' => false, 'limit' => 52428800],   // files in team messages: <conversation>/<file>
+        'jobs' => ['public' => false, 'limit' => 52428800],   // files in job orders: <who added it>/<file>; others get links from Jobs.php
     ];
     /** Types a browser may show in the page; everything else downloads. */
     private const INLINE = [
@@ -91,7 +94,9 @@ final class Storage
     private static function canRead(string $b, string $name): bool
     {
         if (Ctx::$service || $b === 'media') return true;
+        if ($b === 'chat') return TeamChat::mayUseFiles($name);
         $folder = explode('/', $name)[0];
+        if ($b === 'jobs') return Ctx::uid() !== null && $folder === Ctx::uid();
         return Ctx::uid() !== null && ($folder === Ctx::uid() || self::staffFiles());
     }
 
@@ -104,6 +109,8 @@ final class Storage
     private static function canWrite(string $b, string $name): bool
     {
         if (Ctx::$service) return true;
+        if ($b === 'chat') return TeamChat::mayUseFiles($name);
+        if ($b === 'jobs') return Ctx::uid() !== null && explode('/', $name)[0] === Ctx::uid() && Jobs::takesPart();
         // Fonts only come in through functions/v1/fonts, which checks each file (Fonts::inspect).
         if ($b === 'media' && self::isFont($name)) return false;
         if ($b === 'media') return self::mediaWriter($name) || Students::mayUpload($name);   // students: pictures in their own folder only
@@ -116,6 +123,8 @@ final class Storage
     private static function canChange(string $b, string $name): bool
     {
         if (Ctx::$service) return true;
+        if ($b === 'jobs') return false;
+        if ($b === 'chat') return false;   // taken back only with the message (TeamChat::delete)
         // Replacing or deleting a website file changes the live site at once: administrator only.
         // Original uploads are never overwritten or removed here: only the Media Library deletes them,
         // after checking where they are used (Media::delete).
@@ -357,7 +366,7 @@ final class Storage
         $prefix = trim((string) ($body['prefix'] ?? ''), '/');
         if ($prefix !== '') $prefix = self::cleanName($prefix);
         // Listing a private folder needs the same right as reading files in it.
-        if ($prefix === '' ? !(Ctx::$service || $b === 'media' || self::staffFiles()) : !self::canRead($b, $prefix . '/x')) {
+        if ($prefix === '' ? !(Ctx::$service || $b === 'media' || ($b === 'uploads' && self::staffFiles())) : !self::canRead($b, $prefix . '/x')) {
             Http::send([]);
         }
         $dir = self::$dir . '/' . $b . ($prefix !== '' ? '/' . $prefix : '');

@@ -16,6 +16,8 @@ import { currentProfile, signOut, loginUrl } from '../session.js';
 export const NAV = [
   ['admin-dashboard', 'dashboard.html', 'Dashboard', null],
   ['admin-approvals', 'approvals.html', 'Pending approvals', 'admin'],
+  ['admin-messages', 'messages.html', 'Messages', null],   // every staff member and collaborator, and the administrator
+  ['admin-jobs', 'jobs.html', 'Job orders', null],   // everybody sees their own; giving needs jobs.give_…, checking jobs.check
   ['admin-activity', 'activity.html', 'Activity log', 'admin'],
   ['admin-emails', 'emails.html', 'Email log', 'admin'],
   ['admin-content', 'content.html', 'Content & posts', 'content'],
@@ -60,14 +62,14 @@ const MODULE = {
   'admin-design': './design.js', 'admin-fonts': './fonts.js', 'admin-consultants': './consultants.js', 'admin-structure': './structure.js',
   'admin-gallery': './gallery.js', 'admin-classes': './classes.js', 'admin-paylinks': './paylinks.js', 'admin-emails': './emails.js',
   'admin-collab-requests': './collabrequests.js', 'admin-people': './people.js', 'admin-reviews': './reviews.js',
-  'admin-search': './search.js', 'admin-advance': './advance.js', 'admin-accounts': './accounts.js',
+  'admin-search': './search.js', 'admin-advance': './advance.js', 'admin-accounts': './accounts.js', 'admin-messages': './messages.js', 'admin-jobs': '../jobs.js',
 };
 
 /* The left menu: the four content folders (Research, Art, Institution, Learn) and any main heading the
    administrator added come from Site structure; the rest are fixed groups. A link shows only if this
    person may open the screen behind it. */
 const FIXED = [
-  ['', ['admin-dashboard', 'admin-approvals', 'admin-activity', 'admin-emails']],
+  ['', ['admin-dashboard', 'admin-messages', 'admin-jobs', 'admin-approvals', 'admin-activity', 'admin-emails']],
   ['Bookings & clients', ['admin-classes', 'admin-bookings', 'admin-calendar', 'admin-consultants', 'admin-requests', 'admin-paylinks', 'admin-orders', 'admin-bills', 'admin-accounts', 'admin-customers', 'admin-reviews', 'admin-students', 'admin-collab-requests']],
   ['Website', ['admin-design', 'admin-advance', 'admin-fonts', 'admin-structure', 'admin-media', 'admin-people', 'admin-settings', 'admin-account']],
 ];
@@ -87,7 +89,7 @@ async function loadStructure() {
 function menuHTML(page) {
   const here = NAV.find(([p]) => p === page)?.[4] || page;
   const me = location.pathname.split('/').pop() + location.search + location.hash;
-  const link = (href, label, current) => `<a href="${url('admin/' + href)}" ${current ? 'aria-current="page"' : ''}>${esc(label)}${href === 'approvals.html' ? ' <span class="nav-count" data-pending hidden></span>' : href === 'people.html' ? ` <span class="nav-count" data-pw-waiting title="Password changes waiting for you" ${ctx.access?.password_requests ? '' : 'hidden'}>${ctx.access?.password_requests || 0}</span>` : ''}</a>`;
+  const link = (href, label, current) => `<a href="${url('admin/' + href)}" ${current ? 'aria-current="page"' : ''}>${esc(label)}${href === 'approvals.html' ? ' <span class="nav-count" data-pending hidden></span>' : href === 'people.html' ? ` <span class="nav-count" data-pw-waiting title="Password changes waiting for you" ${ctx.access?.password_requests ? '' : 'hidden'}>${ctx.access?.password_requests || 0}</span>` : href === 'messages.html' ? ` <span class="nav-count" data-messages-n title="New messages" ${ctx.access?.messages ? '' : 'hidden'}>${ctx.access?.messages || 0}</span>` : href === 'jobs.html' ? ` <span class="nav-count" title="Waiting for you" ${ctx.access?.jobs ? '' : 'hidden'}>${ctx.access?.jobs || 0}</span>` : ''}</a>`;
   const fixed = (ids) => ids.map((p) => NAV.find(([x]) => x === p)).filter((n) => n && canOpen(n[3])).map(([p, h, l]) => link(h, l, p === here));
   const group = (title, links, open) => (links.length ? (title ? `<details class="nav-group" ${open ? 'open' : ''}><summary>${esc(title)}</summary>${links.join('')}</details>` : links.join('')) : '');
   let used = false;
@@ -179,7 +181,7 @@ const ALSO = {
   'customers.html': 'clients newsletter', 'people.html': 'staff team employees roles', 'settings.html': 'roles permissions gst bank email',
   'calendar.html': 'availability holidays schedule hours', 'students.html': 'students student work studio', 'collaborators.html': 'artists professions',
   'design.html': 'homepage home page layout edit page design artwork gallery', 'advance.html': 'advance pop-ups popups promotions announcements', 'fonts.html': 'typography fonts', 'media.html': 'images videos library uploads', 'structure.html': 'menu navigation categories',
-  'approvals.html': 'drafts review approve', 'activity.html': 'audit log history', 'emails.html': 'email log mail', 'pricing.html': 'services prices classes',
+  'jobs.html': 'job orders tasks work duties assign', 'approvals.html': 'drafts review approve', 'activity.html': 'audit log history', 'emails.html': 'email log mail', 'pricing.html': 'services prices classes',
 };
 
 /** Admin screens in this person's menu whose name matches (the menu already leaves out what they may not open). */

@@ -6,6 +6,7 @@
    ========================================================================== */
 import { renderLayout, reveal, bindLightbox, showError, fixPageLinks } from './components.js';
 import { trackView } from './database.js';
+import { compared } from './compareframe.js';
 import './fileopen.js';
 
 const MODULES = {
@@ -24,7 +25,7 @@ const MODULES = {
   education: './pages/education.js', 'client-booking': './pages/clientbooking.js', page: './pages/custompage.js',
   'customer-login': './auth.js', 'customer-register': './auth.js', 'customer-reset': './auth.js',
   'customer-dashboard': './customer.js', 'customer-bookings': './customer.js', 'customer-orders': './customer.js',
-  'customer-requests': './customer.js', 'customer-studio': './customer.js', 'customer-profile': './customer.js', 'customer-collaborate': './customer.js', 'customer-invoice': './customer.js', 'customer-quotation': './customer.js',
+  'customer-requests': './customer.js', 'customer-studio': './customer.js', 'customer-jobs': './customer.js', 'customer-profile': './customer.js', 'customer-collaborate': './customer.js', 'customer-invoice': './customer.js', 'customer-quotation': './customer.js',
   'admin-login': './auth.js', 'administrator-login': './auth.js', 'collaborator-login': './auth.js',
   'staff-reset': './auth.js', 'administrator-reset': './auth.js', 'collaborator-reset': './auth.js',
 };
@@ -67,7 +68,7 @@ new MutationObserver((list) => list.forEach((m) => m.addedNodes.forEach((n) => {
     showError(err, document.querySelector('[data-page-error]'));
   }
   fixPageLinks();
-  import('./idle.js').then((m) => m.watch()).catch(() => {});   // sign-out after inactivity (the server enforces it)
+  if (!compared) import('./idle.js').then((m) => m.watch()).catch(() => {});   // sign-out after inactivity (the server enforces it)
   reveal();
   bindLightbox();
   trackView();

@@ -14,6 +14,7 @@ import { $, $$, esc, url, fmtDate, toast, showError, dialog, confirmDialog, safe
 import { invoke } from '../database.js';
 import { ctx, area } from './shell.js';
 import { table, panel } from './ui.js';
+import { deleteAccount } from './accountdelete.js';
 import { layoutEditor, previewHTML, loadCardCss } from '../studentcard.js';
 import { pickAndUpload } from '../editor/media.js';
 
@@ -181,7 +182,7 @@ function studentPanel(s, admin, reload) {
         ${s.age_group === '13–17' ? '<p class="small muted">Under 18: switch these on only with the guardian’s agreement.</p>' : ''}`
         : `<p class="small muted">Publishing mode: ${esc(MODES.find(([k]) => k === s.publish_mode)?.[1] || s.publish_mode)}. Only the administrator changes modes or suspends accounts.</p>`}`,
     extra: `${s.status === 'active' ? `<a class="btn small ghost" href="${url('student.html?slug=' + encodeURIComponent(s.slug))}" target="_blank">Public page ↗</a>` : ''}
-      ${admin ? (s.status === 'suspended' ? '<button type="button" class="btn small ghost" data-react>Reactivate</button>' : '<button type="button" class="btn small ghost danger" data-susp>Suspend</button>') : ''}`,
+      ${admin ? (s.status === 'suspended' ? '<button type="button" class="btn small ghost" data-react>Reactivate</button>' : '<button type="button" class="btn small ghost danger" data-susp>Suspend</button>') + '<button type="button" class="btn small ghost danger" data-delete>Delete account</button>' : ''}`,
     onSave: admin ? async (dd) => {
       const mode = $('[data-mode]', dd).value;
       if (mode !== s.publish_mode) await api('set_mode', { user_id: s.user_id, mode });
@@ -198,6 +199,7 @@ function studentPanel(s, admin, reload) {
         if (!v) return;
         await api('suspend', { user_id: s.user_id, reason: v.r }); toast('Suspended.', 'success'); d.close(); d.remove(); reload();
       }
+      if (e.target.closest('[data-delete]') && await deleteAccount(s.user_id)) { d.close(); d.remove(); reload(); return; }
       if (e.target.closest('[data-react]')) { await api('reactivate', { user_id: s.user_id }); toast('Reactivated.', 'success'); d.close(); d.remove(); reload(); }
     } catch (err) { showError(err, $('[data-sp-status]', d)); }
   });

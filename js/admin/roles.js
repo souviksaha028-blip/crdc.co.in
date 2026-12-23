@@ -15,6 +15,7 @@ import { $, $$, esc, url, fmtDate, toast, showError, confirmDialog } from '../co
 import { invoke } from '../database.js';
 import { STAFF_TYPES, staffTypeLabel } from './shell.js';
 import { passwordState, passwordClick, passwordCard, wirePasswordCard, suggest } from './staffpassword.js';
+import { deleteAccount } from './accountdelete.js';
 
 let catalog = [];
 let pane;
@@ -128,8 +129,9 @@ function personForm(person, draft = null) {
       : `<div class="card-lite mt-2"><h3 class="h5">Account</h3><div class="flex">
           ${person.is_active ? '<button class="btn small ghost" data-active="0">Hold account</button>' : '<button class="btn small" data-active="1">Release account</button>'}
           <button class="btn small ghost danger" data-remove>Remove all access</button>
+          <button class="btn small ghost danger" data-delete>Delete account</button>
           <a class="btn small ghost" href="${url('admin/activity.html?person=' + person.id)}">Activity history</a></div>
-          <p class="small muted">Holding signs them out everywhere at once and stops them signing in until you release the account. Their permissions are kept. Removing access turns the account back into a normal visitor & student account.</p></div>`}`;
+          <p class="small muted">Holding signs them out everywhere at once and stops them signing in until you release the account. Their permissions are kept. Removing access turns the account back into a normal visitor & student account. Deleting removes the account for good.</p></div>`}`;
 
   const f = $('[data-details]', pane);
   const read = () => ({ ...d, email: f.email.value.trim(), full_name: f.full_name.value.trim(), designation: f.designation.value.trim(), staff_type: f.staff_type.value,
@@ -171,6 +173,7 @@ function personForm(person, draft = null) {
     if (!on && !(await confirmDialog(`Put ${person.full_name || person.email} on hold?`, 'They are signed out everywhere immediately and cannot sign in or reset their password until you release the account. Their permissions are kept.', 'Hold account'))) return;
     try { const r = await api('set_active', { user_id: person.id, active: on }); toast(on ? 'Account released.' : 'Account on hold and signed out.', 'success'); personForm(r.person); } catch (err) { showError(err); }
   };
+  $('[data-delete]', pane).onclick = async () => { if (await deleteAccount(person.id)) list().catch(showError); };
   $('[data-remove]', pane).onclick = async () => {
     if (!(await confirmDialog(`Remove all access for ${person.full_name || person.email}?`, 'They lose every permission and can no longer open the administration area. Their account stays as a normal visitor & student account.', 'Remove access'))) return;
     try { await api('remove', { user_id: person.id }); toast('Access removed.', 'success'); await list(); } catch (err) { showError(err); }

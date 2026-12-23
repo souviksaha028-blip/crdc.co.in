@@ -103,7 +103,7 @@ final class Rpc
             'orders' => $v("SELECT COUNT(*) FROM orders WHERE created_at >= ? AND status IN ('paid','processing','shipped','delivered')", [$since]),
             'revenue_paise' => $v("SELECT COALESCE(SUM(amount_paise), 0) FROM payments WHERE status = 'paid' AND paid_at >= ?", [$since]),
             'requests' => $v('SELECT COUNT(*) FROM requests WHERE created_at >= ?', [$since]),
-            'customers' => $v("SELECT COUNT(*) FROM profiles WHERE role = 'customer'"),
+            'customers' => $v("SELECT COUNT(*) FROM profiles WHERE role = 'customer' AND deleted_at IS NULL"),
             'top_pages' => $list('SELECT path, COUNT(*) n FROM page_views WHERE created_at >= ? GROUP BY path ORDER BY n DESC LIMIT 8', [$since]),
             'top_services' => $list("SELECT service_title title, COUNT(*) n FROM bookings WHERE created_at >= ? AND status IN ('confirmed','completed') GROUP BY service_title ORDER BY n DESC LIMIT 6", [$since]),
             'top_artworks' => $list("SELECT SUBSTRING_INDEX(path, 'slug=', -1) slug, COUNT(*) n FROM page_views WHERE created_at >= ? AND path LIKE '%artwork.html?slug=%' GROUP BY slug ORDER BY n DESC LIMIT 6", [$since]),

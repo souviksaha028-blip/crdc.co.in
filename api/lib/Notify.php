@@ -49,6 +49,37 @@ final class Notify
         Mail::send($to, $subject, Mail::rows($rows) . ($link ? Mail::button(Mail::siteUrl($link), 'Open in dashboard') : ''));
     }
 
+    /**
+     * Something waits for the administrator's approval: an email to every administrator's own address and to admin_email.
+     * $changes: [{label, before, after}] shown side by side; $button: the words on the button.
+     */
+    public static function approval(string $event, string $subject, array $rows, array $changes, string $link, string $button, ?string $entity = null, ?string $entityId = null): void
+    {
+        try {
+            $to = array_column(Db::all("SELECT u.email FROM users u JOIN profiles p ON p.id = u.id WHERE p.role = 'admin' AND COALESCE(p.is_active, 1) = 1"), 'email');
+            $to[] = Mail::adminEmail();
+            $html = Mail::rows($rows) . self::sideBySide($changes) . Mail::button(Mail::siteUrl($link), $button);
+            foreach (array_unique(array_filter(array_map(fn($x) => strtolower(trim((string) $x)), $to))) as $x) {
+                Mail::about($event, $entity, $entityId);
+                Mail::send($x, $subject, $html);
+            }
+        } catch (\Throwable $e) {
+            error_log('[crdc] approval notice failed: ' . $e->getMessage());
+        }
+    }
+
+    private static function sideBySide(array $changes): string
+    {
+        if (!$changes) return '';
+        $cell = fn($s, $bg) => '<td style="padding:8px;border:1px solid #e3dccd;background:' . $bg . ';vertical-align:top;width:50%">' . ($s === '' ? '<i>(empty)</i>' : Mail::esc(mb_strlen($s) > 220 ? mb_substr($s, 0, 220) . '…' : $s)) . '</td>';
+        $out = '<tr><th style="text-align:left;padding:6px 8px">Before</th><th style="text-align:left;padding:6px 8px">After</th></tr>';
+        foreach (array_slice($changes, 0, 8) as $c) {
+            $out .= '<tr><td colspan="2" style="padding:10px 0 4px;font-weight:bold">' . Mail::esc($c['label']) . '</td></tr><tr>' . $cell($c['before'], '#f8ecea') . $cell($c['after'], '#eaf2ee') . '</tr>';
+        }
+        $more = count($changes) - 8;
+        return '<table style="width:100%;border-collapse:collapse;margin:18px 0;table-layout:fixed;word-wrap:break-word">' . $out . '</table>' . ($more > 0 ? "<p>And $more more.</p>" : '');
+    }
+
     /** A request's client (signed in or not): progress on their commission, material order or other request. */
     public static function requestClient(array $r, string $event, string $title, ?string $body): void
     {

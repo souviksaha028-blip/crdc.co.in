@@ -594,6 +594,19 @@ try {
     // The passwords the administrator gives staff, and password changes waiting for approval.
     $hadStaffPw = (int) $pdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'staff_passwords'")->fetchColumn();
     $pdo->exec((string) file_get_contents(dirname(__DIR__) . '/database/mysql/staffpasswords.sql'));
+    // Messages between the administrator, staff and collaborators.
+    $hadChat = (int) $pdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'team_chats'")->fetchColumn();
+    $pdo->exec((string) file_get_contents(dirname(__DIR__) . '/database/mysql/teamchat.sql'));
+    if (!$hadChat) $say('database upgraded: team messages');
+    // Job orders.
+    $hadJobs = (int) $pdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'job_orders'")->fetchColumn();
+    $pdo->exec((string) file_get_contents(dirname(__DIR__) . '/database/mysql/jobs.sql'));
+    if (!$hadJobs) $say('database upgraded: job orders');
+    // Accounts the administrator deleted whose orders, bills or submissions must stay readable.
+    if (!(int) $pdo->query("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'profiles' AND column_name = 'deleted_at'")->fetchColumn()) {
+        $pdo->exec('ALTER TABLE profiles ADD COLUMN deleted_at DATETIME(6) NULL');
+        $say('database upgraded: deleted accounts');
+    }
     if (!$hadStaffPw) {
         $pdo->exec('UPDATE profiles SET password_change_required = 0');   // nobody is asked to choose their own password at the first sign-in any more
         $say('database upgraded: staff passwords given by the administrator');

@@ -7,14 +7,16 @@
    recorded in the Activity log. Content deleted from the panel can be
    recovered from "Deleted content".
    ========================================================================== */
-import { $, $$, esc, url, toast, showError, confirmDialog, dialog } from '../components.js';
+import { $, $$, esc, url, fmtDate, toast, showError, confirmDialog, dialog } from '../components.js';
 import { ctx, area } from './shell.js';
 import { table } from './ui.js';
 import { review, statusPill, when, diffView, historyPanel, STATUS, editorUrl } from './review.js';
+import { compareView } from './compare.js';
+import { actionLabel, sectionName } from './activity.js';
 
 const TABS = [
   ['pending', 'Pending', ['pending']], ['admin_draft', 'Administrator drafts', ['admin_draft']], ['changes_requested', 'Corrections requested', ['changes_requested']],
-  ['approved', 'Approved', ['approved']], ['rejected', 'Rejected', ['rejected']], ['all', 'All', ['all']], ['deleted', 'Deleted content', null],
+  ['approved', 'Approved', ['approved']], ['rejected', 'Rejected', ['rejected']], ['all', 'All', ['all']], ['direct', 'Changes already made', null], ['deleted', 'Deleted content', null],
 ];
 const OP = { create: 'New', update: 'Changes', delete: 'Deletion request', import: 'Import' };
 const KIND = { entries: 'Content', artworks: 'Artwork', artwork_series: 'Artwork series', artwork_categories: 'Artwork category', collaborators: 'Collaborator', services: 'Service', service_categories: 'Service category', courses: 'Course', site_settings: 'Website section', import: 'Starter content' };
@@ -44,7 +46,9 @@ async function route() {
 
 async function load() {
   const pane = $('[data-pane]'); pane.innerHTML = '<p class="muted">Loading…</p>';
+  $('[data-filters]').hidden = ['direct', 'deleted'].includes(tab);
   if (tab === 'deleted') return deleted();
+  if (tab === 'direct') return direct();
   rows = await review('list', { status: TABS.find(([k]) => k === tab)[2] });
   const fill = (sel, items) => { const cur = sel.value; sel.innerHTML = sel.options[0].outerHTML + items.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join(''); sel.value = cur; };
   fill($('[data-f-section]'), [...new Set(rows.map((r) => r.section))].map((s) => [s, sectionLabel(s)]));
@@ -60,11 +64,10 @@ function draw() {
     { label: 'Submission', html: (r) => `<code class="small">${esc(r.id.slice(0, 8))}</code>` },
     { label: 'Submitted by', html: (r) => `${esc(r.author_name || '—')}<div class="small muted">${esc(typeLabel(r.author_type, r.author_role))}</div>` },
     { label: 'Section', html: (r) => esc(sectionLabel(r.section)) },
-    { label: 'Description', html: (r) => `<strong>${esc(r.title || KIND[r.kind])}</strong><div class="small muted">${esc(OP[r.op])} · ${esc(KIND[r.kind] || r.kind)}${r.author_comment ? ` · “${esc(r.author_comment.slice(0, 80))}”` : ''}</div>` },
-    { label: 'Submitted', html: (r) => when(r.submitted_at) },
-    { label: 'Last modified', html: (r) => when(r.updated_at) },
+    { label: 'Description', html: (r) => `<strong>${esc(r.title || KIND[r.kind])}</strong><div class="small muted">${esc(OP[r.op])} · ${esc(KIND[r.kind] || r.kind)}${r.author_comment ? ` · “${esc(r.author_comment.slice(0, 80))}”` : ''}</div>${r.changed?.length ? `<div class="small">Changed: ${esc(r.changed.slice(0, 4).join(', '))}${r.changed.length > 4 ? ` and ${r.changed.length - 4} more` : ''}</div>` : ''}` },
+    { label: 'Submitted', html: (r) => (r.submitted_at || r.updated_at ? esc(fmtDate(r.submitted_at || r.updated_at, { dateStyle: 'medium', timeStyle: 'short' })) : '') },
     { label: 'Status', html: (r) => statusPill(r.status) },
-    { label: '', cls: 'right', html: (r) => `<a class="btn small ${r.status === 'pending' ? '' : 'ghost'}" href="#${r.id}">Review</a>` },
+    { label: '', cls: 'right', html: (r) => `<a class="btn small ${r.status === 'pending' ? '' : 'ghost'}" href="#${r.id}">${['approved', 'rejected'].includes(r.status) ? 'Before & after' : 'Review'}</a>` },
   ], f, { empty: tab === 'pending' ? 'Nothing is waiting for your approval.' : 'Nothing here.' });
   bulkState();
 }
@@ -81,29 +84,38 @@ async function deleted() {
   ], list, { empty: 'Nothing has been deleted.' });
 }
 
+/** What staff and collaborators changed themselves where no approval is needed (bookings, requests, orders, bills…). */
+async function direct(before = null) {
+  const pane = $('[data-pane]');
+  const { rows: list, names } = await review('direct', before ? { before } : {});
+  const card = (r) => {
+    const d = r.old_value && r.new_value ? diffView(r.old_value, r.new_value, { beforeLabel: 'Before', afterLabel: 'After', names }) : diffView(r.old_value, r.new_value ?? {}, { beforeLabel: 'Before', afterLabel: 'After', names, gone: !r.new_value });
+    return `<article class="card cmp-card"><header><div><strong>${esc(r.actor_name || r.actor_email || '—')}</strong> <span class="small muted">${esc(typeLabel(r.actor_type))}</span><p class="mb-0">${esc(actionLabel(r))}${r.detail?.title ? ` · <strong>${esc(r.detail.title)}</strong>` : ''}</p></div>
+      <p class="small muted mb-0">${when(r.created_at)}<br>${esc(sectionName(r.section))}</p></header>${d.html}</article>`;
+  };
+  const html = list.map(card).join('') + (list.length === 40 ? `<p class="mt-1"><button class="btn small ghost" data-direct-more="${list.at(-1).id}">Show older changes</button></p>` : '');
+  if (before) { $('[data-direct-more]', pane)?.parentElement.remove(); pane.insertAdjacentHTML('beforeend', html); } else pane.innerHTML = `<p class="small muted">Work that needs no approval, such as bookings, requests, orders and bills, is changed at once. Each change is kept here with what was there before.</p>${html || '<p class="empty">No changes yet.</p>'}`;
+}
+
 async function detail(id) {
   $('[data-filters]').hidden = true; $$('[data-tab]').forEach((b) => (b.hidden = true));
   const pane = $('[data-pane]'); pane.innerHTML = '<p class="muted">Loading…</p>';
   const det = await review('get', { id });
   const r = det.revision; const a = det.author;
   const open = ['pending', 'admin_draft', 'changes_requested'].includes(r.status);
-  const before = r.op === 'create' ? null : det.live ?? r.base;
-  const cmp = r.op === 'delete' ? null : r.kind === 'import' ? null : diffView(before, r.data, { beforeLabel: r.op === 'create' ? 'Nothing yet' : 'Published now', afterLabel: 'Proposed' });
+  const before = det.before;
+  const done = r.status === 'approved';
+  const cmp = r.kind === 'import' ? null : compareView({ kind: r.kind, target: r.target_id, before, after: det.after, names: det.names,
+    beforeLabel: done ? 'as it was' : open ? 'on the website now' : 'when it was sent', afterLabel: done ? 'as approved' : 'as submitted' });
   const since = det.stale ? diffView(r.base, det.live, { beforeLabel: 'When the draft was started', afterLabel: 'Published now' }) : null;
   const edit = editorUrl(r);
   pane.innerHTML = `<p><a class="link small" href="#">← All submissions</a></p>
     <div class="review-head"><div><h2 class="h3">${esc(r.title || KIND[r.kind])}</h2>
       <p class="small muted">${esc(OP[r.op])} · ${esc(KIND[r.kind] || r.kind)} · ${esc(sectionLabel(r.section))} · <code>${esc(r.id)}</code></p></div>${statusPill(r.status)}</div>
-    <div class="admin-cols mt-1">
-      <div class="card"><h3 class="h5">Submitted by</h3><p><strong>${esc(a.name || '—')}</strong><br><span class="small">${esc(a.email || '')}</span><br>
-        <span class="small muted">${esc([a.designation, typeLabel(a.type)].filter(Boolean).join(' · '))}</span></p>
-        <p class="small">Submitted ${when(r.submitted_at)}<br>Last modified ${when(r.updated_at)}${r.reviewed_at ? `<br>${esc(STATUS[r.status]?.[0] || r.status)} ${when(r.reviewed_at)}${det.reviewer ? ` by ${esc(det.reviewer)}` : ''}` : ''}</p></div>
-      <div class="card"><h3 class="h5">Their note</h3>${r.author_comment ? `<p>${esc(r.author_comment)}</p>` : '<p class="muted small">No note.</p>'}
-        ${r.admin_feedback ? `<h3 class="h5 mt-1">Your feedback</h3><p>${esc(r.admin_feedback)}</p>` : ''}</div>
-    </div>
+    <p class="mb-0"><strong>${esc(a.name || '—')}</strong> <span class="small muted">${esc(typeLabel(a.type))}</span>${r.author_comment ? ` wrote: “${esc(r.author_comment)}”` : ''}</p>
     ${det.stale ? `<div class="notice error mt-1"><strong>The published version changed after this draft was started.</strong> Approving replaces those newer changes with the proposed version. ${since.count} field(s) changed in between:</div>${since.html}` : ''}
-    <h3 class="h5 mt-2">${r.op === 'delete' ? 'Requested: delete this item' : r.kind === 'import' ? 'Requested: import starter content' : `Changes (${cmp.count})`}</h3>
-    ${r.op === 'delete' ? `<p>Approving removes it from the website. It stays recoverable under “Deleted content”.</p>${diffView(det.live, {}, { beforeLabel: 'Published now', afterLabel: 'After deletion' }).html}`
+    <h3 class="h5 mt-2">${r.op === 'delete' ? 'Requested: delete this item' : r.kind === 'import' ? 'Requested: import starter content' : r.op === 'create' ? 'Requested: publish something new' : 'Before and after'}</h3>
+    ${r.op === 'delete' ? `<p>Approving removes it from the website. It stays recoverable under “Deleted content”.</p>${cmp.html}`
       : r.kind === 'import' ? `<p>Copies the starter website text${r.data?.settings ? ' (sections not yet saved)' : ''}, archive entries, artworks, services and courses into the database. Existing records are never overwritten. Approving runs the import now.</p><pre class="small" data-log></pre>`
         : cmp.html}
     <div data-media-review></div>
@@ -116,6 +128,14 @@ async function detail(id) {
         ${r.status !== 'admin_draft' ? `<button class="btn ghost" data-admin-draft="${r.id}">Save as admin draft</button>` : ''}</div>
       <p class="small muted mt-1">Only you can publish. Every decision is recorded in the Activity log with the date and time.</p></div>` : ''}
     <div class="admin-cols mt-2">
+      <div class="card"><h3 class="h5">Submitted by</h3><p><strong>${esc(a.name || '—')}</strong><br><span class="small">${esc(a.email || '')}</span><br>
+        <span class="small muted">${esc([a.designation, typeLabel(a.type)].filter(Boolean).join(' · '))}</span></p>
+        <p class="small">Submitted ${when(r.submitted_at)}<br>Last modified ${when(r.updated_at)}${r.reviewed_at ? `<br>${esc(STATUS[r.status]?.[0] || r.status)} ${when(r.reviewed_at)}${det.reviewer ? ` by ${esc(det.reviewer)}` : ''}` : ''}</p></div>
+      <div class="card"><h3 class="h5">Their note</h3>${r.author_comment ? `<p>${esc(r.author_comment)}</p>` : '<p class="muted small">No note.</p>'}
+        ${r.admin_feedback ? `<h3 class="h5 mt-1">Your feedback</h3><p>${esc(r.admin_feedback)}</p>` : ''}
+        ${a.type !== 'administrator' ? `<p class="mt-1"><a class="btn small ghost" href="${url('admin/messages.html')}?to=${esc(r.author_id)}&about=${esc(r.id)}">Message ${esc((a.name || 'them').split(' ')[0])} about this</a></p>` : ''}</div>
+    </div>
+    <div class="admin-cols mt-2">
       <div class="card"><h3 class="h5">Steps of this submission</h3><ol class="timeline-list">${(r.history || []).map((h) => `<li>${statusPill(h.status)} <span class="small">${when(h.at)}</span><div class="small muted">${esc(h.note || '')}</div></li>`).join('')}</ol></div>
       <div class="card"><h3 class="h5">Earlier submissions for this item</h3>${det.previous.length ? `<ul class="plain-list">${det.previous.map((p) => `<li><a href="#${p.id}">${esc(p.title || '')}</a> ${statusPill(p.status)}<div class="small muted">${when(p.submitted_at || p.created_at)}${p.admin_feedback ? ` · ${esc(p.admin_feedback)}` : ''}</div></li>`).join('')}</ul>` : '<p class="small muted">None.</p>'}
         ${r.target_id && r.kind !== 'import' ? `<p class="mt-1"><button class="btn small ghost" data-history>Version history (${det.versions.length})</button></p>` : ''}</div>
@@ -123,6 +143,7 @@ async function detail(id) {
   pane.dataset.kind = r.kind; pane.dataset.target = r.target_id || ''; pane.dataset.title = r.title || '';
   pane.dataset.importSettings = r.data?.settings ? '1' : '';
   scrollTo(0, 0);
+  cmp?.wire(pane);
   if (r.op !== 'delete' && r.kind !== 'import') mediaReview(r, before).catch(() => {});
 }
 
@@ -221,6 +242,7 @@ async function onClick(e) {
     }
     const ad = e.target.closest('[data-admin-draft]');
     if (ad) { await review('admin_draft', { id: ad.dataset.adminDraft }); toast('Kept as an administrator draft. Publish it whenever you are ready.', 'success'); return detail(ad.dataset.adminDraft); }
+    const older = e.target.closest('[data-direct-more]'); if (older) { older.disabled = true; return await direct(+older.dataset.directMore); }
     if (e.target.closest('[data-history]')) { const p = $('[data-pane]'); return historyPanel(p.dataset.kind, p.dataset.target, { title: `History — ${p.dataset.title}` }); }
     const rc = e.target.closest('[data-recover]');
     if (rc) {

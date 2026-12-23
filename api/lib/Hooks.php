@@ -231,7 +231,7 @@ final class Hooks
                 if (($new['role'] ?? null) !== ($old['role'] ?? null) && !Ctx::$service && !Ctx::isAdmin()) {
                     self::raise('Only an administrator can change roles');
                 }
-                foreach (['permissions', 'designation', 'staff_type', 'is_active', 'password_change_required'] as $col) {
+                foreach (['permissions', 'designation', 'staff_type', 'is_active', 'password_change_required', 'deleted_at'] as $col) {
                     if (Store::diff([$col => $old[$col] ?? null], [$col => $new[$col] ?? null]) && !Ctx::$service && !Ctx::isAdmin()) self::raise('Only an administrator can change staff details');
                 }
                 if (($old['role'] ?? null) === 'admin' && Store::diff(['a' => (bool) ($old['is_active'] ?? true)], ['a' => (bool) ($new['is_active'] ?? true)])) self::raise('The administrator account cannot be deactivated');

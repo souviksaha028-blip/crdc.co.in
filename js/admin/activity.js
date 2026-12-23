@@ -8,7 +8,8 @@
    person, dates, section, type of activity, approval status and outcome.
    ?person=<id> shows one person's history.
    ========================================================================== */
-import { $, esc, url, fmtDateTime, showError, qs } from '../components.js';
+import { $, esc, url, fmtDateTime, showError, qs, dialog } from '../components.js';
+import { diffView } from './review.js';
 import { invoke } from '../database.js';
 import { ctx, area, setActions } from './shell.js';
 import { table } from './ui.js';
@@ -24,7 +25,7 @@ const TYPES = {
   review: ['Approved, rejected, corrections', ['review.approve', 'review.reject', 'review.changes', 'review.admin_draft']],
   restore: ['Versions restored', ['version.restore']],
   upload: ['Uploads', ['upload']],
-  staff: ['Staff & permissions', ['staff.create', 'staff.update', 'staff.deactivate', 'staff.reactivate', 'staff.remove', 'password.change']],
+  staff: ['Staff & permissions', ['staff.create', 'staff.update', 'staff.deactivate', 'staff.reactivate', 'staff.remove', 'account.deleted', 'password.change']],
   refused: ['Refused or failed attempts', null],
 };
 const LABEL = {
@@ -36,12 +37,17 @@ const LABEL = {
   'staff.create': 'Added a person', 'staff.update': 'Changed permissions or details', 'staff.deactivate': 'Put an account on hold', 'staff.reactivate': 'Released an account from hold',
   'staff.password_given': 'Gave a new password', 'staff.password_seen': 'Looked at the password they gave', 'staff.password_approved': 'Approved a password change', 'staff.password_declined': 'Declined a password change',
   'password.requested': 'Asked for a new password (needs approval)', 'password.withdrawn': 'Took back a password change',
-  'staff.remove': 'Removed access', 'password.change': 'Changed own password', 'payment.refund': 'Refunded a payment',
+  'staff.remove': 'Removed access', 'job.give': 'Gave a job order', 'job.update': 'Changed a job order', 'job.cancel': 'Cancelled a job order', 'job.accepted': 'Accepted a job', 'job.declined': 'Could not take a job', 'job.in_progress': 'Started a job',
+  'job.done': 'Finished a job', 'job.checked': 'Checked the work of a job and passed it to the administrator', 'job.rejected': 'Rejected the work of a job', 'job.completed': 'Gave the final approval for a job', 'job.returned': 'Asked for corrections in a job', 'job.new': 'Asked again for a job', 'account.deleted': 'Deleted an account', 'password.change': 'Changed own password', 'payment.refund': 'Refunded a payment',
   rate_limited: 'Too many attempts (locked for a while)', 'password.changed': 'Password changed', 'password.reset_requested': 'Asked for a password reset link',
   'sessions.ended': 'Signed out of other browsers', 'passkey.added': 'Added Face ID / fingerprint', 'passkey.removed': 'Removed Face ID / fingerprint',
   'passkey.failed': 'Face ID / fingerprint sign-in refused', csp: 'Page content outside the allowed list', 'form.captcha_failed': 'Security check failed on a form',
 };
 const EXTRA_SECTIONS = [['security', 'Security events'], ['account', 'Account & sign-in'], ['staff', 'Roles & permissions'], ['approvals', 'Approvals'], ['files', 'Files'], ['dashboard', 'Dashboard'], ['settings', 'Settings']];
+const FUNCTIONS = { 'booking-reschedule': 'Moved a booking to another time', 'booking-cancel': 'Cancelled a booking', 'admin-refund': 'Refunded a payment', notify: 'Sent an email', 'change-password': 'Changed own password' };
+/** What an entry says was done, in plain words. */
+export const actionLabel = (r) => LABEL[r.action === 'function' ? '' : r.action] || (r.action === 'function' ? FUNCTIONS[r.entity] || `${r.entity} ${r.detail?.action || ''}`.replace(/[-_]/g, ' ').trim() : r.action.replace(/[._]/g, ' ')).replace(/^./, (c) => c.toUpperCase());
+export const sectionName = (k) => sectionLabel(k);
 const PAGE = 100;
 let people = []; let rows = []; let offset = 0; let more = false;
 const sectionLabel = (k) => (k ? ctx.access?.catalog?.find((c) => c.key === k)?.label || EXTRA_SECTIONS.find(([v]) => v === k)?.[1] || k : '—');
@@ -89,9 +95,16 @@ export async function render() {
   f.addEventListener('change', () => { offset = 0; rows = []; load().catch(showError); });
   $('[data-more]').onclick = () => load().catch(showError);
   $('[data-csv]').onclick = csv;
-  area().addEventListener('click', (e) => { const t = e.target.closest('[data-toggle]'); if (t) t.closest('tr').classList.toggle('is-open'); });
+  area().addEventListener('click', (e) => { const c = e.target.closest('[data-compare]'); if (c) return compare(rows.find((r) => String(r.id) === c.dataset.compare)); const t = e.target.closest('[data-toggle]'); if (t) t.closest('tr').classList.toggle('is-open'); });
   if (p) summary(person).catch(() => {});
   await load();
+}
+
+/** One entry's values, before and after, in full width. */
+function compare(r) {
+  const names = Object.fromEntries(people.map((p) => [p.id, p.full_name || p.email]));
+  dialog({ title: `${actionLabel(r)}${r.detail?.title ? `: ${r.detail.title}` : ''}`, body: `<p class="small muted">${esc(r.actor_name || '')} · ${esc(fmtDateTime(r.created_at))}</p>${diffView(r.old_value, r.new_value ?? {}, { beforeLabel: 'Before', afterLabel: 'After', names, gone: !r.new_value }).html}`, actions: [{ label: 'Close', value: null }] });
+  document.querySelector('dialog.modal:last-of-type')?.classList.add('modal-wide');
 }
 
 function query() {
@@ -120,10 +133,10 @@ async function load() {
   $('[data-log]').innerHTML = table([
     { label: 'When', html: (r) => `<span class="nowrap">${esc(fmtDateTime(r.created_at))}</span>` },
     { label: 'Person', html: (r) => (r.actor ? `<a href="${url('admin/activity.html?person=' + r.actor)}">${esc(r.actor_name || r.actor_email || '—')}</a><div class="small muted">${esc(r.actor_email || '')}${r.actor_type ? ' · ' + esc(typeLabel(r.actor_type)) : ''}</div>` : '<span class="muted">System</span>') },
-    { label: 'Activity', html: (r) => `${r.outcome !== 'ok' ? `<span class="badge sold">${esc(r.outcome === 'denied' ? 'Refused' : 'Failed')}</span> ` : ''}${esc(LABEL[r.action] || r.action)}${r.status ? ` <span class="badge info">${esc(r.status.replace(/_/g, ' '))}</span>` : ''}` },
+    { label: 'Activity', html: (r) => `${r.outcome !== 'ok' ? `<span class="badge sold">${esc(r.outcome === 'denied' ? 'Refused' : 'Failed')}</span> ` : ''}${esc(actionLabel(r))}${r.status ? ` <span class="badge info">${esc(r.status.replace(/_/g, ' '))}</span>` : ''}` },
     { label: 'Section', html: (r) => esc(sectionLabel(r.section)) },
     { label: 'Item', html: item },
-    { label: 'Before → after', html: (r) => changes(r) || (r.detail && Object.keys(r.detail).length ? `<button class="link small" data-toggle>Details</button><pre class="small log-detail">${esc(JSON.stringify(r.detail, null, 2))}</pre>` : '') },
+    { label: 'Before → after', html: (r) => changes(r) + (r.detail?.revision ? `<a class="small" href="${url('admin/approvals.html')}#${esc(r.detail.revision)}">See before and after</a>` : r.old_value ? `<button class="link small" data-compare="${r.id}">See before and after</button>` : '') || (r.detail && Object.keys(r.detail).length ? `<button class="link small" data-toggle>Details</button><pre class="small log-detail">${esc(JSON.stringify(r.detail, null, 2))}</pre>` : '') },
   ], rows, { empty: 'No activity matches these filters.', rowAttr: (r) => `class="log-${esc(r.outcome)}"` });
 }
 
@@ -138,7 +151,7 @@ async function summary(person) {
 
 function csv() {
   const head = ['time', 'name', 'email', 'account type', 'action', 'section', 'item', 'item id', 'old value', 'new value', 'status', 'outcome', 'ip'];
-  const line = (r) => [r.created_at, r.actor_name, r.actor_email, typeLabel(r.actor_type), LABEL[r.action] || r.action, sectionLabel(r.section), r.entity, r.entity_id,
+  const line = (r) => [r.created_at, r.actor_name, r.actor_email, typeLabel(r.actor_type), actionLabel(r), sectionLabel(r.section), r.entity, r.entity_id,
     r.old_value ? JSON.stringify(r.old_value) : '', r.new_value ? JSON.stringify(r.new_value) : '', r.status, r.outcome, r.ip].map((x) => `"${String(x ?? '').replace(/"/g, '""')}"`).join(',');
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([[head.join(','), ...rows.map(line)].join('\n')], { type: 'text/csv' }));

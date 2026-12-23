@@ -132,6 +132,7 @@ final class Completion
             if ($b['teacher_completed_at']) self::raise('The class is already confirmed as completed');
             if (!$b['starts_at'] || new \DateTimeImmutable((string) $b['starts_at'], new \DateTimeZone('UTC')) > new \DateTimeImmutable('now', new \DateTimeZone('UTC'))) self::raise('A class can be confirmed once it has started');
             $note = mb_substr(trim($note), 0, 2000);
+            Activity::watch('bookings', $b['id']);
             Db::run('UPDATE bookings SET teacher_completed_at = UTC_TIMESTAMP(6), teacher_completed_by = ?, completion_note = ? WHERE id = ?', [Ctx::uid(), $note !== '' ? $note : null, $b['id']]);
             $b = Db::find('bookings', 'id', $b['id']);
             $days = self::days();

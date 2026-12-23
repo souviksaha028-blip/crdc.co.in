@@ -248,7 +248,7 @@ final class Search
         $can = fn(string ...$p) => Ctx::isAdmin() || array_reduce($p, fn($c, $x) => $c || Ctx::can($x), false);
         $s = [];
 
-        $s['customers'] = self::src('Customers', $can('customers.view'), 'profiles u', ["u.role = 'customer'", []],
+        $s['customers'] = self::src('Customers', $can('customers.view'), 'profiles u', ["u.role = 'customer' AND u.deleted_at IS NULL", []],
             ['u.full_name', 'u.email', 'u.phone', 'u.first_name', 'u.last_name'], 'COALESCE(u.full_name, u.email)',
             'u.id, u.full_name, u.email, u.created_at',
             fn($r) => self::item($r['full_name'] ?: $r['email'], $r['email'], 'admin/customers.html?id=' . rawurlencode($r['id']), null, 'Customer'));

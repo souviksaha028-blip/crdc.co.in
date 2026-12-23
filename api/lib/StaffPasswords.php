@@ -163,7 +163,7 @@ final class StaffPasswords
         foreach (Db::all("SELECT id FROM profiles WHERE role = 'admin' AND COALESCE(is_active, 1) = 1") as $a) {
             Hooks::notify($a['id'], 'Password change waiting for you', "$name chose a new password $why. It works only after you approve it.", 'admin/people.html');
         }
-        Notify::admin('staff.password_requested', 'Password change waiting for approval: ' . $name, [['Name', $name], ['Email', (string) $p['email']], ['Asked', $why]], 'admin/people.html');
+        Notify::approval('staff.password_requested', 'Password change waiting for approval: ' . $name, [['Name', $name], ['Email', (string) $p['email']], ['Asked', $why]], [], 'admin/people.html', 'Open the Staff directory');
         Notify::user($userId, 'staff.password_requested', 'Your password change is waiting for approval',
             'Your new password will work after the CRDC administrator approves it. Until then your present password stays valid. If you did not ask for this, tell the administrator at once.', null);
     }
