@@ -2592,7 +2592,11 @@ await step('applications: a student needs a checked student ID; a different deci
   st = ok(await iv(nina, 'enter', { id })); assert.equal(st.host, true); ok(await iv(nina, 'admit', { id, user: samId }));
   ok(await iv(nina, 'say', { id, body: 'Team only', team: true })); ok(await iv(sam, 'say', { id, body: 'Good morning' }));
   st = ok(await iv(sam, 'state', { id })); assert.equal(st.me.state, 'in'); assert.ok(!JSON.stringify(st).includes('Team only'), 'team messages stay with the team');
-  if (st.video) { ok(await iv(sam, 'video', { id })); ok(await iv(nina, 'record_ask', { id })); await denied(iv(nina, 'record_start', { id }), 'not before everybody agreed'); ok(await iv(sam, 'consent', { id, yes: true })); ok(await iv(nina, 'record_start', { id })); await denied(iv(nina, 'recordings', { id }), 'recordings are the administrator\'s'); }
+  if (st.video) {
+    ok(await iv(sam, 'video', { id }));   // a free Daily account: video works, recording is refused before anybody is asked
+    const refused = await iv(nina, 'record_ask', { id }); assert.ok(refused.error, 'no recording on a free plan'); assert.equal(ok(await iv(nina, 'state', { id })).rec, 'off');
+    const fs = await import('node:fs'); const f = process.env.CRDC_CONFIG.replace(/config\.php$/, 'razorpay.json'); fs.writeFileSync(f, JSON.stringify({ ...JSON.parse(fs.readFileSync(f, 'utf8')), daily_paid: true }));
+    ok(await iv(nina, 'record_ask', { id })); await denied(iv(nina, 'record_start', { id }), 'not before everybody agreed'); ok(await iv(sam, 'consent', { id, yes: true })); ok(await iv(nina, 'record_start', { id })); await denied(iv(nina, 'recordings', { id }), 'recordings are the administrator\'s'); }
   await denied(iv(sam, 'assess', { id, submit: true, recommendation: 'yes' }), 'the applicant assesses nobody'); ok(await iv(nina, 'assess', { id, submit: true, recommendation: 'yes', comments: 'Careful hand.' }));
   ok(await iv(nina, 'end', { id })); await denied(iv(sam, 'say', { id, body: 'x' }), 'the room is closed');
   assert.ok(!JSON.stringify(ok(await collab(sam, { action: 'mine' }))).includes('Careful hand'), 'the applicant never reads an assessment');

@@ -69,7 +69,8 @@ Net::$fake = function (string $method, string $url, array $headers, ?string $bod
         $db['daily_log'][] = [$method, substr($path, 3), $b];
         $db['daily'] ??= [];
         $r = $ok();
-        if ("$method $path" === 'POST /v1/rooms') $r = ($b['privacy'] ?? '') === 'private' && ($b['properties']['exp'] ?? 0) > time() ? $ok(['name' => $b['name'], 'url' => 'https://crdc.daily.co/' . $b['name']]) : ['status' => 400, 'body' => '{"info":"not private"}'];
+        if (empty($db['daily_paid']) && preg_match('#^POST /v1/rooms(/|$)#', "$method $path") && isset($b['properties']['enable_recording'])) $r = ['status' => 400, 'body' => '{"error":"invalid-request-error","info":"property \'enable_recording\' cannot be set to that value with your current plan"}'];
+        elseif ("$method $path" === 'POST /v1/rooms') $r = ($b['privacy'] ?? '') === 'private' && ($b['properties']['exp'] ?? 0) > time() ? $ok(['name' => $b['name'], 'url' => 'https://crdc.daily.co/' . $b['name']]) : ['status' => 400, 'body' => '{"info":"not private"}'];
         elseif ($path === '/v1/meeting-tokens') $r = $ok(['token' => 'tok-' . $b['properties']['user_id'] . (($b['properties']['is_owner'] ?? false) ? '-owner' : '')]);
         elseif (preg_match('#^/v1/rooms/([\w-]+)/recordings/start$#', $path, $m)) $db['daily'][] = ['id' => 'rec' . bin2hex(random_bytes(4)), 'room_name' => $m[1], 'start_ts' => time(), 'status' => 'finished', 'duration' => 65];
         elseif ("$method $path" === 'GET /v1/recordings') { $l = array_values(array_filter($db['daily'], fn($x) => $x['room_name'] === ($q['room_name'] ?? ''))); $r = $ok(['total_count' => count($l), 'data' => $l]); }

@@ -51,6 +51,8 @@ final class InterviewRoom
             case 'record_ask':
                 if (!Daily::ready($cfg)) Interviews::bad('Recording needs the video service');
                 if ($i['rec'] !== 'off') Interviews::bad('Recording was already asked for');
+                if (!$i['room']) Interviews::bad('Start the video first');
+                Daily::allowRecording($cfg, (string) $i['room']);
                 Db::run('UPDATE collab_room_people SET consent = NULL WHERE interview_id = ?', [$id]);
                 Db::run('UPDATE collab_room_people SET consent = 1 WHERE interview_id = ? AND user_id = ?', [$id, $me]);
                 Db::run("UPDATE collab_interviews SET rec = 'asking' WHERE id = ?", [$id]);

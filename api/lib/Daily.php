@@ -13,6 +13,7 @@ namespace Crdc;
 final class Daily
 {
     private const API = 'https://api.daily.co/v1';
+    private const PLAN = 'DAILY_PLAN';   // Daily answered: not part of the account's plan
 
     public static function ready(array $cfg): bool
     {
@@ -27,6 +28,7 @@ final class Daily
         $out = is_array($out) ? $out : [];
         if ($r['status'] >= 300) {
             error_log('[crdc] daily ' . $method . ' ' . $path . ': ' . $r['status'] . ' ' . mb_substr((string) ($out['info'] ?? $out['error'] ?? ''), 0, 200));
+            if ($r['status'] === 400 && str_contains((string) ($out['info'] ?? ''), 'current plan')) throw new HttpError(409, 'The present Daily plan does not include this', self::PLAN);
             throw new HttpError(502, $r['status'] === 401 ? 'The video service refused the key in the server settings' : 'The video service did not answer as expected. Please try again.', 'P0001');
         }
         return $out;
@@ -35,8 +37,14 @@ final class Daily
     /** A private room that nobody enters without a pass. @return array{name:string,url:string} */
     public static function room(array $cfg, int $until): array
     {
-        $r = self::call($cfg, 'POST', '/rooms', ['name' => 'crdc-' . bin2hex(random_bytes(12)), 'privacy' => 'private', 'properties' => [
-            'exp' => $until, 'eject_at_room_exp' => true, 'max_participants' => 14, 'enable_recording' => 'cloud', 'enable_screenshare' => true, 'enable_chat' => false, 'enable_prejoin_ui' => false, 'enable_knocking' => false]]);
+        $make = fn(array $more) => self::call($cfg, 'POST', '/rooms', ['name' => 'crdc-' . bin2hex(random_bytes(12)), 'privacy' => 'private', 'properties' => $more + [
+            'exp' => $until, 'eject_at_room_exp' => true, 'max_participants' => 14, 'enable_screenshare' => true, 'enable_chat' => false, 'enable_prejoin_ui' => false, 'enable_knocking' => false]]);
+        try {
+            $r = $make(['enable_recording' => 'cloud']);
+        } catch (HttpError $e) {   // a free Daily account has no recording: the interview still gets its video
+            if ($e->errCode !== self::PLAN) throw $e;
+            $r = $make([]);
+        }
         if (empty($r['name']) || empty($r['url'])) throw new HttpError(502, 'The video service did not answer as expected. Please try again.', 'P0001');
         return ['name' => (string) $r['name'], 'url' => (string) $r['url']];
     }
@@ -56,6 +64,16 @@ final class Daily
     public static function close(array $cfg, string $room): void
     {
         self::call($cfg, 'POST', "/rooms/$room", ['properties' => ['exp' => time() + 5, 'eject_at_room_exp' => true]]);
+    }
+
+    /** Asked before anybody is asked to agree: is recording part of the Daily plan? */
+    public static function allowRecording(array $cfg, string $room): void
+    {
+        try {
+            self::call($cfg, 'POST', "/rooms/$room", ['properties' => ['enable_recording' => 'cloud']]);
+        } catch (HttpError $e) {
+            throw $e->errCode === self::PLAN ? new HttpError(409, 'Recording is not part of the present Daily plan. The administrator can add it in the Daily account under Billing. The interview goes on without recording.', 'P0001') : $e;
+        }
     }
 
     public static function record(array $cfg, string $room, bool $on): void
