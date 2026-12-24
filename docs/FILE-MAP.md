@@ -4,7 +4,7 @@ Every file of the website has a **number**. Source files (HTML, CSS, JS…) also
 
 > **Why the numbers are not in the file names:** a website links its pages by file name (`pages/about/about.html`, `css/style.css`…) and Google already knows these addresses. Renaming to `102-about.html` would break every link, the menu, and the address `crdc.co.in/pages/about/about.html`. So the number lives in this map and inside the file instead.
 
-**Total: 248 files, 25.8 MB.** Biggest: the video #803 (8.7 MB) and the docs screenshot #946 (5.7 MB, not part of the live site).
+**Total: 249 files, 29.4 MB.** Biggest: the video #803 (8.7 MB) and the docs screenshot #946 (5.7 MB, not part of the live site).
 
 ## Quick guide — "I want to change…"
 
@@ -221,6 +221,7 @@ Logic used by many pages.
 | **519** | [`js/vendor/LICENSE-supabase.txt`](../js/vendor/LICENSE-supabase.txt) | Licence of #515 |  | 1.0 KB |
 | **520** | [`js/vendor/LICENSE-dompurify.txt`](../js/vendor/LICENSE-dompurify.txt) | Licence of #516 |  | 11.1 KB |
 | **521** | [`js/vendor/tesseract/`](../js/vendor/tesseract/) | Tesseract.js 7.0.0 OCR, self-hosted (library, worker, WebAssembly core, English data; 3rd-party, do not edit) | Used by #538 | 15 MB |
+| **561** | [`js/vendor/pdfjs/`](../js/vendor/pdfjs/) | PDF.js 6.5.438 PDF reader, self-hosted (library, worker, picture decoders, fonts; 3rd-party, do not edit) | Used by #538 | 3.6 MB |
 | **531** | [`js/journal-view.js`](../js/journal-view.js) | Daily Journal on the website: blocks, diary cards, entry layout | Used by journal, entry and home pages, #720 | 6.1 KB |
 | **532** | [`js/pages/clientbooking.js`](../js/pages/clientbooking.js) | Client booking page: confirm & pay, request changes, contact, add to calendar | #136; preview in #728 | 16.0 KB |
 | **533** | [`js/studio.js`](../js/studio.js) | MY STUDIO: enrolment, work editor, preview, history, public profile | #211 | 23.6 KB |
@@ -228,7 +229,7 @@ Logic used by many pages.
 | **535** | [`js/design.js`](../js/design.js) | Draws the saved homepage, Artwork page and Gallery page designs (order, hide, colours, backgrounds, heading wording, custom sections, feeds) | #601, #605, #733 | 22.2 KB |
 | **536** | [`js/uploads.js`](../js/uploads.js) | One upload engine for the whole site: real progress %, Uploads box, error shown, Retry/Cancel on failure | #504, #727 | 6.8 KB |
 | **537** | [`js/billlayout.js`](../js/billlayout.js) | A bill drawn with a bill design: positioned elements on A4, payment QR, pushes elements down when lines overflow | #534, #743, #744 | 15 KB |
-| **538** | [`js/ocr.js`](../js/ocr.js) | Reads text from an uploaded document in the browser (Tesseract) and proposes fields for a person to check | #521, #744 | 6 KB |
+| **538** | [`js/ocr.js`](../js/ocr.js) | Reads text from an uploaded PDF, photo or scan in the browser (PDF.js, Tesseract) and proposes fields for a person to check | #521, #561, #744 | 6 KB |
 | **539** | [`js/taxpick.js`](../js/taxpick.js) | GST treatment, approved HSN/SAC code and rate pickers; code search, GST portal links, unverified Claude suggestions, code review form | #1053 | 15 KB |
 | **540** | [`js/reviews.js`](../js/reviews.js) | Stars, rating summaries, public review lists and the client review form (approved reviews only) | #1056 | 6 KB |
 | **541** | [`js/typography.js`](../js/typography.js) | Website typography: built-in and uploaded fonts, real weights only, roles, pages, devices, cached CSS, preview | #1057 #747 | 13 KB |
@@ -322,7 +323,7 @@ One file per group of public pages.
 | **742** | [`js/admin/collabrequests.js`](../js/admin/collabrequests.js) | Review Artist/Student Collaboration requests; approve, decline, ask for more | #331 #1051 | 6.9 KB |
 | **743** | [`js/admin/billdesigner.js`](../js/admin/billdesigner.js) | GST & Invoice: bill designer (move/resize/style elements, required fields, save, default, print preview) | #1055, #537 | 15 KB |
 | **744** | [`js/admin/billdocs.js`](../js/admin/billdocs.js) | GST & Invoice: documents kept with a bill (upload, OCR review, masked numbers) and document types | #1054, #538 | 15 KB |
-| **745** | [`js/admin/partyfill.js`](../js/admin/partyfill.js) | Fill business or customer details from a GST certificate / PAN photo (read in the browser, checked by a person) | #538; used by #322 settings and bills | 6 KB |
+| **745** | [`js/admin/partyfill.js`](../js/admin/partyfill.js) | Fill business or customer details from a GST certificate / PAN as PDF or photo (read in the browser, checked by a person) | #538; used by #322 settings and bills | 6 KB |
 | **746** | [`js/admin/reviews.js`](../js/admin/reviews.js) | Reviews & ratings: approve, hide, remove, reply; review settings and the Highly rated rule | #332 #1056 | 8 KB |
 | **747** | [`js/admin/fonts.js`](../js/admin/fonts.js) | Fonts & typography: font library, checked uploads, usage checks, typography with live preview, presets, publish | #333 #1057 #541 | 37 KB |
 | **748** | [`js/admin/canvas.js`](../js/admin/canvas.js) | Free-layout editor: drag and resize (mouse, pen, finger, two-finger pinch), snap, align, layers, text, media, link tree, devices, undo | #733 #542 | 46 KB |

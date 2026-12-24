@@ -3,7 +3,7 @@
    CRDC Admin — documents kept with a bill
    - Choose the document type, upload a PDF or picture, optionally type its
      ID / reference number.
-   - Pictures are read in the browser (js/ocr.js, nothing is sent anywhere
+   - PDF files and pictures are read in the browser (js/ocr.js, nothing is sent anywhere
      for this). What was found is shown in a form to check and correct;
      only what the person saves is kept, with their name and the time.
    - Sensitive numbers (PAN…) are masked; "Show" reveals one on purpose and
@@ -108,17 +108,17 @@ function docForm(billId, doc, done) {
       file = e.target.files[0] || null;
       const box = $('[data-ocr]', d); box.innerHTML = '';
       if (!file) return;
-      const { canRead, readText, extractFields } = await import('../ocr.js');
-      if (!canRead(file)) { box.innerHTML = '<p class="small muted">Details are read automatically from photos and scans (JPG, PNG, WebP). For a PDF, type them below.</p>'; return; }
+      const { canRead, readText, readBoth, extractFields } = await import('../ocr.js');
+      if (!canRead(file)) { box.innerHTML = '<p class="small muted">Details are read automatically from PDF, JPG, PNG and WebP files. Type them below for this one.</p>'; return; }
       box.innerHTML = '<p class="small"><span data-ocr-msg>Reading the document in your browser…</span> <progress max="1" value="0" data-ocr-p></progress></p>';
       try {
-        const { text, confidence } = await readText(file, (p) => { const pr = $('[data-ocr-p]', d); if (pr) pr.value = p; });
-        const r = extractFields(text); found = r.fields;
+        const chosen = file; const got = await readText(file, (p) => { const pr = $('[data-ocr-p]', d); if (pr) pr.value = p; });
+        const { text, confidence, more } = got; if (file !== chosen) return; const r = readBoth(extractFields, got); found = r.fields;
         const n = Object.keys(found).length;
         for (const [k, val] of Object.entries(found)) { const inp = d.querySelector(`[name="x_${k}"]`); if (inp && !inp.value) { inp.value = val; inp.classList.add('ocr-found'); } }
         if (!$('[name=reference]', d).value) { const ref = found.pan || found.gstin || found.number; if (ref) { $('[name=reference]', d).value = ref; $('[name=reference]', d).classList.add('ocr-found'); } }
         d.querySelector('[name=checked]').checked = false;
-        box.innerHTML = `<div class="notice small">${n ? `<p><strong>${n} detail${n > 1 ? 's' : ''} found</strong> (highlighted below, recognition confidence ${confidence}%). Check each one against the document and correct it before saving. Nothing is saved until you do.</p>` : '<p>No details could be read. Type them below if they are needed.</p>'}
+        box.innerHTML = `<div class="notice small">${n ? `<p><strong>${n} detail${n > 1 ? 's' : ''} found</strong> (highlighted below${confidence ? `, recognition confidence ${confidence}%` : ''}${more ? `, from the first ${more} pages` : ''}). Check each one against the document and correct it before saving. Nothing is saved until you do.</p>` : '<p>No details could be read. Type them below if they are needed.</p>'}
           ${r.notes.map((x) => `<p class="warn-text">${esc(x)}</p>`).join('')}<details class="mt-05"><summary>Text read from the document</summary><pre class="ocr-text">${esc(text.slice(0, 4000))}</pre></details></div>`;
       } catch (err) { box.innerHTML = `<p class="small warn-text">The document could not be read automatically (${esc(err.message || 'error')}). Type the details below.</p>`; }
     });

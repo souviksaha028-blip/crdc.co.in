@@ -1,0 +1,6 @@
+# Self-hosted PDF reader (PDF.js 6.5.438, Apache-2.0) for reading documents in the browser. Cached for a month.
+AddType application/wasm .wasm
+<IfModule mod_expires.c>
+  ExpiresActive On
+  ExpiresDefault "access plus 1 month"
+</IfModule>
