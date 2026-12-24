@@ -121,7 +121,7 @@ final class Access
             'approve' => 'Review input tax credit: mark a bill’s GST eligible or not eligible',
             'export' => 'Download the registers, GST summary, accountant report and the GSTR-1 file',
         ], 'Work'],
-        'jobs' => ['Job Orders', 'Work given to staff, teachers, collaborators and students, with its last day and progress. Everybody sees and answers the job orders given to them without any permission. Giving and checking are separate: finished work is checked first by somebody with the check permission, and then goes to the administrator, who alone gives the final approval.', [
+        'jobs' => ['Job Orders', 'Work given to staff, teachers, collaborators and students, with its last day and progress. Everybody sees and answers the job orders given to them without any permission. Giving and checking are separate: finished work is checked first by somebody with the check permission, and then goes to the administrator for the final approval. Whoever gives job orders can be allowed to approve the work for their own ones. Publishing stays with the administrator.', [
             'view' => 'See every job order, not only their own',
             'give_staff' => 'Give job orders to staff and employees',
             'give_teachers' => 'Give job orders to teachers',
@@ -129,6 +129,7 @@ final class Access
             'give_students' => 'Give job orders to students',
             'change' => 'Change the job orders they gave, and ask somebody again',
             'cancel' => 'Cancel the job orders they gave',
+            'approve' => 'Approve, send back or reject the work for the job orders they gave (never their own work; nothing goes on the website by it)',
             'check' => 'Check finished work: pass it to the administrator, ask for corrections, or reject it',
             'manage' => 'Change and cancel job orders that others gave',
         ], 'Work'],
@@ -242,7 +243,7 @@ final class Access
     private const FULL_ONLY = ['content.edit_all', 'content.delete', 'content.categories', 'research.edit_all', 'research.delete', 'research.settings',
         'bookings.cancel', 'bookings.settings', 'bookings.links', 'journal.edit_all', 'journal.categories',
         'media.edit_original', 'media.edit_all', 'media.delete', 'calendar.delete', 'calendar.settings', 'requests.quote_approve', 'requests.receipts', 'requests.delete',
-        'artworks.delete', 'artworks.price', 'artworks.taxonomy', 'collaborators.professions', 'collaborators.delete', 'students.delete', 'orders.cancel', 'billing.issue', 'billing.tax', 'billing.design', 'finance.approve', 'finance.export', 'reviews.moderate', 'fonts.manage', 'jobs.check', 'jobs.manage'];
+        'artworks.delete', 'artworks.price', 'artworks.taxonomy', 'collaborators.professions', 'collaborators.delete', 'students.delete', 'orders.cancel', 'billing.issue', 'billing.tax', 'billing.design', 'finance.approve', 'finance.export', 'reviews.moderate', 'fonts.manage', 'jobs.approve', 'jobs.check', 'jobs.manage'];
 
     public static function level(string $token): string
     {

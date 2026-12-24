@@ -900,8 +900,8 @@ function actions() {
     box.innerHTML = '<button type="button" class="btn small gold" data-publish>Publish</button>';
     more.innerHTML = `${PREVIEW_BTN}<button type="button" class="btn small ghost" data-save-now title="Save the draft now (Ctrl+S). It is also saved by itself while you work.">Save draft</button><button type="button" class="btn small ghost" data-reset title="Throw the draft away and go back to the published page">Back to live</button>`;
   } else {
-    box.innerHTML = `<button type="button" class="btn small gold" data-more-open>${S.rev?.status === 'pending' ? 'Submitted' : 'Submit…'}</button>`;
-    more.innerHTML = `<div class="draft-actions" data-draftbox>${PREVIEW_BTN}${S.rev?.status === 'pending' ? '' : '<button type="button" class="btn small ghost" data-save-draft>Save draft</button>'}${draftButtons(S.rev)}${S.restored && !S.conflict ? '<button type="button" class="btn small ghost" data-drop-local>Throw my changes away</button>' : ''}</div>`;
+    box.innerHTML = `<button type="button" class="btn small gold" data-more-open>${S.rev?.status === 'pending' ? 'Submitted' : '<span class="st-wide">Save &amp; submit for review…</span><span class="st-narrow">Submit…</span>'}</button>`;
+    more.innerHTML = `<div class="draft-actions" data-draftbox>${PREVIEW_BTN}${S.rev?.status === 'pending' ? '' : '<button type="button" class="btn small ghost" data-save-draft>Save draft</button>'}${draftButtons(S.rev, { preview: false })}${S.restored && !S.conflict ? '<button type="button" class="btn small ghost" data-drop-local>Throw my changes away</button>' : ''}</div>`;
   }
   if (usesDrafts() && !S.reviewing && canEdit() && !S.saved) {
     const save = wireDraft($('[data-draftbox]'), {

@@ -149,7 +149,7 @@ async function editor(id, rev = null) {
         ${id && rec.status === 'published' ? `<a class="btn ghost small" href="${url('post.html?slug=' + encodeURIComponent(rec.slug))}" target="_blank">View on website</a>` : ''}
         ${!staff && id && !reviewing ? '<button type="button" class="btn ghost small" data-history>Version history</button>' : ''}
         ${editable ? `<button type="button" class="btn small" data-save>${staff ? 'Save draft' : reviewing ? 'Save corrections' : 'Save'}</button>` : ''}
-        ${staff ? (editable || rev?.status === 'pending' ? draftButtons(rev).replace('data-draft-submit', can('submit') ? 'data-draft-submit' : 'data-draft-submit disabled title="Ask the administrator for the Submit for approval permission"') : '') : ''}
+        ${staff ? (editable || rev?.status === 'pending' ? draftButtons(rev, { preview: false }).replace('data-draft-submit', can('submit') ? 'data-draft-submit' : 'data-draft-submit disabled title="Ask the administrator for the Submit for approval permission"') : '') : ''}
         ${reviewing ? '<button type="button" class="btn small gold" data-approve>Approve & publish</button>' : ''}
       </div>
     </aside></div>`;

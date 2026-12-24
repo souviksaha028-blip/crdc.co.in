@@ -20,8 +20,8 @@ const SETTING_PAGES = { 'page:home': 'index.html', 'page:about': 'about.html', '
   site: 'contact.html', theme: 'index.html', footer: 'index.html', typography: 'index.html' };
 const NEW_ID = '00000000-0000-4000-8000-000000000001';
 /* The widths the Design Studio draws its three screens at. */
-const WIDTHS = { desk: 1366, tablet: 834, phone: 390 };
-const SCREEN = { desk: 'Computer', tablet: 'Tablet', phone: 'Phone' };
+export const WIDTHS = { desk: 1366, tablet: 834, phone: 390 };
+export const SCREEN = { desk: 'Computer', tablet: 'Tablet', phone: 'Phone' };
 
 /** The website page that shows an item, or null when no page does (bill settings, imports). */
 export function pageOf(kind, target, row) {
@@ -51,18 +51,57 @@ function shown(kind, target, row) {
   return r;
 }
 
+/** The website page that shows each side of a change (null: it does not exist on that side, or no page shows it). */
+export function filesOf(c) {
+  const setting = c.kind === 'site_settings';   // a page exists with its standard look and words before anything is saved for it
+  return { before: c.before || setting ? pageOf(c.kind, c.target, c.before) : null, after: c.after || setting ? pageOf(c.kind, c.target, c.after) : null };
+}
+
+/** Open one side's page in a frame, which put() places in the document. Resolves with the page's document once it has finished drawing. */
+export function drawPage(c, side, file, put) {
+  return new Promise((done) => {
+    const key = `${side}-${Math.random().toString(36).slice(2)}`;
+    const item = (window.crdcCompare ||= {})[key] = { kind: c.kind, target: c.kind === 'site_settings' ? c.target : c.target || NEW_ID, row: shown(c.kind, c.target, c[side]) };
+    const f = document.createElement('iframe'); f.title = side === 'before' ? 'The page before the change' : 'The page after the change';
+    const [path, hash] = file.split('#'); f.src = `${url(path)}${path.includes('?') ? '&' : '?'}compare=${key}${hash ? `#${hash}` : ''}`;
+    put(f);
+    let last = ''; let calm = 0; const t0 = Date.now();
+    const tick = setInterval(() => {
+      if (!f.isConnected) { clearInterval(tick); return done(null); }
+      let d = null; try { d = f.contentDocument; } catch { /* not ready */ }
+      // Drawn, nothing under way (js/compareframe.js), its stylesheets there; then calm for a second.
+      const m = d?.querySelector('#main'); const now = m && d.readyState === 'complete' && item.drawn && !item.busy && [...d.querySelectorAll('link[rel="stylesheet"]')].every((l) => l.sheet) ? `${m.innerText.length}|${m.querySelectorAll('img,video,section').length}|${m.scrollHeight}` : '';
+      // Every picture is fetched, also those further down, so that the two pages keep their length while the changes are looked at.
+      const pics = now ? [...d.images] : []; pics.forEach((x) => { if (x.loading === 'lazy') x.loading = 'eager'; });
+      if (pics.some((x) => !x.complete) && Date.now() - t0 < 12000) { last = ''; calm = 0; return; }
+      calm = now && now === last ? calm + 1 : 0; last = now;
+      if (calm >= 4 || Date.now() - t0 > 40000) { clearInterval(tick); delete window.crdcCompare[key]; done(m ? d : null); }
+    }, 250);
+  });
+}
+
+/** Links and forms do nothing in here; pictures and texts that slide in are shown at once. */
+export function quiet(d) {
+  d.addEventListener('click', (e) => { if (e.target.closest('a, button, form, [data-lightbox]')) { e.preventDefault(); e.stopPropagation(); } }, true);
+  d.addEventListener('submit', (e) => e.preventDefault(), true);
+  const s = d.createElement('style');
+  s.textContent = '.reveal,.reveal-line,[data-reveal]{opacity:1!important;transform:none!important;transition:none!important}[data-cmp-mark]{outline:4px solid #c08a1e!important;outline-offset:4px}img[data-cmp-mark],video[data-cmp-mark]{outline-offset:-4px!important}[data-cmp-on]:is(img,video){outline-offset:-7px!important}[data-cmp-mark=add]{outline-color:#1f8a5f!important;background-color:rgba(31,138,95,.14)}[data-cmp-mark=del]{outline-color:#c0392b!important;background-color:rgba(192,57,43,.12)}[data-cmp-on]{outline-width:7px!important}cmp-edge{position:absolute;inset:0;z-index:99;border:6px solid #c08a1e;pointer-events:none}[data-cmp-on]>cmp-edge{border-width:10px}';
+  d.head.append(s); d.querySelectorAll('.reveal,.reveal-line,[data-reveal]').forEach((x) => x.classList.add('is-in'));
+}
+
 /**
  * The view for one change. c: { kind, target, before, after, names, beforeLabel, afterLabel } (before or after null: it does not exist).
- * Returns { html, count, wire(root) }.
+ * Returns { html, count, wire(root) }. preview: only the page as it would be, for whoever is still working on it.
  */
 export function compareView(c) {
   const diff = diffView(c.before, c.after ?? {}, { beforeLabel: 'Before', afterLabel: 'After', names: c.names, gone: c.after === null });
-  const setting = c.kind === 'site_settings';   // a page exists with its standard look and words before anything is saved for it
-  const files = { before: c.before || setting ? pageOf(c.kind, c.target, c.before) : null, after: c.after || setting ? pageOf(c.kind, c.target, c.after) : null };
+  const files = filesOf(c); if (c.preview) files.before = null;
   const visual = files.before || files.after;
   const design = c.kind === 'site_settings' && /^design:/.test(c.target || '');
   const pane = (side, title, none) => `<figure class="cmp-pane is-${side}" data-side="${side}"><figcaption><strong>${side === 'before' ? 'Before' : 'After'}</strong> <span>${esc(title)}</span></figcaption>
     <div class="cmp-box" data-box>${files[side] ? '<p class="cmp-note">Loading the page…</p>' : `<p class="cmp-note">${esc(none)}</p>`}</div></figure>`;
+  if (c.preview) return { count: 0, html: `<section class="cmp" data-cmp data-on="after">${visual ? `<div class="cmp-bar"><div class="cmp-set" role="group" aria-label="Screen">${Object.entries(SCREEN).map(([k, l]) => `<button type="button" data-cmp-w="${k}">${l}</button>`).join('')}</div><span class="small muted" data-cmp-n role="status"></span></div>
+    <div class="cmp-panes is-one">${pane('after', 'as it would look')}</div>` : `<p class="notice">This has no page of its own on the website. These are the values you filled in:</p>${diffView({}, c.after ?? {}, { beforeLabel: 'Before', afterLabel: 'Filled in', names: c.names }).html}`}</section>`, wire: (root) => { if (visual) wire($('[data-cmp]', root), c, files, false); } };
   const html = `<section class="cmp" data-cmp data-on="after">
     ${visual ? `<div class="cmp-bar">
       <div class="cmp-set cmp-sides" role="group" aria-label="Which page"><button type="button" data-cmp-side="before">Before</button><button type="button" data-cmp-side="after" class="is-on">After</button></div>
@@ -84,47 +123,21 @@ function wire(root, c, files, design) {
   const say = (t) => { $('[data-cmp-n]', root).textContent = t; };
   const fit = () => { for (const [side, f] of Object.entries(S.frames)) { const b = box(side); const k = Math.min(1, b.clientWidth / WIDTHS[S.w]); if (!b.clientWidth) continue; f.style.width = `${WIDTHS[S.w]}px`; f.style.height = `${Math.ceil(b.clientHeight / k)}px`; f.style.transform = `scale(${k})`; f.style.left = `${Math.max(0, (b.clientWidth - WIDTHS[S.w] * k) / 2)}px`; } };
 
-  /** Open one side's page; resolves with its document once the page has finished drawing. */
-  const open = (side) => new Promise((done) => {
-    const key = `${side}-${Math.random().toString(36).slice(2)}`;
-    const item = (window.crdcCompare ||= {})[key] = { kind: c.kind, target: c.kind === 'site_settings' ? c.target : c.target || NEW_ID, row: shown(c.kind, c.target, c[side]) };
-    const f = document.createElement('iframe'); f.title = side === 'before' ? 'The page before the change' : 'The page after the change';
-    const [path, hash] = files[side].split('#'); f.src = `${url(path)}${path.includes('?') ? '&' : '?'}compare=${key}${hash ? `#${hash}` : ''}`;
-    box(side).replaceChildren(f); S.frames[side] = f; fit();
-    let last = ''; let calm = 0; const t0 = Date.now();
-    const tick = setInterval(() => {
-      if (!f.isConnected) { clearInterval(tick); return done(null); }
-      let d = null; try { d = f.contentDocument; } catch { /* not ready */ }
-      // Drawn, nothing under way (js/compareframe.js), its stylesheets there; then calm for a second.
-      const m = d?.querySelector('#main'); const now = m && d.readyState === 'complete' && item.drawn && !item.busy && [...d.querySelectorAll('link[rel="stylesheet"]')].every((l) => l.sheet) ? `${m.innerText.length}|${m.querySelectorAll('img,video,section').length}|${m.scrollHeight}` : '';
-      // Every picture is fetched, also those further down, so that the two pages keep their length while the changes are looked at.
-      const pics = now ? [...d.images] : []; pics.forEach((x) => { if (x.loading === 'lazy') x.loading = 'eager'; });
-      if (pics.some((x) => !x.complete) && Date.now() - t0 < 12000) { last = ''; calm = 0; return; }
-      calm = now && now === last ? calm + 1 : 0; last = now;
-      if (calm >= 4 || Date.now() - t0 > 40000) { clearInterval(tick); delete window.crdcCompare[key]; done(m ? d : null); }
-    }, 250);
-  });
+  const open = (side) => drawPage(c, side, files[side], (f) => { box(side).replaceChildren(f); S.frames[side] = f; fit(); });
 
   async function draw() {
-    const run = ++S.run; S.at = -1; S.stops = []; S.frames = {}; say('Looking for changes…'); $('[data-cmp-what]', root).hidden = true; $$('[data-cmp-go]', root).forEach((b) => (b.disabled = true));
+    const run = ++S.run; S.at = -1; S.stops = []; S.frames = {}; say(c.preview ? 'Loading…' : 'Looking for changes…'); if (!c.preview) $('[data-cmp-what]', root).hidden = true; $$('[data-cmp-go]', root).forEach((b) => (b.disabled = true));
     $$('[data-cmp-w]', root).forEach((b) => b.classList.toggle('is-on', b.dataset.cmpW === S.w));
     const [a, b] = await Promise.all(['before', 'after'].map((s) => (files[s] ? open(s) : null)));
     if (run !== S.run || !root.isConnected) return;
     for (const d of [a, b]) if (d) quiet(d);
+    if (c.preview) return say(b ? '' : 'The page could not be shown');
     if (a && b) S.stops = mark(a, b, styles, touched, S.w);
     follow(a, b);
     // Changed only for another screen (a phone, for example): show that one.
     const other = a && b && !S.stops.length && !S.chosen && Object.keys(WIDTHS).find((w) => w !== S.w && touched.some((t) => t.on.includes(w)));
     if (other) { S.chosen = true; S.w = other; return draw(); }
     if (S.stops.length) { $$('[data-cmp-go]', root).forEach((x) => (x.disabled = false)); go(1, false); } else say(a && b ? 'No difference to see on this page' : a || b ? (a ? 'It will be taken away' : 'All of this is new') : 'The page could not be shown');
-  }
-  /** Links and forms do nothing in here; pictures and texts that slide in are shown at once. */
-  function quiet(d) {
-    d.addEventListener('click', (e) => { if (e.target.closest('a, button, form, [data-lightbox]')) { e.preventDefault(); e.stopPropagation(); } }, true);
-    d.addEventListener('submit', (e) => e.preventDefault(), true);
-    const s = d.createElement('style');
-    s.textContent = '.reveal,.reveal-line,[data-reveal]{opacity:1!important;transform:none!important;transition:none!important}[data-cmp-mark]{outline:4px solid #c08a1e!important;outline-offset:4px}img[data-cmp-mark],video[data-cmp-mark]{outline-offset:-4px!important}[data-cmp-on]:is(img,video){outline-offset:-7px!important}[data-cmp-mark=add]{outline-color:#1f8a5f!important;background-color:rgba(31,138,95,.14)}[data-cmp-mark=del]{outline-color:#c0392b!important;background-color:rgba(192,57,43,.12)}[data-cmp-on]{outline-width:7px!important}cmp-edge{position:absolute;inset:0;z-index:99;border:6px solid #c08a1e;pointer-events:none}[data-cmp-on]>cmp-edge{border-width:10px}';
-    d.head.append(s); d.querySelectorAll('.reveal,.reveal-line,[data-reveal]').forEach((x) => x.classList.add('is-in'));
   }
   let lead = null; let leadTimer = 0;
   /** The two pages scroll together, by how far down each is. */

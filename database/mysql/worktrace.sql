@@ -33,6 +33,8 @@ CREATE TABLE IF NOT EXISTS submission_versions (
   decider_name VARCHAR(200) NULL,
   decided_at   DATETIME(6)  NULL,
   feedback     TEXT         NULL,
+  review_key   CHAR(24)     NULL,                            -- the address of its review page (jobreview.sql)
+  UNIQUE KEY submission_versions_key_uq (review_key),
   UNIQUE KEY submission_versions_round_uq (revision_id, round),
   KEY submission_versions_job_idx (job_id),
   CONSTRAINT submission_versions_rev_fk FOREIGN KEY (revision_id) REFERENCES content_revisions(id) ON DELETE CASCADE

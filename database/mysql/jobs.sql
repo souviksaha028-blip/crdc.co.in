@@ -16,6 +16,11 @@ CREATE TABLE IF NOT EXISTS job_orders (
   cancelled_at DATETIME(6)     NULL,
   group_id     CHAR(36)        NULL,                             -- the group that does it (team_chats)
   request_id   CHAR(36)        NULL,                             -- the project it belongs to (requests)
+  deleted_at   DATETIME(6)     NULL,                             -- deleted by the administrator: only they still see it, and can restore it
+  deleted_by   CHAR(36)        NULL,
+  deleter_name VARCHAR(200)    NULL,
+  delete_reason TEXT           NULL,
+  deleted_status VARCHAR(24)   NULL,                             -- the status it had (job_status_log)
   KEY job_orders_group_idx (group_id),
   KEY job_orders_due_idx (due_on),
   KEY job_orders_creator_idx (created_by),

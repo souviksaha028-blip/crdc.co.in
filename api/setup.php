@@ -633,6 +633,12 @@ try {
         $pdo->exec("ALTER TABLE content_revisions ADD CONSTRAINT content_revisions_status_chk CHECK (status IN ('draft', 'pending', 'changes_requested', 'rejected', 'accepted', 'stored', 'approved', 'admin_draft', 'withdrawn', 'discarded'))");
     }
     $pdo->exec((string) file_get_contents(dirname(__DIR__) . '/database/mysql/worktrace.sql'));
+    // Review pages, withdrawals, deleted job orders and history entries.
+    $hadReview = $hasCol('submission_versions', 'review_key');
+    if (!$hadReview) $pdo->exec('ALTER TABLE submission_versions ADD COLUMN review_key CHAR(24) NULL, ADD UNIQUE KEY submission_versions_key_uq (review_key)');
+    if (!$hasCol('job_orders', 'deleted_at')) $pdo->exec('ALTER TABLE job_orders ADD COLUMN deleted_at DATETIME(6) NULL, ADD COLUMN deleted_by CHAR(36) NULL, ADD COLUMN deleter_name VARCHAR(200) NULL, ADD COLUMN delete_reason TEXT NULL, ADD COLUMN deleted_status VARCHAR(24) NULL');
+    $pdo->exec((string) file_get_contents(dirname(__DIR__) . '/database/mysql/jobreview.sql'));
+    if (!$hadReview) $say('database upgraded: review pages, withdrawal requests, deleted job orders, status history');
     if (!$hadTrace) {
         // What was submitted before keeps its present state as the first submitted version.
         $pdo->exec("INSERT INTO submission_versions (revision_id, round, base, data, comment, person_id, person_name, submitted_at, decision, decided_by, decider_name, decided_at, feedback)

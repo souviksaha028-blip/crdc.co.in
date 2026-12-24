@@ -35,7 +35,7 @@ final class Trace
         $admin = fn(\Closure $f) => Ctx::isAdmin() ? $f() : throw new HttpError(403, 'Only the administrator can open this', '42501');
         Http::send(match ((string) ($b['action'] ?? '')) {
             'options' => self::options($me, $id),
-            'person' => self::history($me, $id === '' ? $me : $id, (string) ($b['job'] ?? '')),
+            'person' => self::history($me, $id === '' ? $me : $id, (string) ($b['job'] ?? ''), ($b['deleted'] ?? false) === true),
             'submission' => self::submission($me, $id, (int) ($b['round'] ?? 0)),
             'task' => self::task($me, (int) $id, $b),
             'link' => self::relink($me, $id, $b),
@@ -43,7 +43,14 @@ final class Trace
             'drafts' => $admin(fn() => ['drafts' => self::drafts($b)]),
             'draft' => $admin(fn() => self::draft($id)),
             'draft_restore' => $admin(fn() => self::draftRestore($id, (int) ($b['version'] ?? 0))),
-            'draft_remove' => $admin(fn() => self::draftRemove($id, ($b['back'] ?? false) === true)),
+            'draft_remove' => $admin(fn() => self::draftRemove($id, ($b['back'] ?? false) === true, self::text($b['text'] ?? null, 1000))),
+            'history_delete' => JobRecord::hide($me, $b),
+            'history_restore' => JobRecord::hide($me, $b, true),
+            'review_open' => WorkReview::open($me, $id),
+            'review_compare' => WorkReview::judge($me, $id, $b),
+            'review_comment' => WorkReview::comment($me, $id, $b),
+            'review_decide' => WorkReview::decide($me, $id, $b),
+            'review_shots' => WorkReview::keepShots($me, $id, $b),
             default => throw new HttpError(400, 'Unknown action'),
         });
     }
@@ -96,11 +103,13 @@ final class Trace
     /** The job orders a person can send work for (their own, still open), with what those ask of them. $revision: what it is linked to now. */
     private static function options(string $me, string $revision): array
     {
-        $jobs = Db::all("SELECT j.id, j.no, j.title, j.group_id FROM job_people p JOIN job_orders j ON j.id = p.job_id WHERE p.user_id = ? AND j.cancelled_at IS NULL AND p.status IN ('new', 'accepted', 'in_progress', 'returned', 'done') ORDER BY j.no DESC LIMIT 100", [$me]);
-        $out = array_map(fn($j) => ['id' => $j['id'], 'code' => Jobs::code($j), 'title' => $j['title'], 'group' => self::group($j['group_id']),
+        $jobs = Db::all("SELECT j.id, j.no, j.title, j.group_id, j.details FROM job_people p JOIN job_orders j ON j.id = p.job_id WHERE p.user_id = ? AND j.cancelled_at IS NULL AND j.deleted_at IS NULL AND p.status IN ('new', 'accepted', 'in_progress', 'returned', 'done') ORDER BY j.no DESC LIMIT 100", [$me]);
+        $out = array_map(fn($j) => ['id' => $j['id'], 'code' => Jobs::code($j), 'title' => $j['title'], 'group' => self::group($j['group_id']), 'asks' => array_map(fn($a) => ['ref' => $a[0], 'text' => $a[1]], WorkReview::instructions($j, $me)),
             'tasks' => array_map(fn($t) => ['id' => (int) $t['id'], 'text' => $t['body']], Db::all('SELECT id, body FROM job_tasks WHERE job_id = ? AND (person_id IS NULL OR person_id = ?) ORDER BY sort, id', [$j['id'], $me]))], $jobs);
         $r = Db::isUuid($revision) ? Db::one('SELECT job_id, extra FROM content_revisions WHERE id = ? AND author_id = ?', [$revision, $me]) : null;
-        return ['jobs' => $out, 'now' => $r ? ['job_id' => $r['job_id'], 'extra' => $r['extra'], 'tasks' => self::tasksOf($revision)] : null];
+        return ['jobs' => $out, 'now' => $r ? ['job_id' => $r['job_id'], 'extra' => $r['extra'], 'tasks' => self::tasksOf($revision),
+            // what they said about each line the last time, and what the reviewer answered
+            'said' => Db::all("SELECT i.ref, i.said AS how, i.said_text AS text, i.verdict, i.comment FROM review_items i WHERE i.kind = 'asked' AND i.version_id = (SELECT MAX(id) FROM submission_versions WHERE revision_id = ?)", [$revision])] : null];
     }
 
     /** @return int[] */
@@ -120,6 +129,7 @@ final class Trace
                 $j = Db::isUuid($job) ? Db::one('SELECT * FROM job_orders WHERE id = ?', [$job]) : null;
                 if (!$j || !(Db::value('SELECT 1 FROM job_people WHERE job_id = ? AND user_id = ?', [$job, $rev['author_id']]) || $j['created_by'] === $rev['author_id'])) throw new HttpError(400, 'Choose a job order that was given to this person');
                 if ($j['cancelled_at'] !== null && $job !== ($rev['job_id'] ?? null)) throw new HttpError(409, 'This job order is cancelled');
+                if ($j['deleted_at'] !== null) throw new HttpError(409, 'This job order was deleted by the administrator');
             }
             // The group counts only when the person belongs to it.
             $group = $j && $j['group_id'] !== null && Db::value('SELECT 1 FROM team_chat_members WHERE chat_id = ? AND user_id = ? AND member = 1', [$j['group_id'], $rev['author_id']]) ? $j['group_id'] : null;
@@ -144,20 +154,28 @@ final class Trace
             if ($r['job_id'] === null || !Jobs::sees($r['job_id'], $me) || $r['author_id'] === $me) throw new HttpError(403, 'Only the administrator, or the person who gave the job order, can change this');
             $b = array_intersect_key($b, ['tasks' => 1]);
         }
-        Db::tx(fn() => self::link($r, array_intersect_key($b, $r['kind'] === 'job' ? ['tasks' => 1] : ['tasks' => 1, 'job_id' => 1])));
+        Db::tx(function () use ($r, $b, $id) {
+            self::link($r, array_intersect_key($b, $r['kind'] === 'job' ? ['tasks' => 1] : ['tasks' => 1, 'job_id' => 1]));
+            // What was sent already goes to the other job order with it, and is compared with what that one asks.
+            Db::run('UPDATE submission_versions v JOIN content_revisions x ON x.id = v.revision_id SET v.job_id = x.job_id, v.group_id = x.group_id, v.request_id = x.request_id WHERE v.revision_id = ?', [$id]);
+            WorkReview::again($id);
+            $now = Db::value('SELECT job_id FROM content_revisions WHERE id = ?', [$id]);
+            foreach (array_unique(array_filter([$r['job_id'], $now])) as $job) JobRecord::touch($job, $r['author_id'], [], null, $id);
+        });
         Activity::log(['action' => 'trace.link', 'section' => 'approvals', 'entity' => 'content_revisions', 'entity_id' => $id, 'detail' => ['title' => $r['title'], 'code' => self::code('sub', $r['no'])]]);
         return self::submission($me, $id, 0);
     }
 
     // =============================================== submitted versions ==
     /** Keep what was just submitted. Called by Review::submit() and for work handed in in a job order, inside their transaction. */
-    public static function snapshot(string $revision, mixed $base, array $places): void
+    public static function snapshot(string $revision, mixed $base, array $places, mixed $answers = null): void
     {
         $r = Db::one('SELECT * FROM content_revisions WHERE id = ?', [$revision]);
         $round = (int) $r['round'] + 1;
         Db::run('INSERT INTO submission_versions (revision_id, round, base, data, places, comment, extra, job_id, group_id, request_id, person_id, person_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
             [$revision, $round, self::json($base), $r['data'], self::json($places), $r['author_comment'], $r['extra'], $r['job_id'], $r['group_id'], $r['request_id'], $r['author_id'], self::name($r['author_id'])]);
         Db::run('UPDATE content_revisions SET round = ?, opened_at = NULL, opened_by = NULL, updated_at = updated_at WHERE id = ?', [$round, $revision]);
+        WorkReview::build($revision, $answers);   // its review page: instructions against the work
     }
 
     /** What was decided about the version submitted last. Publishing something that was approved before leaves that approval as it is. */
@@ -255,17 +273,17 @@ final class Trace
     }
 
     /** One submission with one of its versions: for its author, the administrator, and those who look after its job order. */
-    private static function submission(string $me, string $id, int $round): array
+    public static function submission(string $me, string $id, int $round): array
     {
         $r = Db::isUuid($id) ? Db::one('SELECT * FROM content_revisions WHERE id = ?', [$id]) : null;
-        if (!$r || !(Ctx::isAdmin() || $r['author_id'] === $me || ($r['job_id'] !== null && $r['status'] !== 'draft' && Jobs::sees($r['job_id'], $me)))) throw new HttpError(404, 'This submission was not found');
+        if (!$r || (!Ctx::isAdmin() && Jobs::gone($r['job_id'])) || !(Ctx::isAdmin() || $r['author_id'] === $me || ($r['job_id'] !== null && $r['status'] !== 'draft' && Jobs::sees($r['job_id'], $me)))) throw new HttpError(404, 'This submission was not found');
         $v = Db::one('SELECT * FROM submission_versions WHERE revision_id = ?' . ($round ? ' AND round = ' . $round : '') . ' ORDER BY round DESC LIMIT 1', [$id]);
         $base = json_decode((string) ($v['base'] ?? 'null'), true);
         $data = $v ? json_decode((string) ($v['data'] ?? 'null'), true) : json_decode((string) ($r['data'] ?? 'null'), true);
         if ($r['kind'] === 'job' && is_array($data)) $data['files'] = Jobs::links($data['files'] ?? []);
         elseif ($r['kind'] !== 'site_settings' && is_array($base) && is_array($data)) $data += $base;
         return ['submission' => ['id' => $r['id'], 'kind' => $r['kind'], 'target_id' => $r['target_id'], 'section' => $r['section'], 'op' => $r['op'], 'title' => $r['title'], 'status' => $r['status'], 'comment' => $r['author_comment'], 'feedback' => $r['admin_feedback'],
-                'collection' => is_array($data) ? ($data['collection'] ?? $base['collection'] ?? null) : null, 'mine' => $r['author_id'] === $me, 'round' => $v ? (int) $v['round'] : 0] + self::of($r),
+                'collection' => is_array($data) ? ($data['collection'] ?? $base['collection'] ?? null) : null, 'mine' => $r['author_id'] === $me, 'round' => $v ? (int) $v['round'] : 0, 'page' => $v ? WorkReview::pageOf($v) : null] + self::of($r),
             'before' => $base, 'after' => $data, 'names' => Activity::names([$base, $data]), 'history' => json_decode((string) $r['history'], true) ?: []];
     }
 
@@ -408,7 +426,8 @@ final class Trace
         return self::draft($id);
     }
 
-    private static function draftRemove(string $id, bool $back): array
+    /** Delete one approved draft, or bring it back. Only this draft: its submission, its job order and every version stay. */
+    private static function draftRemove(string $id, bool $back, ?string $why): array
     {
         $d = self::draftRow($id);
         if ($d['state'] !== ($back ? 'removed' : 'draft')) throw new HttpError(409, 'This was already changed');
@@ -416,7 +435,7 @@ final class Trace
             Db::run('UPDATE approved_drafts SET state = ? WHERE id = ?', [$back ? 'draft' : 'removed', $d['id']]);
             if ($d['saved_id']) Db::run('UPDATE design_saved SET deleted_at = ' . ($back ? 'NULL' : 'UTC_TIMESTAMP(6)') . ', updated_at = updated_at WHERE id = ?', [$d['saved_id']]);
         });
-        Activity::log(['action' => $back ? 'trace.draft_back' : 'trace.draft_remove', 'section' => $d['section'], 'entity' => $d['kind'], 'entity_id' => $d['target_id'] ?? $d['revision_id'], 'detail' => ['title' => $d['title'], 'code' => self::code('drf', $d['no'])]]);
+        Activity::log(['action' => $back ? 'trace.draft_back' : 'trace.draft_remove', 'section' => $d['section'], 'entity' => $d['kind'], 'entity_id' => $d['target_id'] ?? $d['revision_id'], 'detail' => array_filter(['title' => $d['title'], 'code' => self::code('drf', $d['no']), 'person' => $d['person_name'], 'job' => $d['job_code'], 'reason' => $why])]);
         return ['draft' => self::draftOut(self::draftRow($id))];
     }
 
@@ -428,7 +447,7 @@ final class Trace
 
     // ================================================ work in a job order ==
     /** Finished work of a job order is a submission like any other: one per person and job order, a new version each time it is handed in. */
-    public static function handIn(array $job, string $person, ?string $text, array $files): void
+    public static function handIn(array $job, string $person, ?string $text, array $files, mixed $answers = null, ?string $extra = null): void
     {
         $title = mb_substr(Jobs::code($job) . ': ' . $job['title'], 0, 300);
         $data = self::json(['text' => (string) $text, 'files' => $files]);
@@ -438,8 +457,8 @@ final class Trace
         if ($r) Db::run("UPDATE content_revisions SET title = ?, data = ?, author_comment = ?, status = 'pending', submitted_at = UTC_TIMESTAMP(6), history = ? WHERE id = ?", [$title, $data, $text, $step, $id]);
         else Db::run("INSERT INTO content_revisions (id, kind, target_id, section, op, title, data, status, author_id, author_comment, submitted_at, history) VALUES (?, 'job', ?, 'jobs', 'update', ?, ?, 'pending', ?, ?, UTC_TIMESTAMP(6), ?)", [$id, $job['id'], $title, $data, $person, $text, $step]);
         self::link(['id' => $id, 'author_id' => $person, 'job_id' => null], ['job_id' => $job['id'],
-            'tasks' => array_column(Db::all('SELECT id FROM job_tasks WHERE job_id = ? AND done_at IS NOT NULL AND (person_id = ? OR done_by = ?)', [$job['id'], $person, $person]), 'id')]);
-        self::snapshot($id, null, []);
+            'tasks' => array_unique([...array_column(Db::all('SELECT id FROM job_tasks WHERE job_id = ? AND done_at IS NOT NULL AND (person_id = ? OR done_by = ?)', [$job['id'], $person, $person]), 'id'), ...WorkReview::answered($answers)]), 'extra' => $extra]);
+        self::snapshot($id, null, [], $answers);
     }
 
     /** The decision taken in the job order, on the submission that belongs to it. */
@@ -487,7 +506,7 @@ final class Trace
             $v = Db::one('SELECT places, decision, decider_name, decided_at FROM submission_versions WHERE revision_id = ? ORDER BY round DESC LIMIT 1', [$r['id']]);
             $draft = Db::one('SELECT id, no, place FROM approved_drafts WHERE revision_id = ? ORDER BY no DESC LIMIT 1', [$r['id']]);
             $subs[$r['id']] = ['id' => $r['id'], 'code' => self::code('sub', $r['no']), 'kind' => $r['kind'], 'title' => $r['title'], 'who' => $r['author_id'], 'state' => self::state($r), 'at' => Db::isoOut((string) ($r['submitted_at'] ?? $r['updated_at'])), 'changed_at' => Db::isoOut((string) $r['updated_at']),
-                'changes' => array_column(json_decode((string) ($v['places'] ?? '[]'), true) ?: [], 'label'), 'extra' => $r['extra'], 'round' => (int) $r['round'], 'tasks' => self::tasksOf($r['id']), 'by' => $v['decider_name'] ?? null, 'decided_at' => isset($v['decided_at']) ? Db::isoOut((string) $v['decided_at']) : null,
+                'changes' => array_column(json_decode((string) ($v['places'] ?? '[]'), true) ?: [], 'label'), 'extra' => $r['extra'], 'round' => (int) $r['round'], 'page' => (int) $r['round'] ? WorkReview::latest($r['id']) : null, 'tasks' => self::tasksOf($r['id']), 'by' => $v['decider_name'] ?? null, 'decided_at' => isset($v['decided_at']) ? Db::isoOut((string) $v['decided_at']) : null,
                 'draft' => $draft ? ['id' => $draft['id'], 'code' => self::code('drf', $draft['no'])] : null];
         }
         $last = [];
@@ -499,12 +518,16 @@ final class Trace
         }, $people);
         $done = fn(array $s) => in_array($s['state'], ['accepted', 'stored', 'approved'], true);
         $names = array_column($people, 'name', 'user_id');
+        $open = (bool) array_filter($people, fn($p) => $p['user_id'] === $me && in_array($p['status'] ?? '', ['new', 'accepted', 'in_progress', 'returned'], true));   // released or finished: nothing to tick any more
+        $verdicts = WorkReview::verdicts($j['id']);
         $tasks = [];
         foreach (Db::all('SELECT * FROM job_tasks WHERE job_id = ? ORDER BY sort, id', [$j['id']]) as $t) {
             $by = array_values(array_filter($subs, fn($s) => in_array((int) $t['id'], $s['tasks'], true) && !in_array($s['state'], ['rejected', 'withdrawn'], true)));
-            $state = $t['done_at'] !== null || array_filter($by, $done) ? 'done' : ($by ? 'working' : 'open');
+            // Ticked by the person who did it is a report; done is what somebody who looks after the job order, or an approval, confirmed.
+            $sure = $t['done_at'] !== null && ($t['done_by'] === $j['created_by'] || !isset($names[$t['done_by']]));
+            $state = match ($verdicts[(int) $t['id']] ?? null) { 'done' => 'done', 'partial' => 'partial', 'not_done' => 'open', 'different' => 'different', default => $sure || array_filter($by, $done) ? 'done' : ($by || $t['done_at'] !== null ? 'working' : 'open') };
             $tasks[] = ['id' => (int) $t['id'], 'text' => $t['body'], 'person' => $t['person_id'] ? ['id' => $t['person_id'], 'name' => $names[$t['person_id']] ?? ''] : null, 'state' => $state, 'ticked' => $t['done_at'] !== null, 'by' => $t['done_name'], 'at' => $t['done_at'] ? Db::isoOut((string) $t['done_at']) : null,
-                'submissions' => array_column($by, 'id'), 'may' => $full || $t['person_id'] === null || $t['person_id'] === $me];
+                'submissions' => array_column($by, 'id'), 'may' => $full || ($open && ($t['person_id'] === null || $t['person_id'] === $me))];
         }
         // Not asked for: a change that answers no line of the job order, and what the person says they changed besides.
         $extra = array_values(array_filter($subs, fn($s) => !in_array($s['state'], ['rejected', 'withdrawn', 'draft'], true) && (trim((string) $s['extra']) !== '' || ($tasks && !$s['tasks'] && $s['kind'] !== 'job'))));
@@ -517,7 +540,7 @@ final class Trace
     {
         $out = [];
         foreach (Db::all("SELECT p.id, p.full_name, p.email, p.role, p.staff_type, p.designation, p.is_active, p.deleted_at, r.no,
-                (SELECT COUNT(*) FROM job_people x JOIN job_orders j ON j.id = x.job_id WHERE x.user_id = p.id AND j.cancelled_at IS NULL AND x.status IN ('new', 'accepted', 'in_progress', 'returned', 'done', 'checked')) AS jobs,
+                (SELECT COUNT(*) FROM job_people x JOIN job_orders j ON j.id = x.job_id WHERE x.user_id = p.id AND j.cancelled_at IS NULL AND j.deleted_at IS NULL AND x.status IN ('new', 'accepted', 'in_progress', 'returned', 'done', 'checked')) AS jobs,
                 (SELECT COUNT(*) FROM content_revisions c WHERE c.author_id = p.id AND c.status IN ('pending', 'admin_draft')) AS waiting,
                 (SELECT COUNT(*) FROM content_revisions c WHERE c.author_id = p.id AND c.status IN " . self::CLOSED . ") AS approved,
                 (SELECT MAX(a.created_at) FROM audit_log a WHERE a.actor = p.id) AS last_at
@@ -534,30 +557,32 @@ final class Trace
             Db::all("SELECT c.id, c.name, c.group_no FROM team_chat_members m JOIN team_chats c ON c.id = m.chat_id WHERE m.user_id = ? AND m.member = 1 AND c.kind = 'group' AND c.closed_at IS NULL ORDER BY c.group_no", [$user]));
     }
 
-    /** What one person did, newest first; only within one job order when $job is given. */
-    private static function history(string $me, string $who, string $job): array
+    /**
+     * What one person did, oldest record first: [{key, at, what, title, ...}]; only within one job order when $job is given.
+     * $log: also other lines of the activity log. $gone: with the entries the administrator deleted from the history (marked).
+     */
+    public static function events(string $who, string $job, bool $log, bool $gone = false): array
     {
-        $p = Db::isUuid($who) ? Db::one('SELECT id, full_name, email, role, staff_type, designation FROM profiles WHERE id = ?', [$who]) : null;
-        $all = Ctx::isAdmin() || $who === $me;
-        if (!$p || !($all || ($job !== '' && Jobs::sees($job, $me) && Db::value('SELECT 1 FROM job_people WHERE job_id = ? AND user_id = ?', [$job, $who])))) throw new HttpError(404, 'This history was not found');
-        $in = $job !== '' ? ' AND j.id = ?' : '';
+        $in = $job !== '' ? ' AND j.id = ?' : (Ctx::isAdmin() ? '' : ' AND j.deleted_at IS NULL');
         $arg = $job !== '' ? [$who, $job] : [$who];
+        $hidden = JobRecord::hidden();
         $ev = [];
-        $add = function (?string $at, string $what, string $title, array $more = []) use (&$ev) { if ($at !== null && $at !== '') $ev[] = ['at' => $at, 'what' => $what, 'title' => $title] + $more; };
-        $jobs = Db::all("SELECT j.id, j.no, j.title, j.creator_name, j.cancelled_at, p.status, p.area, p.task, p.given_at, p.name FROM job_people p JOIN job_orders j ON j.id = p.job_id WHERE p.user_id = ?$in ORDER BY j.no DESC LIMIT 200", $arg);
-        foreach ($jobs as $j) {
+        $add = function (string $key, ?string $at, string $what, string $title, array $more = []) use (&$ev) { if ($at !== null && $at !== '') $ev[] = ['key' => $key, 'at' => $at, 'what' => $what, 'title' => $title] + $more; };
+        foreach (Db::all("SELECT j.id, j.no, j.title, j.creator_name, p.area, p.task, p.given_at, p.name FROM job_people p JOIN job_orders j ON j.id = p.job_id WHERE p.user_id = ?$in ORDER BY j.no DESC LIMIT 200", $arg) as $j) {
             $ref = ['job' => ['id' => $j['id'], 'code' => Jobs::code($j)]];
-            $add(Db::isoOut((string) $j['given_at']), 'job.given', $j['title'], $ref + ['by' => $j['creator_name'], 'text' => trim(($j['area'] ? $j['area'] . '. ' : '') . (string) $j['task'])]);
+            $add("g:{$j['id']}:$who", Db::isoOut((string) $j['given_at']), 'job.given', $j['title'], $ref + ['by' => $j['creator_name'], 'text' => trim(($j['area'] ? $j['area'] . '. ' : '') . (string) $j['task'])]);
             foreach (array_reverse(Db::all('SELECT * FROM job_notes WHERE job_id = ? AND ((user_id = ? AND about IS NULL) OR about = ?) ORDER BY id DESC LIMIT 100', [$j['id'], $who, $j['name']])) as $n) {
                 if (in_array($n['status'], ['done', 'checked', 'returned', 'rejected'], true) && Db::value("SELECT 1 FROM content_revisions WHERE kind = 'job' AND target_id = ? AND author_id = ?", [$j['id'], $who])) continue;   // told by the submission below
-                $add(Db::isoOut((string) $n['created_at']), 'job.' . ($n['status'] ?? 'note'), $j['title'], $ref + ['by' => $n['user_id'] === $who ? null : $n['user_name'], 'text' => (string) $n['body'], 'files' => count(json_decode((string) $n['files'], true) ?: [])]);
+                $add('n:' . $n['id'], Db::isoOut((string) $n['created_at']), 'job.' . ($n['status'] ?? 'note'), $j['title'], $ref + ['by' => $n['user_id'] === $who ? null : $n['user_name'], 'text' => (string) $n['body'], 'files' => count(json_decode((string) $n['files'], true) ?: [])]);
             }
         }
         $names = [];
         $who2 = function (?string $id) use (&$names, $who) { return $id === null || $id === $who ? null : ($names[$id] ??= self::name($id)); };
         foreach (Db::all('SELECT id, no, kind, target_id, section, title, status, opened_at, history, job_id, author_id, op FROM content_revisions WHERE author_id = ?' . ($job !== '' ? ' AND job_id = ?' : '') . ' ORDER BY updated_at DESC LIMIT 200', $arg) as $r) {
-            $rounds = Db::all('SELECT places FROM submission_versions WHERE revision_id = ? ORDER BY round', [$r['id']]);
-            $ref = ['submission' => ['id' => $r['id'], 'code' => self::code('sub', $r['no']), 'state' => self::state($r)], 'section' => $r['section'], 'job' => $r['job_id'] ? array_diff_key(self::jobHead($r['job_id']) ?? [], ['title' => 1]) : null];
+            if (!Ctx::isAdmin() && Jobs::gone($r['job_id'])) continue;
+            $rounds = Db::all('SELECT id, review_key, places FROM submission_versions WHERE revision_id = ? ORDER BY round', [$r['id']]);
+            $draft = Db::value('SELECT no FROM approved_drafts WHERE revision_id = ? ORDER BY no DESC LIMIT 1', [$r['id']]);
+            $ref = ['submission' => ['id' => $r['id'], 'code' => self::code('sub', $r['no']), 'state' => self::state($r)], 'section' => $r['section'], 'job' => $r['job_id'] ? array_diff_key(self::jobHead($r['job_id']) ?? [], ['title' => 1]) : null, 'draft' => self::code('drf', $draft), 'locked' => in_array($r['status'], ['pending', 'admin_draft'], true)];
             $n = 0;
             $prev = null;
             foreach (json_decode((string) $r['history'], true) ?: [] as $h) {
@@ -565,21 +590,38 @@ final class Trace
                 $sent = $s === 'pending';
                 if ($s === 'draft' && $prev === 'draft') { $ev[count($ev) - 1]['at'] = Db::isoOut(Db::utc((string) $h['at'])); $ev[count($ev) - 1]['times'] = ($ev[count($ev) - 1]['times'] ?? 1) + 1; continue; }   // saved again and again: one line
                 $prev = $s;
+                if ($sent) $n++;
+                $v = $rounds[$n - 1] ?? null;   // the version this step is about
                 $text = preg_replace('/^[^:]*:\s*/', '', str_contains((string) ($h['note'] ?? ''), ':') ? (string) $h['note'] : '');
-                $add(Db::isoOut(Db::utc((string) $h['at'])), 'sub.' . $s, (string) $r['title'], $ref + ['by' => $who2($h['by'] ?? null), 'text' => $text] + ($sent ? ['changes' => array_column(json_decode((string) ($rounds[$n++]['places'] ?? '[]'), true) ?: [], 'label')] : []));
+                $add('h:' . $r['id'] . ':' . substr(md5($h['at'] . $s), 0, 10), Db::isoOut(Db::utc((string) $h['at'])), 'sub.' . $s, (string) $r['title'], $ref + ['by' => $who2($h['by'] ?? null), 'text' => $text, 'page' => $v ? WorkReview::pageOf($v) : null] + ($sent ? ['changes' => array_column(json_decode((string) ($v['places'] ?? '[]'), true) ?: [], 'label')] : []));
             }
         }
-        if ($all && $job === '') {
+        if ($log) {
             foreach (Db::all("SELECT id, action, entity, entity_id, detail, section, created_at FROM audit_log WHERE actor = ? AND outcome = 'ok' AND action NOT LIKE 'draft.%' AND action NOT LIKE 'job.%' AND action NOT LIKE '%password%'
                     AND action NOT LIKE 'review.%' AND action NOT IN ('page.visit', 'visit', 'files.upload') AND (old_value IS NOT NULL OR new_value IS NOT NULL OR action LIKE 'trace.%' OR action LIKE 'design.%') ORDER BY id DESC LIMIT 200", [$who]) as $a) {
                 $d = json_decode((string) $a['detail'], true) ?: [];
-                $add(Db::isoOut((string) $a['created_at']), 'log', (string) ($d['title'] ?? $d['name'] ?? ''), ['action' => $a['action'], 'entity' => $a['entity'], 'section' => $a['section']]);
+                $add('a:' . $a['id'], Db::isoOut((string) $a['created_at']), 'log', (string) ($d['title'] ?? $d['name'] ?? ''), ['action' => $a['action'], 'entity' => $a['entity'], 'section' => $a['section']]);
             }
         }
-        $ev = array_reverse($ev);   // steps of the same second keep their order, the later one first
-        usort($ev, fn($a, $b) => strcmp((string) $b['at'], (string) $a['at']));
+        $out = [];
+        foreach (array_reverse($ev) as $e) {   // steps of the same second keep their order, the later one first
+            $h = $hidden[$e['key']] ?? null;
+            if ($h === null) $out[] = $e; elseif ($gone) $out[] = $e + ['hidden' => $h];
+        }
+        usort($out, fn($a, $b) => strcmp((string) $b['at'], (string) $a['at']));
+        return $out;
+    }
+
+    private static function history(string $me, string $who, string $job, bool $gone): array
+    {
+        $p = Db::isUuid($who) ? Db::one('SELECT id, full_name, email, role, staff_type, designation FROM profiles WHERE id = ?', [$who]) : null;
+        $all = Ctx::isAdmin() || $who === $me;
+        if (!$p || !($all || ($job !== '' && Jobs::sees($job, $me) && Db::value('SELECT 1 FROM job_people WHERE job_id = ? AND user_id = ?', [$job, $who])))) throw new HttpError(404, 'This history was not found');
+        if ($job !== '' && !Ctx::isAdmin() && Jobs::gone($job)) throw new HttpError(404, 'This history was not found');
+        $jobs = Db::all('SELECT j.id, j.no, j.title, j.cancelled_at, j.deleted_at, p.status, p.area, p.task FROM job_people p JOIN job_orders j ON j.id = p.job_id WHERE p.user_id = ?' . ($job !== '' ? ' AND j.id = ?' : ' AND j.deleted_at IS NULL') . ' ORDER BY j.no DESC LIMIT 200', $job !== '' ? [$who, $job] : [$who]);
         return ['person' => ['id' => $who, 'name' => $p['full_name'] ?: $p['email'], 'code' => self::personCode($who), 'type' => $p['role'] === 'admin' ? 'administrator' : ($p['role'] === 'customer' ? 'student' : ($p['staff_type'] ?: 'employee')), 'about' => $p['designation'], 'groups' => self::groupsOf($who)],
-            'jobs' => array_map(fn($j) => ['id' => $j['id'], 'code' => Jobs::code($j), 'title' => $j['title'], 'area' => $j['area'], 'task' => $j['task'], 'status' => $j['cancelled_at'] !== null ? 'cancelled' : $j['status']], $jobs), 'events' => array_slice($ev, 0, 400), 'mine' => $who === $me];
+            'jobs' => array_map(fn($j) => ['id' => $j['id'], 'code' => Jobs::code($j), 'title' => $j['title'], 'area' => $j['area'], 'task' => $j['task'], 'status' => $j['cancelled_at'] !== null ? 'cancelled' : $j['status']], $jobs),
+            'events' => array_slice(self::events($who, $job, $all && $job === '', $gone && Ctx::isAdmin()), 0, 400), 'mine' => $who === $me, 'admin' => Ctx::isAdmin()];
     }
 
     // ------------------------------------------------------------ helpers --

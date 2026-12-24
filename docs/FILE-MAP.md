@@ -4,7 +4,7 @@ Every file of the website has a **number**. Source files (HTML, CSS, JS…) also
 
 > **Why the numbers are not in the file names:** a website links its pages by file name (`pages/about/about.html`, `css/style.css`…) and Google already knows these addresses. Renaming to `102-about.html` would break every link, the menu, and the address `crdc.co.in/pages/about/about.html`. So the number lives in this map and inside the file instead.
 
-**Total: 240 files, 25.8 MB.** Biggest: the video #803 (8.7 MB) and the docs screenshot #946 (5.7 MB, not part of the live site).
+**Total: 248 files, 25.8 MB.** Biggest: the video #803 (8.7 MB) and the docs screenshot #946 (5.7 MB, not part of the live site).
 
 ## Quick guide — "I want to change…"
 
@@ -118,6 +118,7 @@ Customer's own account: crdc.co.in/customer/… All use js/customer.js (#514) or
 | **212** | [`customer/collaborate.html`](../customer/collaborate.html) | Collaborate with CRDC: Artist and Student Collaboration requests | Code: #514 | 1.1 KB |
 | **213** | [`customer/jobs.html`](../customer/jobs.html) | Job orders given to a student | Code: #514 #557 · #414 #1071 | 1.3 KB |
 | **214** | [`customer/messages.html`](../customer/messages.html) | Messages of a student | Code: #514 #558 · #415 #1069 | 1.3 KB |
+| **215** | [`customer/review.html`](../customer/review.html) | Review page of a student’s submitted work | Code: #514 #560 · #417 #1074 | 1.4 KB |
 
 ## 3 · ADMIN PORTAL (300–399) — folder admin/
 
@@ -167,6 +168,7 @@ Staff only: crdc.co.in/admin/… Each page's code is in js/admin/ (700s), style 
 | **340** | [`admin/messages.html`](../admin/messages.html) | Messages: the administrator with one person or a group | Code: #759 · #1069 | 1.1 KB |
 | **341** | [`admin/jobs.html`](../admin/jobs.html) | Job orders: list, one job, giving a job | Code: #557 · #414 #1071 | 1.2 KB |
 | **342** | [`admin/work.html`](../admin/work.html) | Work history & drafts: who did what, approved drafts with their references | Code: #761 · #559 #416 #1073 | 1.3 KB |
+| **343** | [`admin/review.html`](../admin/review.html) | Review page of one submitted version (address with a key after #) | Code: #560 · #417 #1074 | 1.3 KB |
 
 ## 4 · DESIGN / STYLE — CSS (400–499) — folder css/
 
@@ -187,9 +189,10 @@ Colours, fonts, spacing, layout.
 | **411** | [`css/login.css`](../css/login.css) | Sign-in pages: visitors & students (wine wall, founder's sketch), artist collaborators (rust wall, glass card), staff/admin (painting); Arrange bar | Linked by the sign-in pages | 20.8 KB |
 | **411** | [`css/billlayout.css`](../css/billlayout.css) | Bills drawn with a bill design: A4 page, positioned elements, stamp, print | Loaded on demand by #537 | 4.2 KB |
 | **412** | [`css/studio.css`](../css/studio.css) | Chitrankan Studio page: mosaic, process rail, video grid, masonry, staggered grid | #614 | 4 KB |
-| **414** | [`css/jobs.css`](../css/jobs.css) | Job orders | #341 #213 | 4.6 KB |
+| **414** | [`css/jobs.css`](../css/jobs.css) | Job orders | #341 #213 | 6.2 KB |
 | **415** | [`css/messages.css`](../css/messages.css) | Messages | #340 #214 | 9.2 KB |
-| **416** | [`css/worktrace.css`](../css/worktrace.css) | Tracing work: group activity, asked against done, histories, approved drafts | #559 | 5.5 KB |
+| **416** | [`css/worktrace.css`](../css/worktrace.css) | Tracing work: group activity, asked against done, histories, approved drafts | #559 | 5.6 KB |
+| **417** | [`css/workreview.css`](../css/workreview.css) | Review page, before/after pictures, questions before work is sent | #560 | 6.3 KB |
 
 ## 5 · JAVASCRIPT — SHARED / CORE (500–599) — folder js/
 
@@ -200,7 +203,7 @@ Logic used by many pages.
 | **501** | [`js/config.js`](../js/config.js) | SETTINGS: Supabase URL & key, Razorpay key, currency, time zone | Public keys only — never put secret keys here | 1.9 KB |
 | **502** | [`js/main.js`](../js/main.js) | Starts every page; decides which code file a page loads |  | 4.8 KB |
 | **503** | [`js/components.js`](../js/components.js) | HEADER, MENU, FOOTER (links, footer text), pop-ups, helpers | Change menu/footer here | 20.0 KB |
-| **504** | [`js/database.js`](../js/database.js) | All reading/writing of data (Supabase); visitor/customer uploads go through #536 with progress and Retry |  | 22.9 KB |
+| **504** | [`js/database.js`](../js/database.js) | All reading/writing of data (Supabase); visitor/customer uploads go through #536 with progress and Retry |  | 24.3 KB |
 | **505** | [`js/session.js`](../js/session.js) | Login session helpers |  | 1.9 KB |
 | **506** | [`js/fileopen.js`](../js/fileopen.js) | Opens private files (receipts, references) |  | 1.1 KB |
 | **507** | [`js/content.js`](../js/content.js) | STARTER CONTENT: texts of services, artworks, research, journal… | Used when no database data; also source for supabase/seed.sql | 62.3 KB |
@@ -244,9 +247,10 @@ Logic used by many pages.
 | **554** | [`js/draftpreview.js`](../js/draftpreview.js) | Preview Website: this tab shows the designer's own unpublished drafts, with a bar to go back or close; visitors never see them | #535 #615 #1066 | 4 KB |
 | **555** | [`js/numbox.js`](../js/numbox.js) | A number to type beside every slider (less, number, more): Design Studio, Fonts, Creative Editor, Video Editor | #733 #753 | 5 KB |
 | **556** | [`js/compareframe.js`](../js/compareframe.js) | Before and after: a website page drawn with a submitted (or earlier) item, only inside the review page | #758 #503 | 3.9 KB |
-| **557** | [`js/jobs.js`](../js/jobs.js) | Job orders: list, one job with its progress, giving a job (administration and student account) | #341 #213 · #1071 | 21.0 KB |
+| **557** | [`js/jobs.js`](../js/jobs.js) | Job orders: list, one job with its progress, giving a job (administration and student account) | #341 #213 · #1071 | 58.5 KB |
 | **558** | [`js/messages.js`](../js/messages.js) | Messages: conversations, groups, students and artist collaborators with each other, requests, photos, files, emoji | #759 #214 · #1069 | 35.4 KB |
-| **559** | [`js/worktrace.js`](../js/worktrace.js) | Tracing work: statuses, references, group activity, versions, history of a person, approved drafts | #557 #718 #761 #701 · #1073 | 27.4 KB |
+| **559** | [`js/worktrace.js`](../js/worktrace.js) | Tracing work: statuses, references, group activity, versions, history of a person, approved drafts | #557 #718 #761 #701 · #1073 | 41.4 KB |
+| **560** | [`js/workreview.js`](../js/workreview.js) | Review page: instructions against the work, before/after pictures (side by side, slider, differences), comments, decision | #343 #215 #557 #701 · #1074 | 32.4 KB |
 
 ## 6 · JAVASCRIPT — PUBLIC PAGE CODE (600–699) — folder js/pages/
 
@@ -290,7 +294,7 @@ One file per group of public pages.
 | **714** | [`js/admin/crud.js`](../js/admin/crud.js) | Generic list + edit panel (helper) |  | 3.2 KB |
 | **715** | [`js/admin/account.js`](../js/admin/account.js) | My account | #314 | 4.0 KB |
 | **716** | [`js/admin/roles.js`](../js/admin/roles.js) | Roles & permissions: team, add person, per-category toggles (administrator only) | Used by #713 | 14.6 KB |
-| **717** | [`js/admin/review.js`](../js/admin/review.js) | Drafts, submit for approval, change view (diff) and version history, shared by editors | Used by the admin editors | 15.3 KB |
+| **717** | [`js/admin/review.js`](../js/admin/review.js) | Drafts, submit for approval, change view (diff) and version history, shared by editors | Used by the admin editors | 21.7 KB |
 | **718** | [`js/admin/approvals.js`](../js/admin/approvals.js) | Pending approvals: list, before and after, changes made without approval, bulk approve, recover deleted content | Used by #315 | 14.1 KB |
 | **719** | [`js/admin/activity.js`](../js/admin/activity.js) | Activity log filters, table, per-person history, CSV download | Used by #316 | 11.0 KB |
 | **720** | [`js/admin/journal.js`](../js/admin/journal.js) | Daily Journal list and block editor (text, images, galleries, videos, quotes, links) | #318 | 32.7 KB |
@@ -331,10 +335,11 @@ One file per group of public pages.
 | **755** | [`js/admin/blockkit.js`](../js/admin/blockkit.js) | Design Studio: copy, cut, paste and templates of blocks and sections, copying a look, a copy of the page's own blocks | #733 #754 #1066 | 16 KB |
 | **756** | [`js/admin/designlibrary.js`](../js/admin/designlibrary.js) | Design Studio: Saved designs, one library of page drafts, templates and published versions with real previews; use a design on a chosen page | #733 #535 #554 #1067 | 24 KB |
 | **757** | [`js/admin/staffpassword.js`](../js/admin/staffpassword.js) | Staff passwords: show the given one, give a new one, approve or decline changes | #741 #716 #1068 | 7.7 KB |
-| **758** | [`js/admin/compare.js`](../js/admin/compare.js) | Before and after: the real page twice, side by side, what changed marked | #718 #556 | 23.4 KB |
+| **758** | [`js/admin/compare.js`](../js/admin/compare.js) | Before and after: the real page twice, side by side, what changed marked | #718 #556 | 24.7 KB |
 | **759** | [`js/admin/messages.js`](../js/admin/messages.js) | Messages in the administration (opens #558 with the staff tools) | #340 #558 | 0.4 KB |
 | **760** | [`js/admin/accountdelete.js`](../js/admin/accountdelete.js) | Delete account: what goes, what stays, asks for the word DELETE | #716 #712 #731 #1070 | 2.5 KB |
 | **761** | [`js/admin/work.js`](../js/admin/work.js) | Work history & drafts (people, approved drafts, own history) | #342 #559 | 5.4 KB |
+| **762** | [`js/admin/pageshot.js`](../js/admin/pageshot.js) | Makes the kept pictures of a page before and after a change | #560 #758 | 12.5 KB |
 
 ## 8 · PICTURES, LOGOS, FONTS, VIDEO (800–899) — folder assets/
 
@@ -488,8 +493,9 @@ Runs on Supabase, not on the website host. Change only if you know SQL/Deno.
 | **975** | [`database/mysql/designtools.sql`](../database/mysql/designtools.sql) | Design Studio: each person's working drafts (autosave), saved block templates, and Saved Designs (whole pages) | #1066 #1067 | 4 KB |
 | **976** | [`database/mysql/staffpasswords.sql`](../database/mysql/staffpasswords.sql) | Staff passwords the administrator gave (encrypted) and changes waiting for approval | #1068 | 1.4 KB |
 | **977** | [`database/mysql/teamchat.sql`](../database/mysql/teamchat.sql) | Messages: conversations, who is in a group, messages, suspended people | #1069 | 4.6 KB |
-| **978** | [`database/mysql/jobs.sql`](../database/mysql/jobs.sql) | Job orders, the people who do them, their notes | #1071 | 3.3 KB |
-| **979** | [`database/mysql/worktrace.sql`](../database/mysql/worktrace.sql) | Reference IDs of people, submitted versions, approved drafts and their versions, lines of a job order | #1073 | 7.1 KB |
+| **978** | [`database/mysql/jobs.sql`](../database/mysql/jobs.sql) | Job orders, the people who do them, their notes | #1071 | 4.8 KB |
+| **979** | [`database/mysql/worktrace.sql`](../database/mysql/worktrace.sql) | Reference IDs of people, submitted versions, approved drafts and their versions, lines of a job order | #1073 | 7.2 KB |
+| **980** | [`database/mysql/jobreview.sql`](../database/mysql/jobreview.sql) | Comparison lines, review comments, pictures, withdrawal requests, status log, history taken out of view | #1074 #1075 | 6.5 KB |
 
 ## 10 · TOOLS, GUIDES, SITE FILES (930–999)
 
@@ -551,7 +557,7 @@ Runs on Hostinger beside the pages and replaces Supabase. Secrets are never in t
 | **1027** | [`api/lib/Access.php`](../api/lib/Access.php) | API: permission list and per-action checks; hides bank and payment details from staff |  | 21.6 KB |
 | **1028** | [`api/lib/Staff.php`](../api/lib/Staff.php) | API: add/edit/deactivate staff, my-access, change own password | Administrator only (except own account) | 13.9 KB |
 | **1029** | [`api/lib/Activity.php`](../api/lib/Activity.php) | API: activity log (logins, visits, changes, denied attempts); staff cannot change it |  | 12.5 KB |
-| **1030** | [`api/lib/Review.php`](../api/lib/Review.php) | API: drafts, approval workflow, publishing, version history and restore | Only administrators publish | 44.1 KB |
+| **1030** | [`api/lib/Review.php`](../api/lib/Review.php) | API: drafts, approval workflow, publishing, version history and restore | Only administrators publish | 60.6 KB |
 | **1031** | [`api/lib/CustomBooking.php`](../api/lib/CustomBooking.php) | API: custom bookings and private client links (view, change request, pay, verify) | functions/v1/custom-booking, booking-link | 47.7 KB |
 | **1032** | [`api/lib/Media.php`](../api/lib/Media.php) | API: Media Library, usage checks, replace, server video processing (ffmpeg via cron) | functions/v1/media | 29.6 KB |
 | **1033** | [`api/lib/Artworks.php`](../api/lib/Artworks.php) | API: Artwork Management rules (categories & series, status flags, hidden prices, photographs) | Used by Hooks, Access, Review | 11.6 KB |
@@ -592,9 +598,11 @@ Runs on Hostinger beside the pages and replaces Supabase. Secrets are never in t
 | **1068** | [`api/lib/StaffPasswords.php`](../api/lib/StaffPasswords.php) | API: staff passwords given by the administrator, changes that need approval, reset links per window (functions/v1/team-reset) | #976 #757 #1028 #512 | 13.1 KB |
 | **1069** | [`api/lib/TeamChat.php`](../api/lib/TeamChat.php) | API: messages between the administrator, staff, artist collaborators and students (functions/v1/team-chat) | #977 #558 | 38.6 KB |
 | **1070** | [`api/lib/AccountDelete.php`](../api/lib/AccountDelete.php) | API: the administrator deletes an account; records stay (functions/v1/account-delete) | #760 | 8.5 KB |
-| **1071** | [`api/lib/Jobs.php`](../api/lib/Jobs.php) | API: job orders (functions/v1/jobs) and their reminders | #978 #557 #1017 | 23.8 KB |
+| **1071** | [`api/lib/Jobs.php`](../api/lib/Jobs.php) | API: job orders (functions/v1/jobs) and their reminders | #978 #557 #1017 | 52.3 KB |
 | **1072** | [`api/maillog.php`](../api/maillog.php) | Newest lines of the email log: why an email did not arrive (addresses shortened) | Command line / cron only | 2.4 KB |
-| **1073** | [`api/lib/Trace.php`](../api/lib/Trace.php) | API: tracing work (functions/v1/trace): references, versions, approved drafts, histories, asked against done | #979 #559 | 47.3 KB |
+| **1073** | [`api/lib/Trace.php`](../api/lib/Trace.php) | API: tracing work (functions/v1/trace): references, versions, approved drafts, histories, asked against done | #979 #559 | 53.5 KB |
+| **1074** | [`api/lib/WorkReview.php`](../api/lib/WorkReview.php) | API: review pages (who may open and decide, comparison, comments, pictures) | #980 #560 | 22.9 KB |
+| **1075** | [`api/lib/JobRecord.php`](../api/lib/JobRecord.php) | API: record of a job order (work, drafts, submissions, approvals, statuses), withdrawal, delete and restore, delete history | #980 #557 | 28.2 KB |
 
 ## Uploading changes to GitHub
 

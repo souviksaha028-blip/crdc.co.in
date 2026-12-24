@@ -228,7 +228,7 @@ final class Activity
             'profiles', 'role_permissions' => 'staff',
             'content_revisions', 'content_versions' => 'approvals',
             'audit_log' => 'activity',
-            'job_orders' => 'jobs',
+            'job_orders', 'history' => 'jobs',
             default => $table,
         };
     }

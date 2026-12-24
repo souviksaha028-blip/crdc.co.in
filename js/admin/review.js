@@ -3,7 +3,7 @@
    CRDC Admin — Drafts & approval (shared by every editor)
 
    Employees and collaborators never change the public website directly:
-   their editors save a DRAFT and then "Submit for administrator approval"
+   their editors save a DRAFT and then "Save & submit for review"
    (functions/v1/drafts). The administrator reviews, corrects, approves and
    publishes (functions/v1/review, and approvals.js). The server enforces all
    of this; these helpers only draw the buttons and the comparisons.
@@ -12,6 +12,7 @@ import { $, esc, url, money, fmtDateTime, toast, showError, confirmDialog, dialo
 import { invoke } from '../database.js';
 import { ctx } from './shell.js';
 import { STATE, trace, style } from '../worktrace.js';
+import { askForm, askValues, askOpen, reviewStyle, submittedNote } from '../workreview.js';
 
 export const drafts = (action, body = {}) => invoke('drafts', { action, ...body });
 export const review = (action, body = {}) => invoke('review', { action, ...body });
@@ -69,12 +70,13 @@ export function draftBar(rev, { admin = false } = {}) {
     ${rev.status === 'pending' && !admin ? '<p class="small mb-0">Waiting for the administrator. You can withdraw it to make more changes.</p>' : ''}</div>`;
 }
 
-/** Footer buttons of an editor in draft mode. */
-export function draftButtons(rev) {
+/** Footer buttons of an editor in draft mode. Preview sends nothing and changes no status. preview: false where the editor has its own. */
+export function draftButtons(rev, { preview = true } = {}) {
   if (rev?.status === 'pending') return '<button type="button" class="btn ghost small" data-draft-withdraw>Withdraw to edit</button>';
   return `<label class="small draft-comment">Note for the administrator <input data-draft-comment value="${esc(rev?.author_comment || '')}" placeholder="Optional"></label>
-    ${rev ? '<button type="button" class="btn ghost small" data-draft-discard>Discard draft</button>' : ''}
-    <button type="button" class="btn small gold" data-draft-submit>Submit for administrator approval</button>`;
+    ${rev ? '<button type="button" class="btn ghost small" data-draft-discard>Delete this draft</button>' : ''}
+    ${preview ? '<button type="button" class="btn ghost small" data-draft-preview>Preview</button>' : ''}
+    <button type="button" class="btn small gold" data-draft-submit>Save &amp; submit for review</button>`;
 }
 
 /**
@@ -101,16 +103,19 @@ export function wireDraft(box, { getRev, setRev, collect, base, done }) {
         const r = await save();
         const links = await askLinks(r); if (!links) return;
         const sent = (await drafts('submit', { id: r.id, comment: comment(), ...links })).revision;
-        toast(`Submitted for administrator approval as CRDC-SUB-${String(sent.no).padStart(4, '0')}. The website changes once it is approved.`, 'success');
         done?.();
+        await submitted(sent);
+      } else if (e.target.closest('[data-draft-preview]')) {
+        await previewDraft(base, getRev(), await collect());
       } else if (e.target.closest('[data-draft-withdraw]')) {
         setRev((await drafts('withdraw', { id: getRev().id })).revision);
         toast('Withdrawn. You can edit it again and resubmit.');
         done?.(true);
       } else if (e.target.closest('[data-draft-discard]')) {
-        if (!(await confirmDialog('Discard this draft?', 'Your unsubmitted changes will be thrown away. The website is not affected.', 'Discard'))) return;
+        const x = getRev(); const no = x?.no ? ` (CRDC-SUB-${String(x.no).padStart(4, '0')})` : '';
+        if (!(await confirmDialog('Delete this draft?', `“${x?.title || 'Your draft'}”${no}. Only this draft is deleted. The website, the job order and your other drafts stay as they are.${x?.job_id ? ' You can bring it back from “Draft history” in the job order.' : ''}`, 'Delete the draft'))) return;
         await drafts('discard', { id: getRev().id });
-        toast('Draft discarded.');
+        toast('The draft is deleted.');
         done?.();
       }
     } catch (err) { showError(err, $('[data-sp-status]', box) || undefined); }
@@ -123,17 +128,41 @@ function workingJob(set) {
   try { if (set !== undefined) sessionStorage.removeItem('crdc-job'); return sessionStorage.getItem('crdc-job') || null; } catch { return null; }
 }
 
-/** Before submitting: which job order is this for, which of its lines does it answer, and what was changed besides? Nothing is asked of people without job orders. */
+/** The page as it would look, drawn from what is in the editor now. Nothing is saved or sent. */
+async function previewDraft(base, rev, data) {
+  const { compareView } = await import('./compare.js'); const kind = rev?.kind || base.kind; const target = rev ? rev.target_id : base.target_id || null;
+  const row = kind === 'site_settings' ? data : { ...(rev?.base || {}), ...data }; const v = compareView({ kind, target, before: null, after: row, preview: true });
+  const p = dialog({ title: 'Preview', body: `<p class="small muted">This is only a preview. Nothing is sent for review, and the website does not change.</p>${v.html}`, actions: [{ label: 'Close the preview', value: null, ghost: true }] });
+  const d = [...document.querySelectorAll('dialog.modal')].at(-1); d.classList.add('modal-wide'); v.wire(d); await p;
+}
+
+/** Sent: the IDs and the link of its review page, while this browser makes the pictures of before and after. */
+async function submitted(sent) {
+  reviewStyle(); if (!sent.review) { toast('Submitted for review.', 'success'); return; }
+  const p = dialog({ title: 'Submitted for review', body: `${submittedNote({ code: sent.code, page: sent.review })}<p class="small" data-pics role="status"></p>`, actions: [{ label: 'Close', value: null }] });
+  const d = [...document.querySelectorAll('dialog.modal')].at(-1); const say = (t) => { const x = $('[data-pics]', d); if (x) x.textContent = t; };
+  // Whoever closes this goes on working; the pictures are made as long as this page stays open, else by the first reviewer's browser.
+  (async () => {
+    if (sent.kind === 'import') return;
+    say('Pictures of before and after are being made for the review page. You can close this window and go on.');
+    const { makePictures } = await import('./pageshot.js'); const n = (await makePictures(await trace('review_open', { id: sent.review.key }), (t) => say(`Pictures of before and after are being made for the review page. ${t}. You can close this window and go on.`))).length;
+    say(n ? 'The pictures of before and after are on the review page.' : '');
+  })().catch((e) => { console.warn('Pictures:', e?.message || e); say(''); });
+  await p;
+}
+
+/** Before submitting: which job order is this for, what was done for each of its instructions, and what was changed besides? Nothing is asked of people without job orders. */
 async function askLinks(rev) {
   const { jobs, now } = await trace('options', { id: rev.id }); if (!jobs.length) return {};
-  style();
+  reviewStyle();
   const first = now?.job_id || (jobs.length === 1 ? jobs[0].id : '');
-  const ask = (id) => { const j = jobs.find((x) => x.id === id); const on = now?.job_id === id ? now.tasks : [];
-    return !j ? '' : `${j.group ? `<p class="small mb-0">Group: ${esc(j.group.name)} (${esc(j.group.code)})</p>` : ''}${j.tasks.length ? `<fieldset class="sub-tasks"><legend>Which of these did you do here?</legend>${j.tasks.map((t) => `<label class="check"><input type="checkbox" data-sub-task="${t.id}" ${on.includes(t.id) ? 'checked' : ''}> ${esc(t.text)}</label>`).join('')}</fieldset>` : ''}
-      <div class="field"><label for="sub-extra">Did you change anything that was not asked for?</label><textarea id="sub-extra" rows="2" maxlength="2000" data-sub-extra placeholder="Leave empty if not">${esc(now?.extra || '')}</textarea></div>`; };
-  const p = dialog({ title: 'Submit for administrator approval', body: `<div class="field"><label for="sub-job">Job order</label><select id="sub-job" data-sub-job><option value="">Not for a job order</option>${jobs.map((j) => `<option value="${esc(j.id)}" ${j.id === first ? 'selected' : ''}>${esc(`${j.code}: ${j.title}`)}</option>`).join('')}</select></div><div data-sub-ask>${ask(first)}</div>`,
-    actions: [{ label: 'Back', value: null, ghost: true }, { label: 'Submit', collect: (d) => ({ job_id: $('[data-sub-job]', d).value, tasks: [...d.querySelectorAll('[data-sub-task]:checked')].map((x) => +x.dataset.subTask), extra: $('[data-sub-extra]', d)?.value.trim() || '' }) }] });
-  const d = [...document.querySelectorAll('dialog.modal')].at(-1); d.addEventListener('change', (e) => { if (e.target.matches('[data-sub-job]')) $('[data-sub-ask]', d).innerHTML = ask(e.target.value); });
+  const ask = (id) => { const j = jobs.find((x) => x.id === id); const same = now?.job_id === id;
+    const last = !same ? [] : now.said.length ? now.said : now.tasks.map((t) => ({ ref: `t${t}`, how: 'done' }));
+    return !j ? '' : `${j.group ? `<p class="small mb-0">Group: ${esc(j.group.name)} (${esc(j.group.code)})</p>` : ''}${askForm(j.asks, last, now?.extra || '')}`; };
+  const p = dialog({ title: 'Save & submit for review', body: `<div class="field"><label for="sub-job">Job order</label><select id="sub-job" data-sub-job><option value="">Not for a job order</option>${jobs.map((j) => `<option value="${esc(j.id)}" ${j.id === first ? 'selected' : ''}>${esc(`${j.code}: ${j.title}`)}</option>`).join('')}</select></div><div data-sub-ask>${ask(first)}</div><p class="small" data-sub-open role="status"></p>`,
+    actions: [{ label: 'Back', value: null, ghost: true }, { label: 'Submit for review', collect: (d) => ({ job_id: $('[data-sub-job]', d).value, ...askValues(d) }) }] });
+  const d = [...document.querySelectorAll('dialog.modal')].at(-1); const open = () => { const n = askOpen(d); $('[data-sub-open]', d).textContent = n ? `${n} ${n === 1 ? 'line has' : 'lines have'} no answer yet. The reviewer sees that nothing was said about ${n === 1 ? 'it' : 'them'}.` : ''; };
+  d.addEventListener('change', (e) => { if (e.target.matches('[data-sub-job]')) $('[data-sub-ask]', d).innerHTML = ask(e.target.value); open(); }); open();
   return p;
 }
 

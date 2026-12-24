@@ -19,6 +19,7 @@ export const NAV = [
   ['admin-messages', 'messages.html', 'Messages', null],   // every staff member and collaborator, and the administrator
   ['admin-jobs', 'jobs.html', 'Job orders', null],   // everybody sees their own; giving needs jobs.give_…, checking jobs.check
   ['admin-work', 'work.html', 'Work history & drafts', null],   // everybody their own; the administrator everyone's, and the approved drafts
+  ['admin-review', 'review.html', 'Review page', null, 'admin-jobs'],   // one submitted version, opened from a notice or a job order; not in the menu
   ['admin-activity', 'activity.html', 'Activity log', 'admin'],
   ['admin-emails', 'emails.html', 'Email log', 'admin'],
   ['admin-content', 'content.html', 'Content & posts', 'content'],
@@ -63,7 +64,7 @@ const MODULE = {
   'admin-design': './design.js', 'admin-fonts': './fonts.js', 'admin-consultants': './consultants.js', 'admin-structure': './structure.js',
   'admin-gallery': './gallery.js', 'admin-classes': './classes.js', 'admin-paylinks': './paylinks.js', 'admin-emails': './emails.js',
   'admin-collab-requests': './collabrequests.js', 'admin-people': './people.js', 'admin-reviews': './reviews.js',
-  'admin-search': './search.js', 'admin-advance': './advance.js', 'admin-accounts': './accounts.js', 'admin-messages': './messages.js', 'admin-jobs': '../jobs.js', 'admin-work': './work.js',
+  'admin-search': './search.js', 'admin-advance': './advance.js', 'admin-accounts': './accounts.js', 'admin-messages': './messages.js', 'admin-jobs': '../jobs.js', 'admin-work': './work.js', 'admin-review': '../workreview.js',
 };
 
 /* The left menu: the four content folders (Research, Art, Institution, Learn) and any main heading the

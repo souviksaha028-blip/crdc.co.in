@@ -358,7 +358,7 @@ export async function listCourses() {
  * Upload files to the private uploads bucket. Signed-in users write into
  * their own folder; visitors into anon/ (write-only). Returns [{path,name,size,type}].
  */
-export async function uploadFiles(files, { bucket = CONFIG.UPLOADS_BUCKET, folder: dir = null } = {}) {
+export async function uploadFiles(files, { bucket = CONFIG.UPLOADS_BUCKET, folder: dir = null, quiet = false } = {}) {
   if (!files?.length) return [];
   const db = await supabase();
   const { data: { user } } = await db.auth.getUser();
@@ -371,9 +371,13 @@ export async function uploadFiles(files, { bucket = CONFIG.UPLOADS_BUCKET, folde
   for (const f of files) {
     const safe = f.name.toLowerCase().replace(/[^a-z0-9._-]+/g, '-').slice(-80);
     const path = `${folder}/${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}-${safe}`;
-    const line = trayLine(f.name);
-    await withRetry(line, () => sendFile({ bucket, path, blob: f, token: session?.access_token, onProgress: (p) => line.progress(p, 'Uploading', p) }));
-    line.done('Upload complete ✓');
+    if (quiet) {   // pictures the website makes by itself: no line in the Uploads box, one more try by itself
+      const go = () => sendFile({ bucket, path, blob: f, token: session?.access_token }); await go().catch(go);
+    } else {
+      const line = trayLine(f.name);
+      await withRetry(line, () => sendFile({ bucket, path, blob: f, token: session?.access_token, onProgress: (p) => line.progress(p, 'Uploading', p) }));
+      line.done('Upload complete ✓');
+    }
     out.push({ path, name: f.name, size: f.size, type: f.type, url: bucket === CONFIG.MEDIA_BUCKET ? db.storage.from(bucket).getPublicUrl(path).data.publicUrl : undefined });
   }
   return out;

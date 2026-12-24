@@ -600,6 +600,10 @@ async function studioPage() {
 }
 
 /* --------------------------------------------- job orders (students) -- */
+async function reviewPage() {
+  layout('customer-jobs', 'Review page', '<p class="muted">Loading…</p>');
+  const m = await import('./workreview.js'); await m.reviewPage(pane());
+}
 async function jobsPage() {
   layout('customer-jobs', 'Job orders', '<p class="muted">Loading…</p>');
   if (!jobsN) { pane().innerHTML = `<div class="empty">No job orders. ${profile?.role !== 'customer' ? `Yours are in the <a href="${url('admin/jobs.html')}">administration</a>.` : 'When CRDC gives you work as a student, you will see it here.'}</div>`; return; }
@@ -677,7 +681,7 @@ async function collaboratePage() {
   await draw();
 }
 
-const PAGES = { 'customer-collaborate': collaboratePage, 'customer-studio': studioPage, 'customer-jobs': jobsPage, 'customer-messages': messagesPage, 'customer-dashboard': dashboard, 'customer-bookings': bookings, 'customer-orders': orders, 'customer-requests': requests, 'customer-profile': profilePage, 'customer-invoice': invoice, 'customer-quotation': quotation };
+const PAGES = { 'customer-collaborate': collaboratePage, 'customer-studio': studioPage, 'customer-jobs': jobsPage, 'customer-review': reviewPage, 'customer-messages': messagesPage, 'customer-dashboard': dashboard, 'customer-bookings': bookings, 'customer-orders': orders, 'customer-requests': requests, 'customer-profile': profilePage, 'customer-invoice': invoice, 'customer-quotation': quotation };
 // Print buttons (no inline handlers: the site's Content-Security-Policy forbids them)
 document.addEventListener('click', (e) => { if (e.target.closest?.('[data-print]')) print(); });
 

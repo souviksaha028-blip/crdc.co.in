@@ -25,7 +25,7 @@ const MODULES = {
   education: './pages/education.js', 'client-booking': './pages/clientbooking.js', page: './pages/custompage.js',
   'customer-login': './auth.js', 'customer-register': './auth.js', 'customer-reset': './auth.js',
   'customer-dashboard': './customer.js', 'customer-bookings': './customer.js', 'customer-orders': './customer.js',
-  'customer-requests': './customer.js', 'customer-studio': './customer.js', 'customer-jobs': './customer.js', 'customer-messages': './customer.js', 'customer-profile': './customer.js', 'customer-collaborate': './customer.js', 'customer-invoice': './customer.js', 'customer-quotation': './customer.js',
+  'customer-requests': './customer.js', 'customer-studio': './customer.js', 'customer-jobs': './customer.js', 'customer-review': './customer.js', 'customer-messages': './customer.js', 'customer-profile': './customer.js', 'customer-collaborate': './customer.js', 'customer-invoice': './customer.js', 'customer-quotation': './customer.js',
   'admin-login': './auth.js', 'administrator-login': './auth.js', 'collaborator-login': './auth.js',
   'staff-reset': './auth.js', 'administrator-reset': './auth.js', 'collaborator-reset': './auth.js',
 };

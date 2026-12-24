@@ -68,7 +68,7 @@ function draw() {
     { label: 'Description', html: (r) => `<strong>${esc(r.title || KIND[r.kind])}</strong><div class="small muted">${esc(OP[r.op])} · ${esc(KIND[r.kind] || r.kind)}${r.author_comment ? ` · “${esc(r.author_comment.slice(0, 80))}”` : ''}</div>${r.changed?.length ? `<div class="small">Changed: ${esc(r.changed.slice(0, 4).join(', '))}${r.changed.length > 4 ? ` and ${r.changed.length - 4} more` : ''}</div>` : ''}` },
     { label: 'Submitted', html: (r) => (r.submitted_at || r.updated_at ? esc(fmtDate(r.submitted_at || r.updated_at, { dateStyle: 'medium', timeStyle: 'short' })) : '') },
     { label: 'Status', html: (r) => statusPill(r.state) },
-    { label: '', cls: 'right', html: (r) => `<a class="btn small ${r.status === 'pending' ? '' : 'ghost'}" href="#${r.id}">${['approved', 'rejected'].includes(r.status) ? 'Before & after' : 'Review'}</a>` },
+    { label: '', cls: 'right', html: (r) => `<a class="btn small ${r.status === 'pending' ? '' : 'ghost'}" href="#${r.id}">${['approved', 'rejected'].includes(r.status) ? 'Before & after' : 'Review'}</a>${r.page ? `<br><a class="small" href="review.html#${esc(r.page.key)}">Review page</a>` : ''}` },
   ], f, { empty: tab === 'pending' ? 'Nothing is waiting for your approval.' : 'Nothing here.' });
   bulkState();
 }
@@ -113,6 +113,7 @@ async function detail(id) {
   pane.innerHTML = `<p><a class="link small" href="#">← All submissions</a></p>
     <div class="review-head"><div><h2 class="h3">${esc(r.title || KIND[r.kind])}</h2>
       <p class="small muted">${esc(OP[r.op])} · ${esc(KIND[r.kind] || r.kind)} · ${esc(sectionLabel(r.section))} · <code class="tr-id">${esc(t.code)}</code></p></div>${statusPill(t.state)}</div>
+    ${det.page ? `<p><a class="btn small ghost" href="${url(`admin/review.html#${det.page.key}`)}">Open the review page</a> <span class="small muted">instructions against the work, pictures, comments</span></p>` : ''}
     ${chain(t)}${t.extra ? `<p class="notice warn"><strong>Changed without being asked for:</strong> ${esc(t.extra)}</p>` : ''}
     <p class="mb-0"><strong>${esc(a.name || '—')}</strong> <span class="small muted">${esc(typeLabel(a.type))}</span>${r.author_comment ? ` wrote: “${esc(r.author_comment)}”` : ''}</p>
     ${det.stale ? `<div class="notice error mt-1"><strong>The published version changed after this draft was started.</strong> Approving replaces those newer changes with the proposed version. ${since.count} field(s) changed in between:</div>${since.html}` : ''}

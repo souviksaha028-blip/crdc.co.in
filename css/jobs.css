@@ -39,3 +39,5 @@
 .jo-ask { background: #fff; } .jo-hows { border: 0; padding: 0; margin: 0 0 .8rem; min-width: 0; } .jo-later { margin: 0 0 .4rem 1.9rem; }
 @media (max-width: 700px) { .jo-lines li { grid-template-columns: 1fr auto; padding-bottom: .6rem; border-bottom: 1px solid var(--line); } .jo-lines li input { grid-column: 1 / -1; } .jo-part { grid-template-columns: 1fr; padding: .7rem 0; border-top: 1px solid var(--line); } }
 .jo-me.is-done { border-color: var(--malachite); }
+.jo-parts { margin: .8rem 0 1rem; } .jo-two { display: grid; grid-template-columns: 1fr 1fr; gap: 0 .8rem; } .jo-hist .is-click { cursor: pointer; } .jo-hist .is-click:hover td { background: #fbf8f0; } .jo-hist td .btn { display: inline-flex; margin: 0 .4rem .4rem 0; } .jo-hist .tr-id { display: block; } .jo-hist .link { text-align: left; } .jo-cut { max-height: 4.4em; overflow: hidden; }
+@media (max-width: 700px) { .jo-two { grid-template-columns: 1fr; } .jo-parts { flex-wrap: nowrap; overflow-x: auto; margin-inline: -.2rem; padding: .2rem; } .jo-parts .chip { flex: none; } .jo-hist td:empty { display: none !important; } }

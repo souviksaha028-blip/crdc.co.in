@@ -12,6 +12,7 @@ namespace Crdc;
  *   jobs.give_…      gives job orders to that kind of people (staff, teachers, collaborators, students)
  *   jobs.change      changes the ones they gave; jobs.cancel cancels them
  *   jobs.check       checks finished work and passes it on; gives nothing and publishes nothing
+ *   jobs.approve     decides about the work for job orders they gave (WorkReview.php); never their own work, and publishes nothing
  *   jobs.view        sees every job order
  *   jobs.manage      changes and cancels job orders that others gave
  *
@@ -21,24 +22,26 @@ namespace Crdc;
  * Nobody turns a job down by themselves. Who cannot do it right now sends a request (ask); whoever may change the job order,
  * or the administrator, answers it: later (a new last day for this person), release (status declined), or keep.
  * Finished work is also a submission (Trace::handIn): the administrator decides it here or in Pending approvals.
- * The final approval is the administrator's alone. Nobody checks their own work; where nobody else has jobs.check, finished
+ * The final approval is the administrator's, or, with jobs.approve, that of whoever gave the job order. Nobody checks their own work; where nobody else has jobs.check, finished
  * work waits for the administrator directly.
  * Files live in the private "jobs" storage, in the folder of the person who added them; links are made here, for the
  * people of the job only.
  */
 final class Jobs
 {
-    private const OPEN = ['new', 'accepted', 'in_progress', 'returned'];
+    public const OPEN = ['new', 'accepted', 'in_progress', 'returned'];
     /** The person's own steps: from => to. */
     private const OWN = ['accepted' => ['new'], 'in_progress' => ['new', 'accepted', 'returned'], 'done' => ['new', 'accepted', 'in_progress', 'returned']];
     /** The first check (jobs.check), the administrator's decision, and asking somebody again (who may change the job). */
     private const CHECK = ['checked' => ['done'], 'returned' => ['done'], 'rejected' => ['done']];
     private const FINAL = ['completed' => ['done', 'checked'], 'returned' => ['done', 'checked', 'completed'], 'rejected' => ['done', 'checked']];
+    /** Whoever gave the job order, with jobs.approve: like the administrator, but what is done is not opened again. */
+    private const GIVER = ['completed' => ['done', 'checked'], 'returned' => ['done', 'checked'], 'rejected' => ['done', 'checked']];
     private const AGAIN = ['new' => ['declined', 'rejected']];
     /** Work that was handed in at least once: what somebody with jobs.check sees. */
     private const HANDED_IN = "('done', 'checked', 'returned', 'completed', 'rejected')";
     private const GIVE = ['staff', 'teachers', 'collaborators', 'students'];
-    private const SAY = ['accepted' => 'accepted the job', 'in_progress' => 'started the job', 'done' => 'finished the job, please check it',
+    private const SAY = ['accepted' => 'accepted the job', 'in_progress' => 'started the job', 
         'checked' => 'Your work passed the first check and is now with the administrator', 'completed' => 'Job done: your work is approved', 'rejected' => 'Your work was not accepted', 'returned' => 'Please correct your work', 'new' => 'You are asked again'];
     private const PRIORITY = ['low', 'normal', 'high', 'urgent'];
 
@@ -59,6 +62,12 @@ final class Jobs
             'answer' => self::answer($me, $id, $b),
             'note' => self::note($me, $id, $b),
             'cancel' => self::cancel($me, $id),
+            'record' => JobRecord::record($me, $id, $b),
+            'withdraw' => JobRecord::withdraw($me, $id, $b),
+            'withdraw_answer' => JobRecord::decideWithdrawal($me, $id, $b),
+            'delete' => JobRecord::delete($me, $id, $b),
+            'restore' => JobRecord::restore($me, $id),
+            'deleted' => JobRecord::deleted(),
             'access' => self::access(),
             default => throw new HttpError(400, 'Unknown action'),
         });
@@ -74,9 +83,15 @@ final class Jobs
     }
 
     /** @param string $what change | cancel */
-    private static function may(string $what, array $j, string $me): bool
+    public static function may(string $what, array $j, string $me): bool
     {
         return Ctx::isAdmin() || Ctx::can('jobs.manage') || ($j['created_by'] === $me && Ctx::can("jobs.$what"));
+    }
+
+    /** Did this person give the job order, and may they approve the work done for it? */
+    private static function approves(array $j, string $me): bool
+    {
+        return ($j['created_by'] ?? null) === $me && Ctx::can('jobs.approve');
     }
 
     /** The kinds of people this person may give jobs to. */
@@ -92,7 +107,7 @@ final class Jobs
     }
     private const CHECKER = "c.role <> 'customer' AND c.role <> 'admin' AND COALESCE(c.is_active, 1) = 1 AND c.deleted_at IS NULL AND FIND_IN_SET('jobs.check', c.permissions) > 0";
 
-    private static function admins(): array
+    public static function admins(): array
     {
         return array_column(Db::all("SELECT id FROM profiles WHERE role = 'admin' AND COALESCE(is_active, 1) = 1 AND deleted_at IS NULL"), 'id');
     }
@@ -110,13 +125,14 @@ final class Jobs
     }
 
     /** The job order, if this person may read it. The same answer for "not yours" and "does not exist". */
-    private static function job(string $id, string $me, bool $lock = false): array
+    public static function job(string $id, string $me, bool $lock = false, bool $gone = false): array
     {
         $j = Db::isUuid($id) ? Db::one('SELECT * FROM job_orders WHERE id = ?' . ($lock ? ' FOR UPDATE' : ''), [$id]) : null;
         $ok = $j && (Ctx::isAdmin() || Ctx::can('jobs.view') || Ctx::can('jobs.manage') || $j['created_by'] === $me
             || (Ctx::can('jobs.check') && Db::value('SELECT 1 FROM job_people WHERE job_id = ? AND user_id <> ? AND status IN ' . self::HANDED_IN . ' LIMIT 1', [$id, $me]))
             || Db::value('SELECT 1 FROM job_people WHERE job_id = ? AND user_id = ?', [$id, $me]));
-        if (!$ok) throw new HttpError(404, 'This job order was not found');
+        if (!$ok || ($j['deleted_at'] !== null && !Ctx::isAdmin())) throw new HttpError(404, 'This job order was not found');
+        if ($j['deleted_at'] !== null && !$gone) throw new HttpError(409, 'This job order is deleted. Restore it first.');
         return $j;
     }
 
@@ -124,11 +140,21 @@ final class Jobs
     public static function sees(string $id, string $me, bool $change = false): bool
     {
         $j = Db::isUuid($id) ? Db::one('SELECT * FROM job_orders WHERE id = ?', [$id]) : null;
-        if (!$j) return false;
+        if (!$j || ($j['deleted_at'] !== null && !Ctx::isAdmin())) return false;
         if ($change) return self::may('change', $j, $me);
         return Ctx::isAdmin() || $j['created_by'] === $me || Ctx::can('jobs.view') || Ctx::can('jobs.manage')
             || (Ctx::can('jobs.check') && (bool) Db::value('SELECT 1 FROM job_people WHERE job_id = ? AND user_id <> ? AND status IN ' . self::HANDED_IN . ' LIMIT 1', [$id, $me]));
     }
+
+    /** Was this job order deleted by the administrator? No work can be done for it then. */
+    public static function gone(?string $id): bool
+    {
+        return $id !== null && (bool) Db::value('SELECT 1 FROM job_orders WHERE id = ? AND deleted_at IS NOT NULL', [$id]);
+    }
+
+    /** Finished work of this person goes to the administrator directly: nobody else can check it. */
+    public static function straightToAdmin(string $user): bool { return !array_diff(self::$checkers ??= self::checkers(), [$user]); }
+    private static ?array $checkers = null;
 
     public static function brief(string $id): ?array
     {
@@ -153,7 +179,7 @@ final class Jobs
     {
         if ($rev['kind'] === 'job' || ($rev['job_id'] ?? null) === null) return null;
         $me = (string) Ctx::uid();
-        $j = Db::one('SELECT * FROM job_orders WHERE id = ? AND cancelled_at IS NULL FOR UPDATE', [$rev['job_id']]);
+        $j = Db::one('SELECT * FROM job_orders WHERE id = ? AND cancelled_at IS NULL AND deleted_at IS NULL FOR UPDATE', [$rev['job_id']]);
         $p = $j ? Db::one("SELECT * FROM job_people WHERE job_id = ? AND user_id = ? AND status IN ('new', 'accepted', 'in_progress', 'returned', 'done', 'checked') FOR UPDATE", [$j['id'], $rev['author_id']]) : null;
         if (!$p) return null;
         if (Db::value("SELECT 1 FROM content_revisions WHERE job_id = ? AND author_id = ? AND id <> ? AND kind <> 'job' AND (status IN ('pending', 'admin_draft', 'accepted', 'changes_requested') OR (status = 'draft' AND round > 0)) LIMIT 1", [$j['id'], $rev['author_id'], $rev['id']])) return null;
@@ -163,6 +189,7 @@ final class Jobs
         Activity::log(['action' => 'job.completed', 'section' => 'jobs', 'entity' => 'job_orders', 'entity_id' => $j['id'], 'detail' => ['title' => $j['title'], 'person' => $p['name']], 'old' => ['progress' => $p['status']], 'new' => ['progress' => 'completed']]);
         return function () use ($j, $p, $rev, $how, $me) {
             $code = self::code($j);
+            JobRecord::allDone($j['id']);
             self::tell([$rev['author_id']], 'job.completed', self::SAY['completed'] . " ($code)", $j['title'] . "\n\n$how: " . $rev['title'], $j, $me);
             self::tell(array_diff([$j['created_by']], [$rev['author_id']]), 'job.completed', "The job of {$p['name']} is done ($code)", $j['title'] . "\n\n$how: " . $rev['title'], $j, $me);
         };
@@ -171,21 +198,23 @@ final class Jobs
     /** An approved draft was opened again for more work: so is that person's part of the job order. */
     public static function reopened(string $job, string $person, string $text): void
     {
-        if (Db::value("SELECT 1 FROM job_people p JOIN job_orders j ON j.id = p.job_id WHERE p.job_id = ? AND p.user_id = ? AND p.status = 'completed' AND j.cancelled_at IS NULL", [$job, $person])) self::step((string) Ctx::uid(), $job, ['to' => 'returned', 'person' => $person, 'text' => $text]);
+        if (Db::value("SELECT 1 FROM job_people p JOIN job_orders j ON j.id = p.job_id WHERE p.job_id = ? AND p.user_id = ? AND p.status = 'completed' AND j.cancelled_at IS NULL AND j.deleted_at IS NULL", [$job, $person])) self::step((string) Ctx::uid(), $job, ['to' => 'returned', 'person' => $person, 'text' => $text]);
     }
 
     /** What waits for this person: jobs to answer or correct, and work of others to check (the number in the menu). */
     public static function waiting(string $me): int
     {
-        $n = (int) Db::value("SELECT COUNT(*) FROM job_people p JOIN job_orders j ON j.id = p.job_id WHERE p.user_id = ? AND p.status IN ('new', 'returned') AND j.cancelled_at IS NULL", [$me]);
+        $n = (int) Db::value("SELECT COUNT(*) FROM job_people p JOIN job_orders j ON j.id = p.job_id WHERE p.user_id = ? AND p.status IN ('new', 'returned') AND j.cancelled_at IS NULL AND j.deleted_at IS NULL", [$me]);
+        // withdrawal requests this person can answer
+        $n += (int) Db::value("SELECT COUNT(*) FROM job_withdrawals w JOIN job_orders j ON j.id = w.job_id WHERE w.state = 'requested' AND j.cancelled_at IS NULL AND j.deleted_at IS NULL AND COALESCE(w.user_id, '') <> ? AND (? = 1 OR (? = 1 AND j.created_by = ?))", [$me, Ctx::isAdmin() || Ctx::can('jobs.manage') ? 1 : 0, Ctx::can('jobs.change') ? 1 : 0, $me]);
         // requests of people who cannot do it right now
-        $n += (int) Db::value('SELECT COUNT(*) FROM job_people p JOIN job_orders j ON j.id = p.job_id WHERE j.cancelled_at IS NULL AND p.ask_at IS NOT NULL AND p.user_id <> ? AND (? = 1 OR (? = 1 AND j.created_by = ?))',
+        $n += (int) Db::value('SELECT COUNT(*) FROM job_people p JOIN job_orders j ON j.id = p.job_id WHERE j.cancelled_at IS NULL AND j.deleted_at IS NULL AND p.ask_at IS NOT NULL AND p.user_id <> ? AND (? = 1 OR (? = 1 AND j.created_by = ?))',
             [$me, Ctx::isAdmin() || Ctx::can('jobs.manage') ? 1 : 0, Ctx::can('jobs.change') ? 1 : 0, $me]);
         if (Ctx::isAdmin()) {
-            $n += (int) Db::value("SELECT COUNT(*) FROM job_people p JOIN job_orders j ON j.id = p.job_id WHERE j.cancelled_at IS NULL AND (p.status = 'checked'
+            $n += (int) Db::value("SELECT COUNT(*) FROM job_people p JOIN job_orders j ON j.id = p.job_id WHERE j.cancelled_at IS NULL AND j.deleted_at IS NULL AND (p.status = 'checked'
                 OR (p.status = 'done' AND NOT EXISTS (SELECT 1 FROM profiles c WHERE c.id <> p.user_id AND " . self::CHECKER . ')))');
         } elseif (Ctx::can('jobs.check')) {
-            $n += (int) Db::value("SELECT COUNT(*) FROM job_people p JOIN job_orders j ON j.id = p.job_id WHERE p.status = 'done' AND p.user_id <> ? AND j.cancelled_at IS NULL", [$me]);
+            $n += (int) Db::value("SELECT COUNT(*) FROM job_people p JOIN job_orders j ON j.id = p.job_id WHERE p.status = 'done' AND p.user_id <> ? AND j.cancelled_at IS NULL AND j.deleted_at IS NULL", [$me]);
         }
         return $n;
     }
@@ -201,16 +230,17 @@ final class Jobs
         if ($which === 'all' && !$see) throw new HttpError(403, 'You can see only your own job orders');
         if ($which === 'check' && !$check) throw new HttpError(403, 'You need the permission to check work');
         [$sql, $p] = match ($which) {
-            'mine' => ['SELECT j.* FROM job_orders j JOIN job_people x ON x.job_id = j.id WHERE x.user_id = ?', [$me]],
-            'given' => ['SELECT j.* FROM job_orders j WHERE j.created_by = ?', [$me]],
-            'check' => ['SELECT j.* FROM job_orders j WHERE EXISTS (SELECT 1 FROM job_people x WHERE x.job_id = j.id AND x.user_id <> ? AND x.status IN ' . self::HANDED_IN . ')', [$me]],
-            default => ['SELECT j.* FROM job_orders j', []],
+            'mine' => ['SELECT j.* FROM job_orders j JOIN job_people x ON x.job_id = j.id WHERE x.user_id = ? AND j.deleted_at IS NULL', [$me]],
+            'given' => ['SELECT j.* FROM job_orders j WHERE j.created_by = ? AND j.deleted_at IS NULL', [$me]],
+            'check' => ['SELECT j.* FROM job_orders j WHERE j.deleted_at IS NULL AND EXISTS (SELECT 1 FROM job_people x WHERE x.job_id = j.id AND x.user_id <> ? AND x.status IN ' . self::HANDED_IN . ')', [$me]],
+            default => ['SELECT j.* FROM job_orders j WHERE j.deleted_at IS NULL', []],
         };
         $jobs = Db::all($sql . ' ORDER BY j.no DESC LIMIT 500', $p);
         $people = self::peopleOf(array_column($jobs, 'id'));
+        $stages = JobRecord::stages(array_column($jobs, null, 'id'), $people);
         return [
-            'jobs' => array_map(fn($j) => self::head($j, $people[$j['id']] ?? [], $me), $jobs), 'which' => $which, 'today' => self::today(),
-            'may' => ['give' => $give, 'check' => $check, 'access' => Ctx::isAdmin(), 'all' => $see, 'mine' => !Ctx::isAdmin()],
+            'jobs' => array_map(fn($j) => self::head($j, $people[$j['id']] ?? [], $me, $stages[$j['id']] ?? []), $jobs), 'which' => $which, 'today' => self::today(),
+            'may' => ['give' => $give, 'check' => $check, 'access' => Ctx::isAdmin(), 'all' => $see, 'mine' => !Ctx::isAdmin(), 'deleted' => Ctx::isAdmin()],
         ];
     }
 
@@ -222,7 +252,7 @@ final class Jobs
         return $out;
     }
 
-    private static function head(array $j, array $people, string $me): array
+    private static function head(array $j, array $people, string $me, array $stages): array
     {
         $mine = null;
         $later = null;
@@ -230,8 +260,8 @@ final class Jobs
         return [
             'id' => $j['id'], 'code' => self::code($j), 'title' => $j['title'], 'priority' => $j['priority'], 'due_on' => $j['due_on'], 'place' => $j['place'],
             'by' => $j['created_by'] === $me ? 'You' : (string) $j['creator_name'], 'created_at' => Db::isoOut((string) $j['created_at']), 'cancelled' => $j['cancelled_at'] !== null,
-            'state' => self::state($j, $people), 'mine' => $mine, 'my_due' => $later, 'group' => Trace::group($j['group_id']),
-            'people' => array_map(fn($p) => ['id' => $p['user_id'], 'name' => $p['name'], 'status' => self::shown($p), 'me' => $p['user_id'] === $me, 'seen' => $p['seen_at'] !== null, 'at' => Db::isoOut((string) $p['status_at']),
+            'state' => self::state($j, $people), 'stage' => JobRecord::together($stages), 'mine' => $mine, 'my_due' => $later, 'group' => Trace::group($j['group_id']),
+            'people' => array_map(fn($p) => ['id' => $p['user_id'], 'name' => $p['name'], 'status' => self::shown($p), 'stage' => $stages[$p['user_id']] ?? null, 'me' => $p['user_id'] === $me, 'seen' => $p['seen_at'] !== null, 'at' => Db::isoOut((string) $p['status_at']),
                 'area' => $p['area'], 'later' => $p['later_until'], 'ask' => $p['ask_at'] !== null, 'released' => $p['status'] === 'declined', 'reopened' => $p['reopened_at'] !== null], $people),
         ];
     }
@@ -243,9 +273,7 @@ final class Jobs
     /** Finished work that nobody but the administrator can check is shown as waiting for the administrator. */
     private static function shown(array $p): string
     {
-        static $all = null;
-        $all ??= self::checkers();
-        return $p['status'] === 'done' && !array_diff($all, [$p['user_id']]) ? 'to_admin' : $p['status'];
+        return $p['status'] === 'done' && self::straightToAdmin($p['user_id']) ? 'to_admin' : $p['status'];
     }
 
     /** The whole job in one word, from everybody's progress: final | check | open | completed | rejected | declined | cancelled. */
@@ -261,17 +289,21 @@ final class Jobs
 
     private static function get(string $me, string $id): array
     {
-        $j = self::job($id, $me);
+        $j = self::job($id, $me, false, true);
         Db::run('UPDATE job_people SET seen_at = UTC_TIMESTAMP(6) WHERE job_id = ? AND user_id = ? AND seen_at IS NULL', [$id, $me]);
         $people = self::peopleOf([$id])[$id] ?? [];
         $full = self::sees($id, $me);
-        $head = self::head($j, $people, $me);
+        $head = self::head($j, $people, $me, JobRecord::stages([$id => $j], [$id => $people])[$id] ?? []);
+        $live = $j['deleted_at'] === null;
+        $mine = in_array($me, array_column($people, 'user_id'), true);
         foreach ($people as $i => $p) {   // the reference ID, the person's own part, and what they asked (for those who answer it, and themselves)
             $head['people'][$i] += ['code' => Trace::personCode($p['user_id']), 'task' => $p['task']];
             if ($p['ask_at'] !== null && ($full || $p['user_id'] === $me)) $head['people'][$i]['asked'] = ['text' => $p['ask_text'], 'until' => $p['ask_until'], 'at' => Db::isoOut((string) $p['ask_at'])];
         }
         return ['job' => $head + ['project' => Trace::project($j['request_id']), 'work' => Trace::job($j, $people, $me, $full),
-            'details' => $j['details'], 'files' => self::links(json_decode((string) $j['files'], true) ?: []), 'change' => self::may('change', $j, $me), 'cancel' => self::may('cancel', $j, $me), 'check' => Ctx::isAdmin() ? 'final' : (Ctx::can('jobs.check') ? 'first' : null),
+            'details' => $j['details'], 'files' => self::links(json_decode((string) $j['files'], true) ?: []), 'change' => $live && self::may('change', $j, $me), 'cancel' => $live && self::may('cancel', $j, $me), 'delete' => $live && Ctx::isAdmin(), 'deleted' => $live ? null : JobRecord::deletion($j),
+            'asks' => $mine ? array_map(fn($a) => ['ref' => $a[0], 'text' => $a[1]], WorkReview::instructions($j, $me)) : [], 'in_group' => $mine && $j['group_id'] !== null && (bool) Db::value('SELECT 1 FROM team_chat_members WHERE chat_id = ? AND user_id = ? AND member = 1', [$j['group_id'], $me]),
+            'withdrawals' => array_values(array_filter(JobRecord::withdrawals($id, $me, $full), fn($w) => $w['state'] === 'requested')), 'check' => !$live ? null : (Ctx::isAdmin() || self::approves($j, $me) ? 'final' : (Ctx::can('jobs.check') ? 'first' : null)),
             'notes' => array_map(fn($n) => ['by' => $n['user_id'] === $me ? 'You' : $n['user_name'], 'about' => $n['about'], 'status' => $n['status'], 'text' => (string) $n['body'],
                 'files' => self::links(json_decode((string) $n['files'], true) ?: []), 'at' => Db::isoOut((string) $n['created_at'])], Db::all('SELECT * FROM job_notes WHERE job_id = ? ORDER BY id', [$id])),
         ], 'today' => self::today()];
@@ -280,7 +312,7 @@ final class Jobs
     /** Files with an address that works for a day, for people who may see them. */
     public static function links(array $files): array
     {
-        return array_map(fn($f) => ['path' => $f['path'], 'name' => $f['name'], 'size' => $f['size'], 'type' => explode(';', Storage::mime((string) $f['path']))[0], 'url' => Storage::grant('jobs', (string) $f['path'], 86400)], $files);
+        return array_map(fn($f) => ['path' => $f['path'], 'name' => $f['name'], 'size' => $f['size'], 'type' => explode(';', Storage::mime((string) $f['path']))[0], 'url' => Storage::grant('jobs', (string) $f['path'], 86400)] + (isset($f['side']) ? ['side' => $f['side']] : []), $files);
     }
 
     /** Everybody this person can give a job order to. */
@@ -327,13 +359,13 @@ final class Jobs
             if (isset($old[$path])) { $out[$path] = $old[$path]; continue; }
             if (!str_starts_with($path, $me . '/') || Storage::grant('jobs', $path, 60) === null) throw new HttpError(400, 'A file did not arrive. Please add it again.');
             $name = is_scalar($f['name'] ?? null) ? trim((string) $f['name']) : '';
-            $out[$path] = ['path' => $path, 'name' => mb_substr($name ?: basename($path), 0, 200), 'size' => (int) filesize(Storage::localPath('jobs', $path))];
+            $out[$path] = ['path' => $path, 'name' => mb_substr($name ?: basename($path), 0, 200), 'size' => (int) filesize(Storage::localPath('jobs', $path))] + (in_array($f['side'] ?? null, ['before', 'after'], true) ? ['side' => $f['side']] : []);
         }
         if (count($out) > 20) throw new HttpError(400, 'Add up to 20 files');
         return array_values($out);
     }
 
-    private static function text(mixed $v, int $max, string $what): ?string
+    public static function text(mixed $v, int $max, string $what): ?string
     {
         $s = is_scalar($v) ? trim((string) $v) : '';
         if (mb_strlen($s) > $max) throw new HttpError(400, "$what can have up to " . number_format($max) . ' characters');
@@ -387,6 +419,7 @@ final class Jobs
             }
             foreach ($add as $u) Db::run('INSERT INTO job_people (job_id, user_id, name) VALUES (?, ?, ?)', [$id, $u, $names[$u]]);
             foreach ($gone as $u) Db::run('DELETE FROM job_people WHERE job_id = ? AND user_id = ?', [$id, $u]);
+            foreach ($add as $u) JobRecord::touch($id, $u);
             Db::run('UPDATE job_orders SET group_id = ?, request_id = ? WHERE id = ?', [$group, $project, $id]);
             $newPart = [];
             foreach ($want as $u) if (isset($parts[$u]) && ($parts[$u]['area'] !== ($have[$u]['area'] ?? null) || $parts[$u]['task'] !== ($have[$u]['task'] ?? null))) {
@@ -483,6 +516,7 @@ final class Jobs
             Db::run('UPDATE job_people SET ask_at = NULL, ask_text = NULL, ask_until = NULL' . ($how === 'later' ? ', later_until = ?, reminded_on = NULL' : ($how === 'release' ? ", status = 'declined', status_at = UTC_TIMESTAMP(6)" : '')) . ' WHERE job_id = ? AND user_id = ?',
                 $how === 'later' ? [$until, $id, $who] : [$id, $who]);
             self::write($j, $me, trim(($until !== null ? 'New last day: ' . self::day($until) . ".\n" : '') . (string) $text) ?: null, [], ['later' => 'later', 'release' => 'released', 'keep' => 'kept'][$how], $p['name']);
+            JobRecord::touch($id, $who, [], $text);
             Activity::log(['action' => "job.answer_$how", 'section' => 'jobs', 'entity' => 'job_orders', 'entity_id' => $id, 'detail' => ['title' => $j['title'], 'person' => $p['name'], 'until' => $until]]);
             return $j;
         });
@@ -497,7 +531,8 @@ final class Jobs
         $to = is_string($b['to'] ?? null) ? $b['to'] : '';
         $who = is_string($b['person'] ?? null) && $b['person'] !== '' ? $b['person'] : $me;
         $own = $who === $me;
-        $steps = $own ? self::OWN : (Ctx::isAdmin() ? self::FINAL : (Ctx::can('jobs.check') ? self::CHECK : [])) + self::AGAIN;
+        $giver = !$own && Ctx::can('jobs.approve') && self::approves(Db::one('SELECT * FROM job_orders WHERE id = ?', [$id]) ?? [], $me);
+        $steps = $own ? self::OWN : (Ctx::isAdmin() ? self::FINAL : ($giver ? self::GIVER : (Ctx::can('jobs.check') ? self::CHECK : []))) + self::AGAIN;
         if ($own && $to === 'declined') throw new HttpError(403, 'Send a request that you cannot do it right now. It is then decided for you.');
         $from = $steps[$to] ?? throw new HttpError(403, $own ? 'Nobody checks their own work' : ($to === 'completed' ? 'Only the administrator gives the final approval' : 'You cannot check this work'));
         $text = self::text($b['text'] ?? null, 5000, 'The note');
@@ -514,17 +549,26 @@ final class Jobs
             $files = self::files($me, $b['files'] ?? []);
             self::write($j, $me, $text, $files, $again ? 'reopened' : $to, $own ? null : $p['name']);
             if ($again) foreach (array_filter((array) ($b['drafts'] ?? []), 'is_string') as $r) Review::reopenWork($r, (string) $text, $id, $who);
-            if ($own && $to === 'done') Trace::handIn($j, $me, $text, $files); elseif (!$own) Trace::jobStep($id, $who, $to, $text);
+            if ($own && $to === 'done') Trace::handIn($j, $me, $text, $files, $b['answers'] ?? null, self::text($b['extra'] ?? null, 2000, 'The note')); elseif (!$own) Trace::jobStep($id, $who, $to, $text);
+            JobRecord::touch($id, $who, $to === 'done' ? ['submitted'] : ($to === 'completed' ? ['approved'] : []), $text);
             Activity::log(['action' => $again ? 'job.reopened' : 'job.' . $to, 'section' => 'jobs', 'entity' => 'job_orders', 'entity_id' => $id, 'detail' => array_filter(['title' => $j['title'], 'person' => $own ? null : $p['name']]),
                 'old' => ['progress' => $p['status']], 'new' => ['progress' => $to]]);
             return $j;
         });
         $code = self::code($j);
+        if ($to === 'completed') JobRecord::allDone($id);
         $body = $j['title'] . ($text !== null ? "\n\n" . mb_substr($text, 0, 600) : '');
         if ($own) {
+            // Handed in: whoever decides gets the review page, and so does the person themselves.
+            $sent = $to === 'done' ? Db::value("SELECT id FROM content_revisions WHERE kind = 'job' AND target_id = ? AND author_id = ? ORDER BY no DESC LIMIT 1", [$id, $me]) : null;
             $next = $to === 'done' ? (self::checkers($me) ?: self::admins()) : [];
-            self::tell($next, 'job.done', self::myName($me) . ' ' . self::SAY['done'] . " ($code)", $body, $j, $me);
-            self::tell(array_diff([$j['created_by']], $next), "job.$to", self::myName($me) . ' ' . ($to === 'done' ? 'finished the job' : self::SAY[$to]) . " ($code)", $body, $j, $me);
+            if ($sent !== null) {
+                $page = WorkReview::latest($sent)['code'];
+                $again = (int) Db::value('SELECT round FROM content_revisions WHERE id = ?', [$sent]) > 1;
+                foreach (array_unique([...$next, $j['created_by']]) as $u) self::tell([$u], 'job.done', self::myName($me) . ($again ? ' sent corrected work, please check it' : ' submitted work, please check it') . " ($code)", $body . "\n\nReview page: $page", $j, $me, WorkReview::link($sent, (string) $u));
+                self::tell([$me], 'job.sent', "Your work is submitted for review ($code)", $j['title'] . "\n\nReview page: $page", $j, null, WorkReview::link($sent, $me));
+            }
+            if ($to !== 'done') self::tell([$j['created_by']], "job.$to", self::myName($me) . ' ' . self::SAY[$to] . " ($code)", $body, $j, $me);
         } else {
             self::tell([$who], $again ? 'job.reopened' : "job.$to", ($again ? 'The job is open again' : self::SAY[$to]) . " ($code)", $body, $j, $me);
             $name = (string) Db::value('SELECT name FROM job_people WHERE job_id = ? AND user_id = ?', [$id, $who]);
@@ -552,7 +596,7 @@ final class Jobs
         return self::get($me, $id);
     }
 
-    private static function write(array $j, string $me, ?string $text, array $files, ?string $status = null, ?string $about = null): void
+    public static function write(array $j, string $me, ?string $text, array $files, ?string $status = null, ?string $about = null): void
     {
         Db::run('INSERT INTO job_notes (job_id, user_id, user_name, about, status, body, files) VALUES (?, ?, ?, ?, ?, ?, ?)',
             [$j['id'], $me, self::myName($me), $about, $status, $text, json_encode($files, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)]);
@@ -565,6 +609,7 @@ final class Jobs
         if (!Db::run('UPDATE job_orders SET cancelled_at = UTC_TIMESTAMP(6) WHERE id = ? AND cancelled_at IS NULL', [$id])->rowCount()) throw new HttpError(409, 'This job order is already cancelled');
         Activity::log(['action' => 'job.cancel', 'section' => 'jobs', 'entity' => 'job_orders', 'entity_id' => $id, 'detail' => ['title' => $j['title']], 'old' => ['progress' => 'open'], 'new' => ['progress' => 'cancelled']]);
         $to = array_column(Db::all("SELECT user_id FROM job_people WHERE job_id = ? AND status NOT IN ('completed', 'rejected', 'declined')", [$id]), 'user_id');
+        JobRecord::touchAll($id);
         self::tell($to, 'job.cancelled', 'Job order ' . self::code($j) . ' is cancelled', $j['title'] . "\nYou do not need to do this job any more.", $j, $me);
         return self::get($me, $id);
     }
@@ -573,12 +618,12 @@ final class Jobs
     private static function day(string $d): string { return (new \DateTimeImmutable($d))->format('j F Y'); }
 
     /** A notice in the account and an email. Students open their own account, staff the administration. */
-    private static function tell(array $to, string $event, string $title, string $body, array $j, ?string $me, bool $link = true): void
+    public static function tell(array $to, string $event, string $title, string $body, array $j, ?string $me, bool|string $link = true): void
     {
         foreach (array_unique(array_filter($to)) as $u) {
             if ($u === $me) continue;
             $area = Db::value('SELECT role FROM profiles WHERE id = ?', [$u]) === 'customer' ? 'customer' : 'admin';
-            Ctx::asService(fn() => Notify::user($u, $event, $title, $body, $link ? "$area/jobs.html#" . $j['id'] : null, 'job_orders', $j['id']));
+            Ctx::asService(fn() => Notify::user($u, $event, $title, $body, is_string($link) ? $link : ($link ? "$area/jobs.html#" . $j['id'] : null), 'job_orders', $j['id']));
         }
     }
 
@@ -586,7 +631,7 @@ final class Jobs
     public static function remind(): int
     {
         $rows = Db::all("SELECT p.user_id, j.*, COALESCE(p.later_until, j.due_on) AS due_on FROM job_people p JOIN job_orders j ON j.id = p.job_id JOIN profiles u ON u.id = p.user_id
-            WHERE j.cancelled_at IS NULL AND p.ask_at IS NULL AND COALESCE(p.later_until, j.due_on) BETWEEN ? AND ? + INTERVAL 1 DAY AND p.status IN ('new', 'accepted', 'in_progress', 'returned') AND NOT (p.reminded_on <=> COALESCE(p.later_until, j.due_on))
+            WHERE j.cancelled_at IS NULL AND j.deleted_at IS NULL AND p.ask_at IS NULL AND COALESCE(p.later_until, j.due_on) BETWEEN ? AND ? + INTERVAL 1 DAY AND p.status IN ('new', 'accepted', 'in_progress', 'returned') AND NOT (p.reminded_on <=> COALESCE(p.later_until, j.due_on))
               AND j.created_at < UTC_TIMESTAMP(6) - INTERVAL 6 HOUR AND COALESCE(u.is_active, 1) = 1 LIMIT 200", [self::today(), self::today()]);
         foreach ($rows as $r) {
             Db::run('UPDATE job_people SET reminded_on = ? WHERE job_id = ? AND user_id = ?', [$r['due_on'], $r['id'], $r['user_id']]);

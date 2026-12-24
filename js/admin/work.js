@@ -12,7 +12,7 @@ import { ctx, area } from './shell.js';
 import { table } from './ui.js';
 import { trace, style, personHistory, openSubmission, openDraft, draftCard, wireDrafts, TYPE } from '../worktrace.js';
 
-const STATES = [['draft', 'Drafts'], ['published', 'Published'], ['removed', 'Removed']];
+const STATES = [['draft', 'Drafts'], ['published', 'Published'], ['removed', 'Deleted']];
 let state = 'draft';
 let onDraft = () => {};
 
