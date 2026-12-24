@@ -98,15 +98,16 @@ final class Gallery
                 $add('collaborator', $c['id'], $p['src'] ?? '', (string) ($p['caption'] ?? ''), (string) $c['name'], (string) $c['name'], (string) $c['name'], $c['updated_at'], 'collaborator.html?slug=' . rawurlencode($c['slug']), 'collaborators');
             }
         }
-        // Student collaborators' published work: the same rule as the public student pages (Students::publicList).
-        foreach (Db::all("SELECT p.id, p.slug, p.title, p.cover, p.media, p.published_at, s.display_name FROM student_posts p JOIN student_profiles s ON s.user_id = p.student_id
+        // Published studio work of student and artist collaborators: the same rule as the public student pages (Students::publicList).
+        foreach (Db::all("SELECT p.id, p.slug, p.title, p.cover, p.media, p.published_at, s.display_name, s.kind AS who FROM student_posts p JOIN student_profiles s ON s.user_id = p.student_id
                 WHERE p.status = 'published' AND s.status = 'active' ORDER BY p.published_at DESC") as $p) {
             $href = 'student-work.html?slug=' . rawurlencode($p['slug']);
-            $add('student', $p['id'], $p['cover'], '', (string) $p['title'], (string) $p['display_name'], '', $p['published_at'], $href, 'students');
+            [$cat, $group] = $p['who'] === 'artist' ? ['collaborator', 'collaborators'] : ['student', 'students'];
+            $add($cat, $p['id'], $p['cover'], '', (string) $p['title'], (string) $p['display_name'], '', $p['published_at'], $href, $group);
             foreach (self::arr($p['media']) as $m) {
                 $src = is_array($m) ? ($m['src'] ?? '') : $m;
                 if (!is_string($src) || !preg_match('/\.(jpe?g|png|webp|avif|gif)(\?|$)/i', $src)) continue;   // pictures only (no videos or documents)
-                $add('student', $p['id'], $src, is_array($m) ? (string) ($m['caption'] ?? '') : '', (string) $p['title'], (string) $p['display_name'], '', $p['published_at'], $href, 'students');
+                $add($cat, $p['id'], $src, is_array($m) ? (string) ($m['caption'] ?? '') : '', (string) $p['title'], (string) $p['display_name'], '', $p['published_at'], $href, $group);
             }
         }
         return $out;
@@ -244,7 +245,7 @@ final class Gallery
         return $out;
     }
 
-    /** Works that may be picked: student work on the public student pages; collaborators' artwork shown to visitors. */
+    /** Works that may be picked: published studio work of students; collaborators' artwork and the published studio work of artists. */
     private static function eligible(string $group, ?array $ids = null): array
     {
         $in = ''; $args = [];
@@ -253,9 +254,10 @@ final class Gallery
             $in = ' AND p.id IN (' . implode(',', array_fill(0, count($ids), '?')) . ')'; $args = $ids;
         }
         $out = [];
-        if ($group === 'students') {
+        {   // work from MY STUDIO
+            $kind = $group === 'students' ? 'student' : 'artist';
             foreach (Db::all("SELECT p.id, p.slug, p.title, p.kind, p.discipline, p.cover, p.media, p.year, p.published_at, s.display_name FROM student_posts p
-                    JOIN student_profiles s ON s.user_id = p.student_id WHERE p.status = 'published' AND s.status = 'active'$in ORDER BY p.published_at DESC LIMIT 300", $args) as $p) {
+                    JOIN student_profiles s ON s.user_id = p.student_id WHERE p.status = 'published' AND s.status = 'active' AND s.kind = '$kind'$in ORDER BY p.published_at DESC LIMIT 300", $args) as $p) {
                 $src = trim((string) $p['cover']);
                 if ($src === '') foreach (self::arr($p['media']) as $m) { $m = is_array($m) ? ($m['src'] ?? '') : $m; if (is_string($m) && preg_match('/\.(jpe?g|png|webp|avif|gif)(\?|$)/i', $m)) { $src = $m; break; } }
                 if ($src === '') continue;
@@ -263,7 +265,8 @@ final class Gallery
                     'meta' => implode(' · ', array_filter([Students::KINDS[$p['kind']] ?? '', (string) ($p['discipline'] ?? ''), $p['year'] ? (string) $p['year'] : ''])),
                     'href' => 'student-work.html?slug=' . rawurlencode($p['slug'])];
             }
-        } else {
+        }
+        if ($group === 'artists') {
             $in = str_replace('p.id', 'a.id', $in);
             foreach (Db::all("SELECT a.id, a.slug, a.title, a.medium, a.dimensions, a.year, a.images, a.collaborator_id, c.name FROM artworks a JOIN collaborators c ON c.id = a.collaborator_id
                     WHERE a.status = 'published' AND c.status = 'published'$in ORDER BY a.sort, a.created_at DESC LIMIT 300", $args) as $a) {

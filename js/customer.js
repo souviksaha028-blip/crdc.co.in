@@ -17,20 +17,20 @@ import { billHTML, KIND_LABEL } from './bills.js';
 import { addressHTML, bindAddress, readAddress, pinHelperHTML, bindPinHelper } from './address.js';
 
 const view = () => $('[data-view]');
-let db; let user; let profile; let tz; let studioOk = false; let jobsN = null; let chatN = null;
+let db; let user; let profile; let tz; let studioOk = false; let jobsN = null; let chatN = null; let galOk = false; let talkN = null;
 const IST = 'Asia/Kolkata';
 const tzLabel = (z) => zoneLabel(z === 'Asia/Calcutta' ? IST : z);
 
 const NAV = [
   ['customer-dashboard', 'dashboard.html', 'Overview'], ['customer-bookings', 'bookings.html', 'Bookings'], ['customer-orders', 'orders.html', 'Orders'],
-  ['customer-requests', 'requests.html', 'Commissions & purchases'], ['customer-studio', 'studio.html', 'MY STUDIO'], ['customer-messages', 'messages.html', 'Messages'], ['customer-jobs', 'jobs.html', 'Job orders'], ['customer-collaborate', 'collaborate.html', 'Collaborate with CRDC'],
+  ['customer-requests', 'requests.html', 'Commissions & purchases'], ['customer-studio', 'studio.html', 'MY STUDIO'], ['customer-gallery', 'gallery.html', 'My Gallery'], ['customer-interviews', 'interviews.html', 'My interviews'], ['customer-messages', 'messages.html', 'Messages'], ['customer-jobs', 'jobs.html', 'Job orders'], ['customer-collaborate', 'collaborate.html', 'Collaborate with CRDC'],
   ['customer-profile', 'profile.html', 'Profile & documents'],
 ];
 function layout(page, title, inner) {
   view().innerHTML = `<section class="portal-wrap is-ivory"><div class="wrap portal-grid">
     <aside class="portal-nav"><p class="eyebrow">My CRDC</p><p class="portal-name">${esc(profile?.full_name || user?.email || '')}</p>
-      <nav>${NAV.filter(([p]) => (p !== 'customer-studio' || studioOk) && (p !== 'customer-jobs' || jobsN) && (p !== 'customer-messages' || chatN)).map(([p, h, l]) => `<a href="${url('customer/' + h)}" ${p === page ? 'aria-current="page"' : ''}>${esc(l)}${p === 'customer-jobs' && jobsN.waiting ? ` (${jobsN.waiting})` : p === 'customer-messages' && chatN.unread ? ` (${chatN.unread})` : ''}</a>`).join('')}
-      ${profile?.staff_type === 'collaborator' ? `<a href="${url('admin/dashboard.html')}">MY STUDIO</a>` : profile && profile.role !== 'customer' ? `<a href="${url('admin/dashboard.html')}">Administration</a>` : ''}
+      <nav>${NAV.filter(([p]) => (p !== 'customer-studio' || studioOk) && (p !== 'customer-gallery' || galOk) && (p !== 'customer-jobs' || jobsN) && (p !== 'customer-messages' || chatN) && (p !== 'customer-interviews' || talkN)).map(([p, h, l]) => `<a href="${url(p === 'customer-studio' ? 'collaborator/dashboard.html' : 'customer/' + h)}" ${p === page ? 'aria-current="page"' : ''}>${esc(l)}${p === 'customer-jobs' && jobsN.waiting ? ` (${jobsN.waiting})` : p === 'customer-interviews' && talkN.waiting ? ` (${talkN.waiting})` : p === 'customer-messages' && chatN.unread ? ` (${chatN.unread})` : ''}</a>`).join('')}
+      ${profile?.staff_type === 'collaborator' ? `<a href="${url('collaborator/dashboard.html')}">MY STUDIO</a>` : profile && profile.role !== 'customer' ? `<a href="${url('admin/dashboard.html')}">Administration</a>` : ''}
       <button class="link" data-signout>Sign out</button></nav></aside>
     <div class="portal-main"><h1>${esc(title)}</h1>${page !== 'customer-profile' && !profileComplete(profile) ? `<div class="notice mb-2"><strong>Please complete your profile.</strong> CRDC now asks every account for a full name, date of birth, contact number and education. <a href="${url('customer/profile.html')}?complete=1">Complete it now</a></div>` : ''}<div data-portal>${inner}</div></div>
   </div></section>`;
@@ -596,8 +596,15 @@ async function studioPage() {
     pane().innerHTML = `<div class="empty">MY STUDIO opens after CRDC approves your Student Collaboration request.<p class="mt-1 small" style="font-style:normal"><a href="${url('customer/collaborate.html')}">Collaborate with CRDC</a></p></div>`;
     return;
   }
-  const { studio } = await import('./studio.js');
-  await studio(pane(), { user, profile });
+  location.replace(url('collaborator/dashboard.html') + location.search);   // the studio is part of the collaborators' dashboard
+}
+
+/* --------------------------------------------- My Gallery (students) -- */
+async function galleryPage() {
+  layout('customer-gallery', 'My Gallery', '<p class="muted">Loading…</p>');
+  if (!galOk) { pane().innerHTML = `<div class="empty">${studioOk ? 'My Gallery is not switched on for your account.' : profile?.role !== 'customer' ? `Your gallery is in the <a href="${url('admin/my-gallery.html')}">administration</a>.` : 'My Gallery is for student and artist collaborators of CRDC.'}</div>`; return; }
+  const { myGallery, studioLink } = await import('./mygallery.js');
+  await myGallery(pane(), { hint: 'CRDC sees one when you use it in a work and send the work for approval.', use: { label: 'Use in a new work', run: (i) => { location.href = studioLink(i.id); } } });
 }
 
 /* --------------------------------------------- job orders (students) -- */
@@ -620,69 +627,21 @@ async function messagesPage() {
   await messages(pane(), { admin: false, staff: false });
 }
 
-/* ------------------------------------------- collaboration requests -- */
-const COLLAB = { artist: 'Artist Collaboration', student: 'Student Collaboration' };
-const COLLAB_STATUS = { submitted: 'Under review', more_info: 'More information needed', approved: 'Approved', rejected: 'Not accepted', withdrawn: 'Withdrawn' };
+/* ----------------------------- applications for collaboration -- */
 async function collaboratePage() {
   layout('customer-collaborate', 'Collaborate with CRDC', '<p class="muted">Loading…</p>');
-  const draw = async () => {
-    let res; try { res = await invoke('collab-requests', { action: 'mine' }); } catch (err) { pane().innerHTML = ''; showError(err, pane()); return; }
-    const open = (k) => res.requests.find((r) => r.kind === k && ['submitted', 'more_info'].includes(r.status));
-    const staff = res.role !== 'customer';
-    pane().innerHTML = `
-      <p class="lead">Artists can ask to join CRDC as collaborators: your account becomes a collaborator account, with the same email and history. Students can ask to join CRDC’s student programme and MY STUDIO.</p>
-      ${staff ? `<div class="notice">Your account is already a CRDC ${esc(res.staff_type || res.role)} account. <a href="${url('collaborator/login.html')}">Collaborator sign in</a></div>` : ''}
-      ${!staff && !res.complete ? `<div class="notice"><strong>Please complete your profile first.</strong> A request needs your full name, date of birth, contact number, education and discipline. <a href="${url('customer/profile.html')}?complete=1&next=${encodeURIComponent(location.pathname)}">Complete my profile</a></div>` : ''}
-      <h2 class="h3 mt-2">My requests</h2>
-      ${res.requests.length ? res.requests.map((r) => `<div class="row-item collab-row"><div><strong>${esc(COLLAB[r.kind])}</strong> <span class="small muted">${esc(r.code)} · sent ${esc(fmtDate(r.created_at))}</span>
-          <div class="small">${esc(COLLAB_STATUS[r.status] || r.status)}${r.reviewer_note ? ` · <em>CRDC: ${esc(r.reviewer_note)}</em>` : ''}</div></div>
-        <div class="flex">${r.status === 'more_info' ? `<button class="chip" data-edit="${esc(r.id)}">Update request</button>` : ''}${['submitted', 'more_info'].includes(r.status) ? `<button class="chip" data-withdraw="${esc(r.id)}">Withdraw</button>` : ''}</div></div>`).join('')
-        : empty('No requests yet.')}
-      ${!staff && res.complete ? `<div class="flex mt-2">${['artist', 'student'].map((k) => open(k) ? '' : `<button class="btn ${k === 'student' ? 'ghost' : ''}" data-new="${k}">Request ${esc(COLLAB[k])}</button>`).join('')}</div>` : ''}
-      <div data-collab-form></div>`;
-    const form = (kind, r = null) => {
-      const box = $('[data-collab-form]', pane());
-      const links = r?.links?.length ? r.links : [{ label: '', url: '' }];
-      box.innerHTML = `<form class="form form-grid mt-2" data-collab novalidate><h2 class="full h3">${esc(COLLAB[kind])}${r ? ` · ${esc(r.code)}` : ''}</h2>
-        ${r?.reviewer_note ? `<div class="notice full"><strong>CRDC asked:</strong> ${esc(r.reviewer_note)}</div>` : ''}
-        <div class="field full"><label for="c-st">${kind === 'artist' ? 'What would you like to create or research with CRDC?' : 'What would you like to learn or study at CRDC?'}</label>
-          <textarea id="c-st" name="statement" rows="5" required minlength="30" maxlength="4000">${esc(r?.statement || '')}</textarea></div>
-        <div class="field"><label for="c-di">Discipline or medium</label><input id="c-di" name="discipline" maxlength="160" value="${esc(r?.discipline || profile.discipline || '')}"></div>
-        <div class="field"><label for="c-ex">${kind === 'artist' ? 'Experience, exhibitions or practice' : 'School, course or teacher'}</label><textarea id="c-ex" name="experience" rows="3" maxlength="4000">${esc(r?.experience || '')}</textarea></div>
-        <fieldset class="full"><legend class="small">Links to your work (portfolio, website, social media)</legend>
-          ${links.concat([{}, {}]).slice(0, 3).map((l, i) => `<div class="form-grid"><div class="field"><label for="c-ll${i}">Label</label><input id="c-ll${i}" name="ll${i}" maxlength="80" value="${esc(l.label || '')}"></div><div class="field"><label for="c-lu${i}">Link</label><input id="c-lu${i}" name="lu${i}" type="url" placeholder="https://" value="${esc(l.url || '')}"></div></div>`).join('')}</fieldset>
-        ${r?.files?.length ? `<p class="small full">Already attached: ${r.files.map((f) => esc(f.name)).join(', ')}</p>` : ''}
-        <label class="dropzone full"><input type="file" multiple hidden data-cfiles accept="image/*,application/pdf"><span>Pictures of your work or a CV (PDF) — drop files or <u>browse</u>, up to ${CONFIG.MAX_UPLOAD_MB} MB each.</span></label>
-        <div class="full flex between"><button class="btn ghost" type="button" data-cancel>Cancel</button><button class="btn" type="submit">${r ? 'Send update' : 'Send request'}</button></div></form>`;
-      const f = $('[data-collab]', box); const files = fileDrop($('[data-cfiles]', f));
-      f.scrollIntoView({ block: 'start', behavior: 'smooth' });
-      $('[data-cancel]', f).onclick = () => { box.innerHTML = ''; };
-      f.onsubmit = async (e) => {
-        e.preventDefault(); if (!validate(f)) return;
-        const btn = $('button[type=submit]', f); setBusy(btn, true, 'Sending…');
-        try {
-          const up = await uploadFiles(files(), { folder: `${user.id}/collab` });
-          const v = Object.fromEntries(new FormData(f).entries());
-          await invoke('collab-requests', { action: 'submit', kind, id: r?.id, statement: v.statement, discipline: v.discipline, experience: v.experience,
-            links: [0, 1, 2].map((i) => ({ label: v['ll' + i], url: v['lu' + i] })).filter((l) => l.url),
-            files: [...(r?.files || []), ...up.map((u) => ({ path: u.path, name: u.name }))] });
-          toast('Request sent. CRDC will reply by email.', 'success'); await draw();
-        } catch (err) { showError(err); setBusy(btn, false); }
-      };
-    };
-    pane().onclick = async (e) => {
-      const n = e.target.closest('[data-new]'); const ed = e.target.closest('[data-edit]'); const w = e.target.closest('[data-withdraw]');
-      if (n) form(n.dataset.new);
-      if (ed) { const r = res.requests.find((x) => x.id === ed.dataset.edit); form(r.kind, r); }
-      if (w && await confirmDialog('Withdraw this request?', 'You can send a new one later.')) {
-        try { await invoke('collab-requests', { action: 'withdraw', id: w.dataset.withdraw }); toast('Request withdrawn.'); await draw(); } catch (err) { showError(err); }
-      }
-    };
-  };
-  await draw();
+  const { collaborate } = await import('./collabapply.js');
+  await collaborate(pane(), { user });
 }
 
-const PAGES = { 'customer-collaborate': collaboratePage, 'customer-studio': studioPage, 'customer-jobs': jobsPage, 'customer-review': reviewPage, 'customer-messages': messagesPage, 'customer-dashboard': dashboard, 'customer-bookings': bookings, 'customer-orders': orders, 'customer-requests': requests, 'customer-profile': profilePage, 'customer-invoice': invoice, 'customer-quotation': quotation };
+/* ----------------------- interviews (applicants, invited students) -- */
+async function interviewsPage() {
+  layout('customer-interviews', 'My interviews', '<p class="muted">Loading…</p>');
+  const { interviews } = await import('./interviews.js');
+  await interviews(pane(), { user });
+}
+
+const PAGES = { 'customer-interviews': interviewsPage, 'customer-collaborate': collaboratePage, 'customer-studio': studioPage, 'customer-gallery': galleryPage, 'customer-jobs': jobsPage, 'customer-review': reviewPage, 'customer-messages': messagesPage, 'customer-dashboard': dashboard, 'customer-bookings': bookings, 'customer-orders': orders, 'customer-requests': requests, 'customer-profile': profilePage, 'customer-invoice': invoice, 'customer-quotation': quotation };
 // Print buttons (no inline handlers: the site's Content-Security-Policy forbids them)
 document.addEventListener('click', (e) => { if (e.target.closest?.('[data-print]')) print(); });
 
@@ -698,8 +657,10 @@ export async function render(page) {
   tz = profile?.timezone || IST;   // CRDC works in India: IST unless the person chose another zone
   // MY STUDIO is listed only after CRDC approves a Student Collaboration request (the server checks again)
   studioOk = profile?.role === 'customer' ? await invoke('students', { action: 'access' }).then((r) => !!r.studio, () => false) : false;
+  galOk = studioOk ? await invoke('my-gallery', { action: 'access' }).then((r) => !!r.gallery, () => false) : false;   // switched on or off by the administrator
   // Job orders are listed for students, and for anybody who was given one.
   jobsN = profile?.role === 'customer' ? await invoke('jobs', { action: 'count' }).then((r) => (r.takes_part ? r : null), () => null) : null;
   chatN = profile?.role === 'customer' ? await invoke('team-chat', { action: 'count' }).then((r) => (r.takes_part ? r : null), () => null) : null;   // students write to each other
+  talkN = profile?.role === 'customer' ? await invoke('collab-interviews', { action: 'count' }).then((r) => (r.takes_part ? r : null), () => null) : null;   // applicants with an interview
   await PAGES[page]();
 }

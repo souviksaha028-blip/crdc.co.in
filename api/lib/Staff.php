@@ -297,8 +297,11 @@ final class Staff
             'password' => Ctx::isStaff() && !Ctx::isAdmin() ? StaffPasswords::mine($u['id']) : null,
             'password_requests' => Ctx::isAdmin() ? StaffPasswords::waiting() : 0,
             'jobs' => Ctx::isStaff() ? Jobs::waiting($u['id']) : 0,
-            'collab_requests' => Accounts::waiting(),
+            'collab_requests' => Applications::waiting(),
+            'interviews' => Interviews::any() ? Interviews::waiting() : null,   // null: takes no part in interviews
+            'collab' => Collab::of($u['id']),   // artist collaborators: their collaborator ID
             'messages' => TeamChat::takesPart() ? TeamChat::unread($u['id']) : 0,
+            'my_gallery' => MyGallery::access(),   // artist collaborators: their own pictures and the image editor
             'permissions' => Ctx::perms(),
             'catalog' => Ctx::isStaff() ? self::catalog() : [],
         ]);

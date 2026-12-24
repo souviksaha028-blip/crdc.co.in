@@ -41,9 +41,9 @@ export async function render() {
       ctx.isAdmin() ? [] : drafts('mine', { all: true }).then((l) => l.filter((r) => r.status !== 'discarded').slice(0, 10)).catch(() => []),
     ]);
     // Requests from visitors & students to become an artist or student collaborator, for whoever may see them.
-    const collab = ctx.can('collaborators.view') ? await invoke('collab-requests', { action: 'list', status: 'submitted' }).catch(() => null) : null;
-    if (collab) setNavCount('[data-collab-n]', collab.counts?.submitted || 0);
-    const asked = collab?.requests || []; const more = collab?.counts?.more_info || 0;
+    const collab = ctx.can('collaborators.view') ? await invoke('collab-requests', { action: 'list', group: 'new' }).catch(() => null) : null;
+    if (collab) setNavCount('[data-collab-n]', collab.counts?.new || 0);
+    const asked = collab?.requests || []; const more = collab?.counts?.waiting || 0;
     const collabCard = !collab ? '' : `<div class="card ${asked.length ? 'is-attention' : ''}" data-dash-collab><h3>Collaboration requests${asked.length ? ` <span class="nav-count">${asked.length}</span>` : ''} <a class="small" href="${url('admin/collab-requests.html')}">All</a></h3>
           ${asked.length ? table([{ label: 'From', html: (r) => `<a href="${url('admin/collab-requests.html')}#${esc(r.id)}">${esc(r.person?.name || r.person?.email || r.code)}</a>` }, { label: 'Wants to be', html: (r) => (r.kind === 'artist' ? 'Artist collaborator' : 'Student collaborator') }, { label: 'Sent', html: (r) => when(r.created_at) }], asked.slice(0, 5)) : '<p class="muted small">No new requests.</p>'}
           ${asked.length > 5 ? `<p class="small">and ${asked.length - 5} more</p>` : ''}${more ? `<p class="small muted">${more} waiting for the applicant’s answer.</p>` : ''}</div>`;

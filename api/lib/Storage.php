@@ -21,6 +21,7 @@ final class Storage
         'media' => ['public' => true, 'limit' => 52428800],
         'uploads' => ['public' => false, 'limit' => 20971520],
         'chat' => ['public' => false, 'limit' => 52428800],   // files in team messages: <conversation>/<file>
+        'gallery' => ['public' => false, 'limit' => 52428800],   // My Gallery: <owner>/<file>, pictures only
         'jobs' => ['public' => false, 'limit' => 52428800],   // files in job orders: <who added it>/<file>; others get links from Jobs.php
     ];
     /** Types a browser may show in the page; everything else downloads. */
@@ -95,8 +96,11 @@ final class Storage
     {
         if (Ctx::$service || $b === 'media') return true;
         if ($b === 'chat') return TeamChat::mayUseFiles($name);
+        if ($b === 'gallery') return MyGallery::mayRead($name);
         $folder = explode('/', $name)[0];
         if ($b === 'jobs') return Ctx::uid() !== null && $folder === Ctx::uid();
+        // Student IDs and other documents of an application: the applicant, and staff who review applications.
+        if (preg_match('#^[^/]+/collab/#', $name)) return Ctx::uid() !== null && ($folder === Ctx::uid() || Ctx::can('collaborators.view'));
         return Ctx::uid() !== null && ($folder === Ctx::uid() || self::staffFiles());
     }
 
@@ -110,6 +114,7 @@ final class Storage
     {
         if (Ctx::$service) return true;
         if ($b === 'chat') return TeamChat::mayUseFiles($name, true);
+        if ($b === 'gallery') return MyGallery::mayUpload($name);
         if ($b === 'jobs') return Ctx::uid() !== null && explode('/', $name)[0] === Ctx::uid() && Jobs::takesPart();
         // Fonts only come in through functions/v1/fonts, which checks each file (Fonts::inspect).
         if ($b === 'media' && self::isFont($name)) return false;
@@ -123,13 +128,14 @@ final class Storage
     private static function canChange(string $b, string $name): bool
     {
         if (Ctx::$service) return true;
-        if ($b === 'jobs') return false;
+        if ($b === 'jobs' || $b === 'gallery') return false;   // gallery pictures are deleted through functions/v1/my-gallery
         if ($b === 'chat') return false;   // taken back only with the message (TeamChat::delete)
         // Replacing or deleting a website file changes the live site at once: administrator only.
         // Original uploads are never overwritten or removed here: only the Media Library deletes them,
         // after checking where they are used (Media::delete).
         if ($b === 'media' && self::isFont($name)) return false;   // removed through functions/v1/fonts, after the usage check
         if ($b === 'media') return Ctx::isAdmin() && !str_starts_with($name, 'originals/');
+        if (preg_match('#^[^/]+/collab/#', $name)) return false;   // documents of an application stay with it
         return Ctx::uid() !== null && Ctx::can('requests.status');
     }
 
@@ -288,6 +294,9 @@ final class Storage
         if (!is_file($f)) throw new HttpError(400, 'Object not found', 'not_found');
         $mime = self::mime($name);
         $inline = !$forceDownload && isset(self::INLINE[self::ext($name)]) && Http::param('download') === null;
+        // ?download=<name> saves the file under that name, as Supabase does; without a name, under its own.
+        $as = mb_substr(preg_replace('/[\x00-\x1f\x7f"\\\\\/]+/u', '', (string) (Http::param('download') ?? '')) ?? '', 0, 150);
+        $as = $as !== '' ? $as : str_replace(['"', '\\'], '', basename($name));
         $etag = '"' . md5($name . filemtime($f) . filesize($f)) . '"';
         $headers = [
             'Content-Type' => $inline ? $mime : 'application/octet-stream',
@@ -298,7 +307,7 @@ final class Storage
             // Files come from the public. Never let one run as part of this site.
             'X-Content-Type-Options' => 'nosniff',
             'Content-Security-Policy' => "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; sandbox",
-            'Content-Disposition' => ($inline ? 'inline' : 'attachment') . '; filename="' . str_replace(['"', '\\'], '', basename($name)) . '"',
+            'Content-Disposition' => ($inline ? 'inline' : 'attachment') . '; filename="' . preg_replace('/[^\x20-\x7e]/', '_', $as) . '"; filename*=UTF-8\'\'' . rawurlencode($as),
         ];
         if (Http::header('If-None-Match') === $etag) throw new Response(304, null, $headers);
         if (Http::method() === 'HEAD') throw new Response(200, null, $headers);

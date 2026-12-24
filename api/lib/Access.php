@@ -342,7 +342,7 @@ final class Access
     {
         if ($cat === 'journal') return Ctx::can($video ? 'journal.upload_videos' : 'journal.upload_images');
         if ($cat === 'research') return true;   // research documentation: guarded by create / edit
-        return Ctx::can('content.media');
+        return Ctx::can('content.media') || (!$video && MyGallery::access()['gallery']);   // artist collaborators: pictures of My Gallery in their own drafts
     }
 
     /** Settings keys outside Website management that a category edits, with the action needed. */

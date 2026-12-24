@@ -558,6 +558,7 @@ table.data tr:hover td { background: rgba(38, 54, 122, .03); }
 .footer-dedication { font: italic 400 1.05rem/1.5 var(--f-serif); color: var(--muted); max-width: 40ch; }
 
 .toast-stack { position: fixed; z-index: 200; right: 1.2rem; bottom: 1.2rem; display: grid; gap: .6rem; max-width: min(420px, calc(100vw - 2.4rem)); }
+.toast-stack[popover] { left: auto; top: auto; margin: 0; padding: 0; border: 0; background: none; color: inherit; overflow: visible; }
 .toast { background: var(--midnight); color: var(--ivory); padding: 1rem 1.2rem; border-left: 3px solid var(--gold); box-shadow: var(--shadow); font-size: .92rem; animation: toast-in .4s var(--ease); }
 .toast.error { border-left-color: #d0644c; }
 .toast.success { border-left-color: var(--verdigris); }
@@ -822,3 +823,12 @@ body[data-hero="dark"] .site-header:not(.is-solid) .site-search .search-bar .btn
 .addr [hidden] { display: none !important; }
 /* A created page's heading: no small heading or text line when it has none */
 .page-hero [data-hero-eyebrow]:empty, .page-hero [data-hero-lede]:empty { display: none; }
+
+/* Works of the collaborators: facts, videos and PDF documents (js/studio.js, public pages, Student Community) */
+.st-facts { margin: 1rem 0; } .st-facts > div { display: grid; grid-template-columns: 11rem 1fr; gap: .3rem 1rem; padding: .5rem 0; border-bottom: 1px solid var(--line); }
+.st-facts dt { font-size: .8rem; color: var(--muted); } .st-facts dd { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
+@media (max-width: 640px) { .st-facts > div { grid-template-columns: 1fr; } }
+.st-video { margin: 1rem 0; } .st-video video { width: 100%; max-height: 75vh; background: #000; display: block; }
+.st-files { list-style: none; margin: 0 0 .8rem; padding: 0; } .st-file { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .7rem; padding: .5rem 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.st-file .cap { flex: 1 1 10rem; min-width: 0; }
+.st-order { display: flex; gap: .3rem; } .st-order .btn { flex: 1; padding: .4rem 0; min-width: 0; }

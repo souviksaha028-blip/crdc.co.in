@@ -54,7 +54,7 @@ function draw() {
 
 const ACTION = {
   'staff.create': 'Account given staff access', 'staff.update': 'Access or details changed', 'staff.deactivate': 'Put on hold', 'staff.reactivate': 'Released from hold',
-  'staff.password_given': 'New password given', 'staff.password_seen': 'Given password looked at', 'staff.password_approved': 'Password change approved', 'staff.password_declined': 'Password change declined',
+  'staff.gallery_access': 'My Gallery access changed', 'staff.password_given': 'New password given', 'staff.password_seen': 'Given password looked at', 'staff.password_approved': 'Password change approved', 'staff.password_declined': 'Password change declined',
   'staff.remove': 'Staff access removed', 'staff.role_changed': 'Account type changed',
 };
 const detailText = (d) => (d ? Object.entries(d).filter(([, v]) => v !== null && v !== '' && !(Array.isArray(v) && !v.length))

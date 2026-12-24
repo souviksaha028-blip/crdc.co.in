@@ -21,7 +21,7 @@
 |---|---|
 | Content-Security-Policy (enforced) | no plugins, no `<base>` tricks, no framing by other sites, forms post only here and to Razorpay |
 | Content-Security-Policy-Report-Only | the full list of allowed sources (scripts only from this site, Razorpay and Cloudflare Turnstile; no inline scripts). Anything outside it is reported to the security log, not blocked |
-| Permissions-Policy | location for this site only; camera, microphone, USB and others off |
+| Permissions-Policy | location for this site only; camera, microphone and screen sharing only on the interview pages; USB and others off |
 | X-Frame-Options, X-Content-Type-Options, Referrer-Policy, Cross-Origin-Opener-Policy | framing, type sniffing, referrer leaks, pop-up isolation |
 | API answers | `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'`, `Cache-Control: no-store` |
 

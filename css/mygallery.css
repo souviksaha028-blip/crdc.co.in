@@ -1,0 +1,38 @@
+/* FILE #418 · My Gallery and the page that switches it on or off · see docs/FILE-MAP.md */
+.mg-top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .8rem 1.4rem; }
+.mg-top > div { flex: 1 1 16rem; }
+.mg-room { display: flex; align-items: center; gap: .7rem; margin-top: .8rem; }
+.mg-bar { flex: 0 1 12rem; height: 4px; background: var(--line); }
+.mg-bar i { display: block; height: 100%; background: var(--gold); }
+.mg-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(11rem, 44%), 1fr)); gap: 1rem; margin-top: 1.2rem; }
+.mg-card { display: grid; align-content: start; gap: .15rem; padding: 0 0 .6rem; text-align: left; font: inherit; color: inherit; background: #fff; border: 1px solid var(--line); cursor: pointer; min-width: 0; }
+.mg-card:hover, .mg-card:focus-visible { border-color: var(--gold); }
+.mg-card img { width: 100%; aspect-ratio: 1; object-fit: contain; background: var(--parchment); margin-bottom: .35rem; }
+.mg-card span { padding: 0 .7rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mg-card[aria-pressed="true"] { border-color: var(--gold); box-shadow: 0 0 0 2px var(--gold); }
+.mg-pick { margin-top: 0; }
+dialog.mg-view { max-width: min(900px, calc(100vw - 1.5rem)); }
+.mg-big { display: grid; place-items: center; background: var(--parchment); }
+.mg-big img { max-width: 100%; max-height: 46vh; }
+.mg-vers { display: flex; gap: .6rem; overflow-x: auto; padding: .7rem .2rem .3rem; }
+.mg-vers button { flex: 0 0 auto; width: 74px; padding: 0 0 .2rem; font: inherit; color: inherit; background: none; border: 1px solid var(--line); cursor: pointer; text-align: center; }
+.mg-vers button[aria-pressed="true"] { border-color: var(--gold); box-shadow: 0 0 0 1px var(--gold); }
+.mg-vers img { width: 100%; height: 56px; object-fit: cover; display: block; }
+.mg-foot { flex-wrap: wrap; align-items: center; }
+.mg-foot [data-del] { margin-right: auto; }
+.mg-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(18rem, 100%), 1fr)); gap: 1rem; margin: 1rem 0 1.6rem; }
+.mg-group { border: 1px solid var(--line); background: #fff; padding: 1rem 1.2rem; }
+.mg-group h2 { margin: 0 0 .5rem; }
+.mg-switch { display: inline-flex; align-items: center; gap: .55rem; min-height: 44px; cursor: pointer; }
+.mg-switch input { appearance: none; flex: none; width: 2.6rem; height: 1.45rem; margin: 0; border-radius: 1rem; background: #b9b4a6; position: relative; cursor: pointer; transition: background .15s; }
+.mg-switch input::after { content: ''; position: absolute; top: .16rem; left: .16rem; width: 1.13rem; height: 1.13rem; border-radius: 50%; background: #fff; transition: transform .15s; }
+.mg-switch input:checked { background: #2f6b4f; }
+.mg-switch input:checked::after { transform: translateX(1.15rem); }
+.mg-switch input:disabled { opacity: .45; cursor: default; }
+.mg-group .mg-switch { display: flex; }
+@media (max-width: 720px) {
+  .mg-people thead { display: none; }
+  .mg-people tr { display: grid; grid-template-columns: 1fr 1fr; padding: .6rem 0; border-bottom: 1px solid var(--line); }
+  .mg-people td { border: 0; padding: .2rem .5rem; }
+  .mg-people td:first-child, .mg-people td:last-child { grid-column: 1 / -1; }
+}

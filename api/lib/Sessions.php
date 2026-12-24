@@ -118,16 +118,18 @@ final class Sessions
     }
 
     /** site_settings 'login_layout': where the administrator dragged the links to the other sign-in windows.
-        {window: {link: {x, y}, text: {key: words}, bg}}, x and y in % of the page (0–100); only the four windows, their own links,
+        {window: {link: {x, y}, text: {key: words}, bg}}, x and y in % of the page (0–100); only these windows, their own links,
         the listed writing (plain text) and a site or Media Library picture as background. */
     public const WORDS = ['full' => 80, 'hello' => 120, 'fields' => 160, 'eyebrow' => 60, 'title' => 90, 'lede' => 300, 'foot' => 80];
-    public const LINKS = ['customer' => ['admin', 'collab'], 'collab' => ['customer', 'admin'], 'staff' => ['admin', 'customer'], 'admin' => ['staff', 'customer']];
+    public const LINKS = ['customer' => ['admin', 'student', 'collab'], 'student' => ['customer', 'collab'], 'collab' => ['customer', 'admin'], 'staff' => ['admin', 'customer'], 'admin' => ['staff', 'customer']];
     public static function cleanLayout(mixed $v): array|object
     {
         $out = [];
         foreach (self::LINKS as $w => $links) {
             $win = is_array($v) && is_array($v[$w] ?? null) ? $v[$w] : null;
             if (!$win) continue;
+            // The link to the student collaborators' window is newer than some saved places: it goes under its neighbour.
+            if ($w === 'customer' && !isset($win['student']) && is_numeric($win['collab']['x'] ?? null) && is_numeric($win['collab']['y'] ?? null)) $win['student'] = ['x' => $win['collab']['x'], 'y' => (float) $win['collab']['y'] + 7];
             $placed = [];
             foreach ($links as $l) {
                 $p = $win[$l] ?? null;

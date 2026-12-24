@@ -135,7 +135,7 @@ export async function openMediaEditor(items, { section = '' } = {}) {
   });
 }
 
-const autosaveKey = (it) => `ce:auto:${it.file ? `${it.file.name}|${it.file.size}|${it.file.lastModified}` : it.src}`;
+const autosaveKey = (it) => `ce:auto:${it.key ? it.key : it.file ? `${it.file.name}|${it.file.size}|${it.file.lastModified}` : it.src}`;
 
 /** Remember edits in this browser while working (a temporary editing session), so a closed tab loses nothing. */
 export const autosave = {

@@ -114,11 +114,13 @@ Customer's own account: crdc.co.in/customer/… All use js/customer.js (#514) or
 | **208** | [`customer/quotation.html`](../customer/quotation.html) | One quotation (view / pay) | Code: #514 + #511 | 1.2 KB |
 | **209** | [`customer/invoice.html`](../customer/invoice.html) | Printable invoice / bill | Code: #514 + js/hsn.js (#518) | 1.1 KB |
 | **210** | [`customer/profile.html`](../customer/profile.html) | My profile | Code: #514 | 1.1 KB |
-| **211** | [`customer/studio.html`](../customer/studio.html) | MY STUDIO: student enrolment, works, drafts, history | Code: js/studio.js (#533) | 1.2 KB |
-| **212** | [`customer/collaborate.html`](../customer/collaborate.html) | Collaborate with CRDC: Artist and Student Collaboration requests | Code: #514 | 1.1 KB |
+| **211** | [`customer/studio.html`](../customer/studio.html) | MY STUDIO, old address: opens the collaborators' dashboard (#349) | Code: js/studio.js (#533) | 1.2 KB |
+| **212** | [`customer/collaborate.html`](../customer/collaborate.html) | Collaborate with CRDC: applications for Student and Artist Collaboration | Code: #514 #563 | 1.4 KB |
 | **213** | [`customer/jobs.html`](../customer/jobs.html) | Job orders given to a student | Code: #514 #557 · #414 #1071 | 1.3 KB |
 | **214** | [`customer/messages.html`](../customer/messages.html) | Messages of a student | Code: #514 #558 · #415 #1069 | 1.3 KB |
 | **215** | [`customer/review.html`](../customer/review.html) | Review page of a student’s submitted work | Code: #514 #560 · #417 #1074 | 1.4 KB |
+| **216** | [`customer/gallery.html`](../customer/gallery.html) | My Gallery of a student: private pictures and the image editor | Code: #514 #562 · #418 #1076 | 1.2 KB |
+| **217** | [`customer/interviews.html`](../customer/interviews.html) | My interviews of an applicant or student | Code: #514 #564 · #420 #1078 | 1.2 KB |
 
 ## 3 · ADMIN PORTAL (300–399) — folder admin/
 
@@ -156,7 +158,7 @@ Staff only: crdc.co.in/admin/… Each page's code is in js/admin/ (700s), style 
 | **328** | [`admin/emails.html`](../admin/emails.html) | Email log admin page | Code: js/admin/emails.js (#739) | 1.1 KB |
 | **329** | [`admin/paylinks.html`](../admin/paylinks.html) | Payment links admin page | Code: js/admin/paylinks.js (#740) | 1.2 KB |
 | **330** | [`admin/people.html`](../admin/people.html) | Staff directory admin page | Code: js/admin/people.js (#741) | 1.1 KB |
-| **331** | [`admin/collab-requests.html`](../admin/collab-requests.html) | Collaboration requests admin page | Code: js/admin/collabrequests.js (#742) | 1.1 KB |
+| **331** | [`admin/collab-requests.html`](../admin/collab-requests.html) | Collaboration requests admin page | Code: js/admin/collabrequests.js (#742) | 1.2 KB |
 | **332** | [`admin/reviews.html`](../admin/reviews.html) | Reviews & ratings admin page | Code: js/admin/reviews.js (#746) | 1 KB |
 | **333** | [`admin/fonts.html`](../admin/fonts.html) | Fonts & typography admin page | Code: js/admin/fonts.js (#747) | 1 KB |
 | **334** | [`admin/search.html`](../admin/search.html) | Search the administration: every record this person may see | Code: #749 | 1.2 KB |
@@ -169,6 +171,12 @@ Staff only: crdc.co.in/admin/… Each page's code is in js/admin/ (700s), style 
 | **341** | [`admin/jobs.html`](../admin/jobs.html) | Job orders: list, one job, giving a job | Code: #557 · #414 #1071 | 1.2 KB |
 | **342** | [`admin/work.html`](../admin/work.html) | Work history & drafts: who did what, approved drafts with their references | Code: #761 · #559 #416 #1073 | 1.3 KB |
 | **343** | [`admin/review.html`](../admin/review.html) | Review page of one submitted version (address with a key after #) | Code: #560 · #417 #1074 | 1.3 KB |
+| **344** | [`admin/my-gallery.html`](../admin/my-gallery.html) | My Gallery of an artist collaborator | Code: #562 · #418 #1076 | 1.2 KB |
+| **345** | [`admin/gallery-access.html`](../admin/gallery-access.html) | My Gallery access: who has the gallery and the image editor (administrator) | Code: #763 · #418 #1076 | 1.2 KB |
+| **346** | [`admin/interviews.html`](../admin/interviews.html) | My interviews of interviewers and the administrator | Code: #564 #565 · #420 #1078 | 1.2 KB |
+| **347** | [`collaborator/student.html`](../collaborator/student.html) | Student collaborator sign in (User ID or email address) | Code: js/auth.js (#512) | 1.4 KB |
+| **348** | [`collaborator/setup.html`](../collaborator/setup.html) | Collaborators choose their first password (link of the welcome email) | Code: js/auth.js (#512) · #1081 | 1.4 KB |
+| **349** | [`collaborator/dashboard.html`](../collaborator/dashboard.html) | Collaborators' dashboard for students and artists | Code: #566 #533 · #419 #1081 | 1.3 KB |
 
 ## 4 · DESIGN / STYLE — CSS (400–499) — folder css/
 
@@ -176,7 +184,7 @@ Colours, fonts, spacing, layout.
 
 | # | File | What it is | Edit / notes | Size |
 |---|---|---|---|---|
-| **401** | [`css/style.css`](../css/style.css) | MAIN design: colours, fonts, header, menu, footer, buttons, cards | Used by every page | 44.3 KB |
+| **401** | [`css/style.css`](../css/style.css) | MAIN design: colours, fonts, header, menu, footer, buttons, cards | Used by every page | 70.6 KB |
 | **402** | [`css/pages.css`](../css/pages.css) | Inner pages (all pages except home) |  | 15.2 KB |
 | **403** | [`css/home.css`](../css/home.css) | Home page only | Used by #101 | 1.7 KB |
 | **404** | [`css/responsive.css`](../css/responsive.css) | Mobile / tablet sizes and printing | Used by every page | 2.7 KB |
@@ -193,6 +201,9 @@ Colours, fonts, spacing, layout.
 | **415** | [`css/messages.css`](../css/messages.css) | Messages | #340 #214 | 9.2 KB |
 | **416** | [`css/worktrace.css`](../css/worktrace.css) | Tracing work: group activity, asked against done, histories, approved drafts | #559 | 5.6 KB |
 | **417** | [`css/workreview.css`](../css/workreview.css) | Review page, before/after pictures, questions before work is sent | #560 | 6.3 KB |
+| **418** | [`css/mygallery.css`](../css/mygallery.css) | My Gallery and its access page | #562 #763 | 3.2 KB |
+| **419** | [`css/collab.css`](../css/collab.css) | Collaboration applications: the forms and the review window | #563 #742 | 11.8 KB |
+| **420** | [`css/interview.css`](../css/interview.css) | Interviews and the interview room | #564 #565 | 15.4 KB |
 
 ## 5 · JAVASCRIPT — SHARED / CORE (500–599) — folder js/
 
@@ -201,19 +212,19 @@ Logic used by many pages.
 | # | File | What it is | Edit / notes | Size |
 |---|---|---|---|---|
 | **501** | [`js/config.js`](../js/config.js) | SETTINGS: Supabase URL & key, Razorpay key, currency, time zone | Public keys only — never put secret keys here | 1.9 KB |
-| **502** | [`js/main.js`](../js/main.js) | Starts every page; decides which code file a page loads |  | 4.8 KB |
-| **503** | [`js/components.js`](../js/components.js) | HEADER, MENU, FOOTER (links, footer text), pop-ups, helpers | Change menu/footer here | 20.0 KB |
+| **502** | [`js/main.js`](../js/main.js) | Starts every page; decides which code file a page loads |  | 5 KB |
+| **503** | [`js/components.js`](../js/components.js) | HEADER, MENU, FOOTER (links, footer text), pop-ups, helpers | Change menu/footer here | 28 KB |
 | **504** | [`js/database.js`](../js/database.js) | All reading/writing of data (Supabase); visitor/customer uploads go through #536 with progress and Retry |  | 24.3 KB |
-| **505** | [`js/session.js`](../js/session.js) | Login session helpers |  | 1.9 KB |
+| **505** | [`js/session.js`](../js/session.js) | Login session helpers |  | 4.1 KB |
 | **506** | [`js/fileopen.js`](../js/fileopen.js) | Opens private files (receipts, references) |  | 1.1 KB |
 | **507** | [`js/content.js`](../js/content.js) | STARTER CONTENT: texts of services, artworks, research, journal… | Used when no database data; also source for supabase/seed.sql | 62.3 KB |
 | **508** | [`js/formkit.js`](../js/formkit.js) | Shared form builder for enquiry forms |  | 6.8 KB |
 | **509** | [`js/captcha.js`](../js/captcha.js) | Bot protection on forms (Cloudflare Turnstile) |  | 2.5 KB |
 | **510** | [`js/booking.js`](../js/booking.js) | Booking flow (service → date → time → pay) | Page #122 | 20.7 KB |
 | **511** | [`js/payment.js`](../js/payment.js) | Razorpay payment checkout |  | 4.0 KB |
-| **512** | [`js/auth.js`](../js/auth.js) | Sign in / register / reset password | Pages #201–203, #301 | 9.9 KB |
+| **512** | [`js/auth.js`](../js/auth.js) | Sign in / register / reset password | Pages #201–203, #301 | 48.6 KB |
 | **513** | [`js/vendor-qr.js`](../js/vendor-qr.js) | QR-code generator (3rd-party, do not edit) |  | 10.6 KB |
-| **514** | [`js/customer.js`](../js/customer.js) | Customer portal logic | Pages #204–210 | 36.3 KB |
+| **514** | [`js/customer.js`](../js/customer.js) | Customer portal logic | Pages #204–210 | 56.8 KB |
 | **515** | [`js/vendor/supabase.js`](../js/vendor/supabase.js) | Supabase library (3rd-party, do not edit) |  | 217.6 KB |
 | **516** | [`js/vendor/purify.es.mjs`](../js/vendor/purify.es.mjs) | DOMPurify safety library (3rd-party, do not edit) |  | 87.0 KB |
 | **517** | [`js/fulfil.js`](../js/fulfil.js) | Commission & artwork order progress (customer + admin) |  | 4.1 KB |
@@ -222,20 +233,21 @@ Logic used by many pages.
 | **520** | [`js/vendor/LICENSE-dompurify.txt`](../js/vendor/LICENSE-dompurify.txt) | Licence of #516 |  | 11.1 KB |
 | **521** | [`js/vendor/tesseract/`](../js/vendor/tesseract/) | Tesseract.js 7.0.0 OCR, self-hosted (library, worker, WebAssembly core, English data; 3rd-party, do not edit) | Used by #538 | 15 MB |
 | **561** | [`js/vendor/pdfjs/`](../js/vendor/pdfjs/) | PDF.js 6.5.438 PDF reader, self-hosted (library, worker, picture decoders, fonts; 3rd-party, do not edit) | Used by #538 | 3.6 MB |
+| **561b** | [`js/vendor/daily/`](../js/vendor/daily/) | daily-js 0.96.0 video calls, self-hosted (3rd-party, do not edit) | Used by #565 | 270 KB |
 | **531** | [`js/journal-view.js`](../js/journal-view.js) | Daily Journal on the website: blocks, diary cards, entry layout | Used by journal, entry and home pages, #720 | 6.1 KB |
 | **532** | [`js/pages/clientbooking.js`](../js/pages/clientbooking.js) | Client booking page: confirm & pay, request changes, contact, add to calendar | #136; preview in #728 | 16.0 KB |
-| **533** | [`js/studio.js`](../js/studio.js) | MY STUDIO: enrolment, work editor, preview, history, public profile | #211 | 23.6 KB |
+| **533** | [`js/studio.js`](../js/studio.js) | MY STUDIO: enrolment, work editor, preview, history, public profile | #211 | 32.8 KB |
 | **534** | [`js/bills.js`](../js/bills.js) | Draws a manual bill (GST tax invoice or non-GST bill) for screen and print | #732, customer/invoice.html?bill= | 2.0 KB |
 | **535** | [`js/design.js`](../js/design.js) | Draws the saved homepage, Artwork page and Gallery page designs (order, hide, colours, backgrounds, heading wording, custom sections, feeds) | #601, #605, #733 | 22.2 KB |
 | **536** | [`js/uploads.js`](../js/uploads.js) | One upload engine for the whole site: real progress %, Uploads box, error shown, Retry/Cancel on failure | #504, #727 | 6.8 KB |
 | **537** | [`js/billlayout.js`](../js/billlayout.js) | A bill drawn with a bill design: positioned elements on A4, payment QR, pushes elements down when lines overflow | #534, #743, #744 | 15 KB |
-| **538** | [`js/ocr.js`](../js/ocr.js) | Reads text from an uploaded PDF, photo or scan in the browser (PDF.js, Tesseract) and proposes fields for a person to check | #521, #561, #744 | 6 KB |
+| **538** | [`js/ocr.js`](../js/ocr.js) | Reads text from an uploaded PDF, photo or scan in the browser (PDF.js, Tesseract) and proposes fields for a person to check | #521, #561, #744 | 15.8 KB |
 | **539** | [`js/taxpick.js`](../js/taxpick.js) | GST treatment, approved HSN/SAC code and rate pickers; code search, GST portal links, unverified Claude suggestions, code review form | #1053 | 15 KB |
 | **540** | [`js/reviews.js`](../js/reviews.js) | Stars, rating summaries, public review lists and the client review form (approved reviews only) | #1056 | 6 KB |
 | **541** | [`js/typography.js`](../js/typography.js) | Website typography: built-in and uploaded fonts, real weights only, roles, pages, devices, cached CSS, preview | #1057 #747 | 13 KB |
 | **542** | [`js/canvas.js`](../js/canvas.js) | Free-layout homepage sections: elements, per-device CSS (computer, tablet, phone column), slideshows | #535 #748 | 14 KB |
 | **543** | [`js/search.js`](../js/search.js) | Global search: header search with results as you type, the results pages, filters, loading/empty/error states | #1058 #147 #749 | 15 KB |
-| **544** | [`js/idle.js`](../js/idle.js) | Sign-out after inactivity: warning, Stay signed in, ends when the browser closes, Remember me cookie | #1059 | 7.8 KB |
+| **544** | [`js/idle.js`](../js/idle.js) | Sign-out after inactivity: warning, Stay signed in, ends when the browser closes, Remember me cookie | #1059 | 8 KB |
 | **545** | [`js/showcase.js`](../js/showcase.js) | Homepage slideshow of hand-picked student and artist collaborators' work (fade or slide, timing, swipe) | #601 #750 #1043 | 4 KB |
 | **546** | [`js/advance.js`](../js/advance.js) | Advance pop-ups on the homepage: timing, per-visit limit, repeat rules, accessible card | #601 #751 #1060 | 6 KB |
 | **547** | [`js/pageedit.js`](../js/pageedit.js) | Edit directly on the page (Design Studio preview): choose, drag, resize, double-click to rewrite, lock, guides, the blocks around an item; tells the studio | #535 #733 | 29 KB |
@@ -252,6 +264,11 @@ Logic used by many pages.
 | **558** | [`js/messages.js`](../js/messages.js) | Messages: conversations, groups, students and artist collaborators with each other, requests, photos, files, emoji | #759 #214 · #1069 | 35.4 KB |
 | **559** | [`js/worktrace.js`](../js/worktrace.js) | Tracing work: statuses, references, group activity, versions, history of a person, approved drafts | #557 #718 #761 #701 · #1073 | 41.4 KB |
 | **560** | [`js/workreview.js`](../js/workreview.js) | Review page: instructions against the work, before/after pictures (side by side, slider, differences), comments, decision | #343 #215 #557 #701 · #1074 | 32.4 KB |
+| **562** | [`js/mygallery.js`](../js/mygallery.js) | My Gallery: upload, versions, image editor, choosing pictures for a work | #1076 #723 | 15.8 KB |
+| **563** | [`js/collabapply.js`](../js/collabapply.js) | Collaborate with CRDC: student and artist application forms, live eligibility, own applications | #212 #514 · #1077 | 19 KB |
+| **564** | [`js/interviews.js`](../js/interviews.js) | My interviews: list, one interview with the application, private assessment | #217 #346 · #1078 | 10.5 KB |
+| **565** | [`js/interviewroom.js`](../js/interviewroom.js) | Interview room: camera test, waiting room, video, portfolio presentation, chat, notes, recording | #564 #1079 | 46 KB |
+| **566** | [`js/collabportal.js`](../js/collabportal.js) | Collaborators' dashboard: studio, posts by status, approvals, notifications, profile, guidelines | #349 #533 · #1081 | 11 KB |
 
 ## 6 · JAVASCRIPT — PUBLIC PAGE CODE (600–699) — folder js/pages/
 
@@ -267,7 +284,7 @@ One file per group of public pages.
 | **606** | [`js/pages/education.js`](../js/pages/education.js) | Education & workshops | #129 | 4.5 KB |
 | **607** | [`js/pages/forms.js`](../js/pages/forms.js) | Contact, Collaborations, Fellowship, Commissions, Materials forms | #130–134 | 19.0 KB |
 | **608** | [`js/pages/collaborators.js`](../js/pages/collaborators.js) | Our Collaborators list, profile & story page; card used on the homepage | #137, #138, homepage | 8.9 KB |
-| **609** | [`js/pages/students.js`](../js/pages/students.js) | Student list, work, student and guardian pages | #139-#142 | 11.1 KB |
+| **609** | [`js/pages/students.js`](../js/pages/students.js) | Student list, work, student and guardian pages | #139-#142 | 11.7 KB |
 | **610** | [`js/pages/topic.js`](../js/pages/topic.js) | Category pages and the Custom Material List | #143 | 6 KB |
 | **611** | [`js/studentcard.js`](../js/studentcard.js) | Student post homepage card: renderer, design editor (18+ / admin / template), 3-second slideshow | #409, #533, #731, #601 | 13 KB |
 | **612** | [`js/workflow.js`](../js/workflow.js) | Booking workflow record: approval, teacher completion, client confirmation | #1046 | 2.5 KB |
@@ -279,10 +296,10 @@ One file per group of public pages.
 
 | # | File | What it is | Edit / notes | Size |
 |---|---|---|---|---|
-| **701** | [`js/admin/shell.js`](../js/admin/shell.js) | Admin frame: login check, left menu, permissions | All 300s | 5.5 KB |
+| **701** | [`js/admin/shell.js`](../js/admin/shell.js) | Admin frame: login check, left menu, permissions | All 300s | 20.6 KB |
 | **702** | [`js/admin/ui.js`](../js/admin/ui.js) | Admin form/editor toolkit; every upload field offers Upload new file / Choose from Media Library |  | 20.8 KB |
-| **703** | [`js/admin/dashboard.js`](../js/admin/dashboard.js) | Dashboard | #302 | 5.0 KB |
-| **704** | [`js/admin/content.js`](../js/admin/content.js) | Content + Research editor | #303, #304 | 12.6 KB |
+| **703** | [`js/admin/dashboard.js`](../js/admin/dashboard.js) | Dashboard | #302 | 9.7 KB |
+| **704** | [`js/admin/content.js`](../js/admin/content.js) | Content + Research editor | #303, #304 | 25.1 KB |
 | **705** | [`js/admin/bookings.js`](../js/admin/bookings.js) | Bookings | #305 | 7.6 KB |
 | **706** | [`js/admin/calendar.js`](../js/admin/calendar.js) | Booking Availability: advance window and release, month view, studio/service/consultant hours, holidays, blocked dates and slots, leave, booking rules | #306 | 10.2 KB |
 | **707** | [`js/admin/requests.js`](../js/admin/requests.js) | Requests & quotations | #307 | 27.7 KB |
@@ -297,19 +314,19 @@ One file per group of public pages.
 | **716** | [`js/admin/roles.js`](../js/admin/roles.js) | Roles & permissions: team, add person, per-category toggles (administrator only) | Used by #713 | 14.6 KB |
 | **717** | [`js/admin/review.js`](../js/admin/review.js) | Drafts, submit for approval, change view (diff) and version history, shared by editors | Used by the admin editors | 21.7 KB |
 | **718** | [`js/admin/approvals.js`](../js/admin/approvals.js) | Pending approvals: list, before and after, changes made without approval, bulk approve, recover deleted content | Used by #315 | 14.1 KB |
-| **719** | [`js/admin/activity.js`](../js/admin/activity.js) | Activity log filters, table, per-person history, CSV download | Used by #316 | 11.0 KB |
+| **719** | [`js/admin/activity.js`](../js/admin/activity.js) | Activity log filters, table, per-person history, CSV download | Used by #316 | 16.8 KB |
 | **720** | [`js/admin/journal.js`](../js/admin/journal.js) | Daily Journal list and block editor (text, images, galleries, videos, quotes, links) | #318 | 32.7 KB |
 | **721** | [`js/admin/media.js`](../js/admin/media.js) | Media Library: search, filters, versions, usage, replace, archive, delete warnings | #317 | 18.6 KB |
-| **722** | [`js/editor/imagepipe.js`](../js/editor/imagepipe.js) | Creative Editor: renders an image from its untouched original and an edit recipe (picture layer, image/clip layers, merged groups, per-layer colour, invert, blur brush strokes and masks, canvas, cut/mask/replace; still renders old clone/carve/retouch recipes) | Used by #724 | 43.4 KB |
+| **722** | [`js/editor/imagepipe.js`](../js/editor/imagepipe.js) | Creative Editor: renders an image from its untouched original and an edit recipe (picture layer, image/clip layers, merged groups, per-layer colour, invert, blur brush strokes and masks, canvas, cut/mask/replace; still renders old clone/carve/retouch recipes) | Used by #724 | 53 KB |
 | **723** | [`js/editor/editor.js`](../js/editor/editor.js) | Creative Editor window: Edit Image / Edit Video / Edit Writing tabs, right-side Layers panel slot, Apply & save, queue, autosave | Opened by #727 | 8.3 KB |
-| **724** | [`js/editor/image.js`](../js/editor/image.js) | Image editor: crop, rotate, adjust, filters, background, text & shapes, Layers panel (rename, reorder, hide, opacity, mask, invert, merge down, duplicate, delete), blur brush, mask brush, resize/stretch handles, touch and pen gestures, drag-to-resize canvas, select & cut, AI Image Assistant, compare | #723 | 92.6 KB |
+| **724** | [`js/editor/image.js`](../js/editor/image.js) | Image editor: crop, rotate, adjust, filters, background, text & shapes, Layers panel (rename, reorder, hide, opacity, mask, invert, merge down, duplicate, delete), blur brush, mask brush, resize/stretch handles, touch and pen gestures, drag-to-resize canvas, select & cut, AI Image Assistant, compare | #723 | 115.4 KB |
 | **725** | [`js/editor/video.js`](../js/editor/video.js) | Video editor: trim, crop, colour, speed, sound, title, cover, display mode, render | #723 | 22.4 KB |
 | **726** | [`js/editor/writing.js`](../js/editor/writing.js) | Writing editor: toolbar, styles, tables, media, full-screen writing workspace | Admin rich text fields | 14.1 KB |
-| **727** | [`js/editor/media.js`](../js/editor/media.js) | Staff uploads: Upload new / Choose from Media Library (search, filters, previews, reuse without re-upload), real %, Retry; saves originals and edited versions | Every admin upload, #536 | 20.8 KB |
+| **727** | [`js/editor/media.js`](../js/editor/media.js) | Staff uploads: Upload new / Choose from Media Library (search, filters, previews, reuse without re-upload), real %, Retry; saves originals and edited versions | Every admin upload, #536 | 22 KB |
 | **728** | [`js/admin/custombooking.js`](../js/admin/custombooking.js) | Custom bookings: client, session, price & advance, private link actions, payments | #319 | 30.0 KB |
 | **729** | [`js/editor/videoplay.js`](../js/editor/videoplay.js) | Plays videos with their edit recipe and display mode on the website | Journal pages, approvals | 5.3 KB |
 | **730** | [`js/admin/collaborators.js`](../js/admin/collaborators.js) | Collaboration Management: profiles, story, photographs, rename & merge categories | #320 | 11.0 KB |
-| **731** | [`js/admin/students.js`](../js/admin/students.js) | Student Community: review work, moderate, students, modes, suspend | #321 | 14.2 KB |
+| **731** | [`js/admin/students.js`](../js/admin/students.js) | Student Community: review work, moderate, students, modes, suspend | #321 | 20.5 KB |
 | **732** | [`js/admin/bills.js`](../js/admin/bills.js) | GST & Invoice: bills (type first, draft, issue, cancel, copy), HSN/SAC codes, CSV import | #322 | 33.2 KB |
 | **733** | [`js/admin/design.js`](../js/admin/design.js) | Design Studio of every page: section and element panels in ten groups, preview in any width with own settings per screen, copy/paste, templates, autosaved drafts, AI assistant, publish, versions | #323 #753 #754 #755 #552 #553 #1066 | 133 KB |
 | **734** | [`js/admin/colorpicker.js`](../js/admin/colorpicker.js) | Full colour picker (HSB square, HEX/RGB/HSL, opacity, palettes, recent colours) | #733 | 11.5 KB |
@@ -319,8 +336,8 @@ One file per group of public pages.
 | **738** | [`js/admin/classes.js`](../js/admin/classes.js) | My classes: a teacher's assigned bookings, Class completed | #327 #1046 #612 | 4.9 KB |
 | **739** | [`js/admin/emails.js`](../js/admin/emails.js) | Email log: every email sent, failed or skipped | #328 #1050 | 5.0 KB |
 | **740** | [`js/admin/paylinks.js`](../js/admin/paylinks.js) | Payment links: create, send, track, approve, refund | #329 #1049 | 13.6 KB |
-| **741** | [`js/admin/people.js`](../js/admin/people.js) | Staff directory: real counts, sections per person, change history | #330 #1051 | 4.6 KB |
-| **742** | [`js/admin/collabrequests.js`](../js/admin/collabrequests.js) | Review Artist/Student Collaboration requests; approve, decline, ask for more | #331 #1051 | 6.9 KB |
+| **741** | [`js/admin/people.js`](../js/admin/people.js) | Staff directory: real counts, sections per person, change history | #330 #1051 | 6.6 KB |
+| **742** | [`js/admin/collabrequests.js`](../js/admin/collabrequests.js) | Review of student and artist applications: search, documents, eligibility, interview, final approval | #331 #1077 | 23.4 KB |
 | **743** | [`js/admin/billdesigner.js`](../js/admin/billdesigner.js) | GST & Invoice: bill designer (move/resize/style elements, required fields, save, default, print preview) | #1055, #537 | 15 KB |
 | **744** | [`js/admin/billdocs.js`](../js/admin/billdocs.js) | GST & Invoice: documents kept with a bill (upload, OCR review, masked numbers) and document types | #1054, #538 | 15 KB |
 | **745** | [`js/admin/partyfill.js`](../js/admin/partyfill.js) | Fill business or customer details from a GST certificate / PAN as PDF or photo (read in the browser, checked by a person) | #538; used by #322 settings and bills | 6 KB |
@@ -341,6 +358,8 @@ One file per group of public pages.
 | **760** | [`js/admin/accountdelete.js`](../js/admin/accountdelete.js) | Delete account: what goes, what stays, asks for the word DELETE | #716 #712 #731 #1070 | 2.5 KB |
 | **761** | [`js/admin/work.js`](../js/admin/work.js) | Work history & drafts (people, approved drafts, own history) | #342 #559 | 5.4 KB |
 | **762** | [`js/admin/pageshot.js`](../js/admin/pageshot.js) | Makes the kept pictures of a page before and after a change | #560 #758 | 12.5 KB |
+| **763** | [`js/admin/galleryaccess.js`](../js/admin/galleryaccess.js) | My Gallery access: switches for groups and people | #345 | 4.1 KB |
+| **764** | [`js/admin/collabpanels.js`](../js/admin/collabpanels.js) | Collaboration requests: planning interviews, assessments, accounts, settings | #742 · #1078 #1081 | 22 KB |
 
 ## 8 · PICTURES, LOGOS, FONTS, VIDEO (800–899) — folder assets/
 
@@ -473,7 +492,7 @@ Runs on Supabase, not on the website host. Change only if you know SQL/Deno.
 | **927** | [`database/mysql/studio.sql`](../database/mysql/studio.sql) | Tables for the Media Library (media_assets) and video processing (media_jobs) | Applied by api/setup.php | 3.9 KB |
 | **928** | [`database/mysql/artworks.sql`](../database/mysql/artworks.sql) | Tables for artwork categories and series (Artwork Management) | Applied by api/setup.php | 2.5 KB |
 | **929** | [`database/mysql/collaborators.sql`](../database/mysql/collaborators.sql) | Tables for collaborators and their profession categories | Applied by api/setup.php | 3.5 KB |
-| **930** | [`database/mysql/students.sql`](../database/mysql/students.sql) | Tables for student profiles, codes, posts and post history | Applied by api/setup.php | 5.7 KB |
+| **930** | [`database/mysql/students.sql`](../database/mysql/students.sql) | Tables for student profiles, codes, posts and post history | Applied by api/setup.php | 6.5 KB |
 | **935** | [`database/mysql/billing.sql`](../database/mysql/billing.sql) | Tables for HSN/SAC codes, code imports and manual bills | Applied by api/setup.php | 5.0 KB |
 | **936** | [`database/mysql/tax_codes_seed.sql`](../database/mysql/tax_codes_seed.sql) | Starter HSN/SAC codes (from js/hsn.js), loaded once when the table is empty | Applied by api/setup.php | 11.0 KB |
 | **937** | [`database/mysql/ai.sql`](../database/mysql/ai.sql) | AI Image Assistant usage log (ai_jobs: who asked what, result, monthly count) | Applied by api/setup.php | 1.6 KB |
@@ -497,6 +516,10 @@ Runs on Supabase, not on the website host. Change only if you know SQL/Deno.
 | **978** | [`database/mysql/jobs.sql`](../database/mysql/jobs.sql) | Job orders, the people who do them, their notes | #1071 | 4.8 KB |
 | **979** | [`database/mysql/worktrace.sql`](../database/mysql/worktrace.sql) | Reference IDs of people, submitted versions, approved drafts and their versions, lines of a job order | #1073 | 7.2 KB |
 | **980** | [`database/mysql/jobreview.sql`](../database/mysql/jobreview.sql) | Comparison lines, review comments, pictures, withdrawal requests, status log, history taken out of view | #1074 #1075 | 6.5 KB |
+| **981** | [`database/mysql/mygallery.sql`](../database/mysql/mygallery.sql) | My Gallery: private pictures and who may use it | #1076 | 2.1 KB |
+| **982** | [`database/mysql/applications.sql`](../database/mysql/applications.sql) | Documents and history of collaboration applications | #1077 | 3 KB |
+| **983** | [`database/mysql/interviews.sql`](../database/mysql/interviews.sql) | Interviews, interviewers, assessments, the room and its messages | #1078 #1079 | 7 KB |
+| **984** | [`database/mysql/collabaccounts.sql`](../database/mysql/collabaccounts.sql) | Accounts of student and artist collaborators with their User IDs | #1081 | 2.2 KB |
 
 ## 10 · TOOLS, GUIDES, SITE FILES (930–999)
 
@@ -515,7 +538,7 @@ Runs on Supabase, not on the website host. Change only if you know SQL/Deno.
 | **945** | [`docs/CONFIGURATION-STATUS.md`](CONFIGURATION-STATUS.md) | What is still to configure |  | 4.4 KB |
 | **946** | [`docs/preview/home-opening.png`](preview/home-opening.png) | Screenshot (for docs only) |  | 5.7 MB |
 | **947** | [`docs/preview/home-full.jpg`](preview/home-full.jpg) | Screenshot (for docs only) |  | 784.2 KB |
-| **961** | [`.htaccess`](../.htaccess) | Apache server settings (not used by GitHub Pages) (404 page, cache, security) |  | 1.4 KB |
+| **961** | [`.htaccess`](../.htaccess) | Apache server settings (not used by GitHub Pages) (404 page, cache, security) |  | 4.9 KB |
 | **962** | [`robots/robots.txt`](../robots/robots.txt) | Search-engine rules (generated by #932) |  | 140 B |
 | **963** | [`sitemap/sitemap.xml`](../sitemap/sitemap.xml) | Sitemap for Google (generated by #932) |  | 14.5 KB |
 | **964** | [`sitemap/sitemap.txt`](../sitemap/sitemap.txt) | Sitemap, plain list |  | 4.6 KB |
@@ -529,12 +552,12 @@ Runs on Hostinger beside the pages and replaces Supabase. Secrets are never in t
 
 | # | File | What it is | Edit / notes | Size |
 |---|---|---|---|---|
-| **1000** | [`api/index.php`](../api/index.php) | API front door: every /api/... request starts here | Answers the same requests as Supabase | 5.0 KB |
-| **1001** | [`api/config.sample.php`](../api/config.sample.php) | API settings template (no real secrets) | Copy OUTSIDE public_html as crdc-config.php | 2.4 KB |
+| **1000** | [`api/index.php`](../api/index.php) | API front door: every /api/... request starts here | Answers the same requests as Supabase | 6.7 KB |
+| **1001** | [`api/config.sample.php`](../api/config.sample.php) | API settings template (no real secrets) | Copy OUTSIDE public_html as crdc-config.php | 4.7 KB |
 | **1002** | [`api/lib/Http.php`](../api/lib/Http.php) | API helper: requests, answers, errors, CORS |  | 4.8 KB |
 | **1003** | [`api/lib/Db.php`](../api/lib/Db.php) | API helper: MySQL connection, types, times (UTC), codes |  | 12.3 KB |
 | **1004** | [`api/lib/Jwt.php`](../api/lib/Jwt.php) | API helper: signed sign-in tokens |  | 1.5 KB |
-| **1005** | [`api/lib/Auth.php`](../api/lib/Auth.php) | API: sign in, sign up, sessions, password reset |  | 20.0 KB |
+| **1005** | [`api/lib/Auth.php`](../api/lib/Auth.php) | API: sign in, sign up, sessions, password reset |  | 33.2 KB |
 | **1006** | [`api/lib/Policy.php`](../api/lib/Policy.php) | API: who may see/change each table (the old RLS rules) | Change with care: this is the security | 9.6 KB |
 | **1007** | [`api/lib/Hooks.php`](../api/lib/Hooks.php) | API: automatic steps on save (codes, notifications, quote maths) |  | 12.0 KB |
 | **1008** | [`api/lib/Rest.php`](../api/lib/Rest.php) | API: table reads and writes (filters, sorting, paging) |  | 23.1 KB |
@@ -544,19 +567,19 @@ Runs on Hostinger beside the pages and replaces Supabase. Secrets are never in t
 | **1012** | [`api/lib/Quotes.php`](../api/lib/Quotes.php) | API: quotation and GST calculation |  | 6.5 KB |
 | **1013** | [`api/lib/Razorpay.php`](../api/lib/Razorpay.php) | API helper: Razorpay |  | 2.8 KB |
 | **1014** | [`api/lib/Mail.php`](../api/lib/Mail.php) | API helper: emails (Resend or Hostinger mailbox), bot check |  | 7.8 KB |
-| **1015** | [`api/lib/Storage.php`](../api/lib/Storage.php) | API: file uploads and downloads | Files live outside public_html | 17.9 KB |
-| **1016** | [`api/lib/Functions.php`](../api/lib/Functions.php) | API: the 7 server functions (payments, refunds, cancel, emails, forms) |  | 25.9 KB |
-| **1017** | [`api/cron.php`](../api/cron.php) | API housekeeping (releases expired holds) | Hostinger cron job, every 5 minutes | 1.1 KB |
+| **1015** | [`api/lib/Storage.php`](../api/lib/Storage.php) | API: file uploads and downloads | Files live outside public_html | 23.2 KB |
+| **1016** | [`api/lib/Functions.php`](../api/lib/Functions.php) | API: the 7 server functions (payments, refunds, cancel, emails, forms) |  | 31.4 KB |
+| **1017** | [`api/cron.php`](../api/cron.php) | API housekeeping (releases expired holds) | Hostinger cron job, every 5 minutes | 2.4 KB |
 | **1018** | [`api/.htaccess`](../api/.htaccess) | API web server rules |  | 614 B |
-| **1019** | [`api/tests/run.sh`](../api/tests/run.sh) | API test runner (MariaDB + MySQL) | Run: bash api/tests/run.sh | 3.0 KB |
-| **1020** | [`api/tests/server.php`](../api/tests/server.php) | API test server with fake Razorpay |  | 2.5 KB |
-| **1021** | [`api/tests/e2e.mjs`](../api/tests/e2e.mjs) | API end-to-end test using the site's own Supabase library |  | 14.0 KB |
-| **1022** | [`api/setup.php`](../api/setup.php) | API one-time setup on Hostinger (settings file, tables, self-check) | Command line / cron only | 3.3 KB |
+| **1019** | [`api/tests/run.sh`](../api/tests/run.sh) | API test runner (MariaDB + MySQL) | Run: bash api/tests/run.sh | 5 KB |
+| **1020** | [`api/tests/server.php`](../api/tests/server.php) | API test server with fake Razorpay |  | 9.6 KB |
+| **1021** | [`api/tests/e2e.mjs`](../api/tests/e2e.mjs) | API end-to-end test using the site's own Supabase library |  | 404.2 KB |
+| **1022** | [`api/setup.php`](../api/setup.php) | API one-time setup on Hostinger (settings file, tables, self-check) | Command line / cron only | 79.2 KB |
 | **1023** | [`api/private/.htaccess`](../api/private/.htaccess) | Blocks the uploaded settings file until setup moves it |  | 131 B |
 | **1024** | [`api/check.php`](../api/check.php) | API health check on the server (never prints secrets) | Command line / cron only | 2.5 KB |
 | **1025** | [`api/make-admin.php`](../api/make-admin.php) | Give an account a staff role | Command line / cron only | 1.3 KB |
-| **1027** | [`api/lib/Access.php`](../api/lib/Access.php) | API: permission list and per-action checks; hides bank and payment details from staff |  | 21.6 KB |
-| **1028** | [`api/lib/Staff.php`](../api/lib/Staff.php) | API: add/edit/deactivate staff, my-access, change own password | Administrator only (except own account) | 13.9 KB |
+| **1027** | [`api/lib/Access.php`](../api/lib/Access.php) | API: permission list and per-action checks; hides bank and payment details from staff |  | 46.9 KB |
+| **1028** | [`api/lib/Staff.php`](../api/lib/Staff.php) | API: add/edit/deactivate staff, my-access, change own password | Administrator only (except own account) | 20.7 KB |
 | **1029** | [`api/lib/Activity.php`](../api/lib/Activity.php) | API: activity log (logins, visits, changes, denied attempts); staff cannot change it |  | 12.5 KB |
 | **1030** | [`api/lib/Review.php`](../api/lib/Review.php) | API: drafts, approval workflow, publishing, version history and restore | Only administrators publish | 60.6 KB |
 | **1031** | [`api/lib/CustomBooking.php`](../api/lib/CustomBooking.php) | API: custom bookings and private client links (view, change request, pay, verify) | functions/v1/custom-booking, booking-link | 47.7 KB |
@@ -564,14 +587,14 @@ Runs on Hostinger beside the pages and replaces Supabase. Secrets are never in t
 | **1033** | [`api/lib/Artworks.php`](../api/lib/Artworks.php) | API: Artwork Management rules (categories & series, status flags, hidden prices, photographs) | Used by Hooks, Access, Review | 11.6 KB |
 | **1034** | [`api/backup.php`](../api/backup.php) | Database backup before an upgrade (plain PHP dump outside public_html) | Command line / cron only | 2.5 KB |
 | **1035** | [`api/lib/Collaborators.php`](../api/lib/Collaborators.php) | API: collaborators, automatic profession categories, rename & merge | functions/v1/professions | 11.7 KB |
-| **1036** | [`api/lib/Students.php`](../api/lib/Students.php) | API: student enrolment, guardian consent, posts, moderation | functions/v1/students | 53.4 KB |
+| **1036** | [`api/lib/Students.php`](../api/lib/Students.php) | API: student enrolment, guardian consent, posts, moderation | functions/v1/students | 66.5 KB |
 | **1037** | [`api/lib/Bills.php`](../api/lib/Bills.php) | API: GST & Invoice (bills, totals, numbering, cancel, HSN/SAC codes, imports) | functions/v1/bills | 31.6 KB |
 | **1038** | [`api/lib/Ai.php`](../api/lib/Ai.php) | API: AI Image Assistant (image edit through the server-side key, preview file, discard, monthly limit, history) | functions/v1/ai | 15.4 KB |
 | **1039** | [`api/lib/Design.php`](../api/lib/Design.php) | API: Homepage Design Studio (safe design format, staff locks, AI design assistant via Claude) | functions/v1/design | 32.5 KB |
 | **1040** | [`api/lib/Consult.php`](../api/lib/Consult.php) | API: consultant assignment (checks, emails, log), class and course scheduling | functions/v1/consult | 26.1 KB |
 | **1041** | [`api/lib/Structure.php`](../api/lib/Structure.php) | API: site structure (functions/v1/structure) | #940 #941 | 14 KB |
-| **1042** | [`api/lib/Stats.php`](../api/lib/Stats.php) | API: homepage statistics counted from the database (functions/v1/stats) + administrator adjustments | site_settings stats | 5 KB |
-| **1043** | [`api/lib/Gallery.php`](../api/lib/Gallery.php) | API: gallery collected from published content (functions/v1/gallery) | #942 | 10 KB |
+| **1042** | [`api/lib/Stats.php`](../api/lib/Stats.php) | API: homepage statistics counted from the database (functions/v1/stats) + administrator adjustments | site_settings stats | 5.7 KB |
+| **1043** | [`api/lib/Gallery.php`](../api/lib/Gallery.php) | API: gallery collected from published content (functions/v1/gallery) | #942 | 20 KB |
 | **1044** | [`api/lib/Commission.php`](../api/lib/Commission.php) | API: commission portal: private project record, history, portfolio draft (functions/v1/commission) | requests.project | 10 KB |
 | **1045** | [`api/lib/Cities.php`](../api/lib/Cities.php) | API: cities for in-person sessions (functions/v1/cities) | #943 | 8.2 KB |
 | **1046** | [`api/lib/Completion.php`](../api/lib/Completion.php) | API: approval and class-completion workflow, 30-day auto-complete (functions/v1/completion) | #612 #738 | 15 KB |
@@ -579,7 +602,7 @@ Runs on Hostinger beside the pages and replaces Supabase. Secrets are never in t
 | **1048** | [`api/lib/Invoice.php`](../api/lib/Invoice.php) | API: invoice PDF download and email attachment (functions/v1/invoice) | #1047 #1011 | 14 KB |
 | **1049** | [`api/lib/PayLinks.php`](../api/lib/PayLinks.php) | API: payment links (functions/v1/paylinks staff, pay-link public) | #944 #1013 | 31.7 KB |
 | **1050** | [`api/lib/Notify.php`](../api/lib/Notify.php) | API: in-app plus email notices, email log (functions/v1/email-log) | #1014 #944 | 10.1 KB |
-| **1051** | [`api/lib/Accounts.php`](../api/lib/Accounts.php) | API: registration details, verified email and linking invited bookings, collaboration requests (functions/v1/collab-requests) | #968 #1014 | 14 KB |
+| **1051** | [`api/lib/Accounts.php`](../api/lib/Accounts.php) | API: registration details, verified email and linking invited bookings | #968 #1014 | 6.7 KB |
 | **1052** | [`api/lib/Bookings.php`](../api/lib/Bookings.php) | API: Book a Teacher choices, staff bookings for customers (cash or free), confirming cash received, booking emails (functions/v1/bookings) | #1010 #1011 | 11 KB |
 | **1053** | [`api/lib/Tax.php`](../api/lib/Tax.php) | API: GST treatments, approved HSN/SAC codes, per-line or per-group GST, frozen tax details, unverified code suggestions | #969 | 24 KB |
 | **1054** | [`api/lib/BillDocs.php`](../api/lib/BillDocs.php) | API: documents kept with bills (functions/v1/billdocs): encrypted files and numbers, masking, retention | #969 | 19 KB |
@@ -587,7 +610,7 @@ Runs on Hostinger beside the pages and replaces Supabase. Secrets are never in t
 | **1056** | [`api/lib/Reviews.php`](../api/lib/Reviews.php) | API: client reviews, moderation, ratings from approved reviews, highlight rule (functions/v1/reviews) | #970 #540 #746 | 16 KB |
 | **1057** | [`api/lib/Fonts.php`](../api/lib/Fonts.php) | API: font uploads (checked from the file itself), usage checks, the public font list, the typography format (functions/v1/fonts) | #971 #541 #747 | 29 KB |
 | **1058** | [`api/lib/Search.php`](../api/lib/Search.php) | API: global search, each group gated by permission, Policy rules reused, safe fields only (functions/v1/search) | #543 | 26 KB |
-| **1059** | [`api/lib/Sessions.php`](../api/lib/Sessions.php) | API: inactivity sign-out on the server, sign-in slideshow and Arrange layout cleaning (login_slides, login_layout) | #544 #411 | 8.8 KB |
+| **1059** | [`api/lib/Sessions.php`](../api/lib/Sessions.php) | API: inactivity sign-out on the server, sign-in slideshow and Arrange layout cleaning (login_slides, login_layout) | #544 #411 | 9.2 KB |
 | **1060** | [`api/lib/Advance.php`](../api/lib/Advance.php) | API: Advance pop-up posts cleaned (text, safe pictures and links) and timing settings (site_settings advance) | #546 #751 | 4.5 KB |
 | **1061** | [`api/lib/Address.php`](../api/lib/Address.php) | API: postal addresses cleaned (known fields, Indian PIN code check, map location only with consent) | #548 | 2.8 KB |
 | **1062** | [`api/lib/Finance.php`](../api/lib/Finance.php) | API: Accounts & GST returns (functions/v1/finance): expenses, ITC review, GSTR-2B matching, sales register from issued documents, GST summary (estimate), GSTR-1 file, accountant exports, log | #973 #752 #1054 | 76 KB |
@@ -598,12 +621,18 @@ Runs on Hostinger beside the pages and replaces Supabase. Secrets are never in t
 | **1067** | [`api/lib/DesignLibrary.php`](../api/lib/DesignLibrary.php) | API: Saved Designs (page drafts, page templates, published versions): list, open, save, copy, rename, delete, restore, use on a page | #975 #756 #1066 | 28 KB |
 | **1068** | [`api/lib/StaffPasswords.php`](../api/lib/StaffPasswords.php) | API: staff passwords given by the administrator, changes that need approval, reset links per window (functions/v1/team-reset) | #976 #757 #1028 #512 | 13.1 KB |
 | **1069** | [`api/lib/TeamChat.php`](../api/lib/TeamChat.php) | API: messages between the administrator, staff, artist collaborators and students (functions/v1/team-chat) | #977 #558 | 38.6 KB |
-| **1070** | [`api/lib/AccountDelete.php`](../api/lib/AccountDelete.php) | API: the administrator deletes an account; records stay (functions/v1/account-delete) | #760 | 8.5 KB |
-| **1071** | [`api/lib/Jobs.php`](../api/lib/Jobs.php) | API: job orders (functions/v1/jobs) and their reminders | #978 #557 #1017 | 52.3 KB |
+| **1070** | [`api/lib/AccountDelete.php`](../api/lib/AccountDelete.php) | API: the administrator deletes an account; records stay (functions/v1/account-delete) | #760 | 9.2 KB |
+| **1071** | [`api/lib/Jobs.php`](../api/lib/Jobs.php) | API: job orders (functions/v1/jobs) and their reminders | #978 #557 #1017 | 52.2 KB |
 | **1072** | [`api/maillog.php`](../api/maillog.php) | Newest lines of the email log: why an email did not arrive (addresses shortened) | Command line / cron only | 2.4 KB |
 | **1073** | [`api/lib/Trace.php`](../api/lib/Trace.php) | API: tracing work (functions/v1/trace): references, versions, approved drafts, histories, asked against done | #979 #559 | 53.5 KB |
 | **1074** | [`api/lib/WorkReview.php`](../api/lib/WorkReview.php) | API: review pages (who may open and decide, comparison, comments, pictures) | #980 #560 | 22.9 KB |
 | **1075** | [`api/lib/JobRecord.php`](../api/lib/JobRecord.php) | API: record of a job order (work, drafts, submissions, approvals, statuses), withdrawal, delete and restore, delete history | #980 #557 | 28.2 KB |
+| **1076** | [`api/lib/MyGallery.php`](../api/lib/MyGallery.php) | API: My Gallery (own pictures, versions, copies for work, switches of the administrator) | #981 #562 | 15.9 KB |
+| **1077** | [`api/lib/Applications.php`](../api/lib/Applications.php) | API: applications for Student and Artist Collaboration: eligibility, documents, stages, history (functions/v1/collab-requests) | #982 #563 #742 | 54 KB |
+| **1078** | [`api/lib/Interviews.php`](../api/lib/Interviews.php) | API: planning interviews, who sees what, assessments, reminders (functions/v1/collab-interviews) | #983 #564 #764 | 31.5 KB |
+| **1079** | [`api/lib/InterviewRoom.php`](../api/lib/InterviewRoom.php) | API: the interview room: waiting room, presentation, chat, recording with consent | #983 #565 #1080 | 24.1 KB |
+| **1080** | [`api/lib/Daily.php`](../api/lib/Daily.php) | API: Daily video rooms, entry passes and recordings (key only on the server) | #1079 | 4.1 KB |
+| **1081** | [`api/lib/Collab.php`](../api/lib/Collab.php) | API: collaborator accounts, User IDs, welcome email, password link, suspension (functions/v1/collab-accounts) | #984 #566 #764 | 23.4 KB |
 
 ## Uploading changes to GitHub
 

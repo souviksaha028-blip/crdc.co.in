@@ -640,6 +640,64 @@ try {
     if (!$hasCol('job_orders', 'deleted_at')) $pdo->exec('ALTER TABLE job_orders ADD COLUMN deleted_at DATETIME(6) NULL, ADD COLUMN deleted_by CHAR(36) NULL, ADD COLUMN deleter_name VARCHAR(200) NULL, ADD COLUMN delete_reason TEXT NULL, ADD COLUMN deleted_status VARCHAR(24) NULL');
     $pdo->exec((string) file_get_contents(dirname(__DIR__) . '/database/mysql/jobreview.sql'));
     if (!$hadReview) $say('database upgraded: review pages, withdrawal requests, deleted job orders, status history');
+    // Applications for collaboration: the exact stage, the fuller form, calculated eligibility, documents, history.
+    $hadStage = $hasCol('collaboration_requests', 'stage');
+    if (!$hadStage) {
+        $pdo->exec("ALTER TABLE collaboration_requests ADD COLUMN stage VARCHAR(24) NOT NULL DEFAULT 'new' AFTER status, ADD COLUMN stage_at DATETIME(6) NULL AFTER stage, ADD COLUMN details JSON NULL, ADD COLUMN eligibility JSON NULL,
+            ADD COLUMN eligible_confirmed TINYINT(1) NULL, ADD KEY collaboration_requests_stage_idx (stage, created_at)");
+        $pdo->exec("UPDATE collaboration_requests SET stage = CASE status WHEN 'more_info' THEN 'info_requested' WHEN 'approved' THEN 'account_created' WHEN 'rejected' THEN 'declined' WHEN 'withdrawn' THEN 'withdrawn' ELSE 'new' END,
+            stage_at = COALESCE(decided_at, updated_at), updated_at = updated_at");
+    }
+    $pdo->exec((string) file_get_contents(dirname(__DIR__) . '/database/mysql/applications.sql'));
+    if (!$hadStage) {
+        // Requests from before keep what is known about them as the beginning of their history.
+        $pdo->exec("INSERT INTO collab_history (request_id, at, actor_id, actor_name, actor_role, event, to_stage, shown) SELECT r.id, r.created_at, r.user_id, COALESCE(NULLIF(p.full_name, ''), p.email, 'Applicant'), 'applicant', 'Application sent', 'new', 1
+            FROM collaboration_requests r LEFT JOIN profiles p ON p.id = r.user_id");
+        $pdo->exec("INSERT INTO collab_history (request_id, at, actor_id, actor_name, actor_role, event, from_stage, to_stage, note, shown) SELECT r.id, COALESCE(r.decided_at, r.updated_at), r.decided_by, COALESCE(NULLIF(p.full_name, ''), p.email, 'CRDC'), 'administrator',
+            CASE r.stage WHEN 'account_created' THEN 'Approved' WHEN 'declined' THEN 'Not accepted' WHEN 'info_requested' THEN 'More information requested' ELSE 'Withdrawn' END, 'new', r.stage, r.reviewer_note, 1
+            FROM collaboration_requests r LEFT JOIN profiles p ON p.id = r.decided_by WHERE r.stage <> 'new'");
+        $say('database upgraded: collaboration applications with stages, eligibility, documents and history');
+    }
+    // Accounts the administrator deleted whose orders, bills or submissions must stay readable.
+    if (!(int) $pdo->query("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'profiles' AND column_name = 'deleted_at'")->fetchColumn()) {
+        $pdo->exec('ALTER TABLE profiles ADD COLUMN deleted_at DATETIME(6) NULL');
+        $say('database upgraded: deleted accounts');
+    }
+    // Interviews, collaborator accounts, and the studio for artists too.
+    $hadInt = (int) $pdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'collab_accounts'")->fetchColumn();
+    $pdo->exec((string) file_get_contents(dirname(__DIR__) . '/database/mysql/interviews.sql'));
+    $pdo->exec((string) file_get_contents(dirname(__DIR__) . '/database/mysql/collabaccounts.sql'));
+    if (!$hasCol('student_profiles', 'kind')) {
+        $pdo->exec("ALTER TABLE student_profiles ADD COLUMN kind VARCHAR(10) NOT NULL DEFAULT 'student' AFTER user_id, MODIFY birth_date DATE NULL");
+        $pdo->exec("UPDATE student_profiles SET publish_mode = 'approval', updated_at = updated_at WHERE publish_mode = 'direct'");   // nobody publishes their own work any more
+        $pdo->exec('ALTER TABLE student_posts ADD COLUMN no BIGINT UNSIGNED NULL AFTER id, ADD COLUMN medium VARCHAR(200) NULL AFTER year, ADD COLUMN materials VARCHAR(1000) NULL AFTER medium, ADD COLUMN concept TEXT NULL AFTER materials,
+            ADD COLUMN project VARCHAR(500) NULL AFTER concept, ADD COLUMN files JSON NULL AFTER project, ADD COLUMN approved_at DATETIME(6) NULL AFTER published_at, ADD COLUMN approval VARCHAR(30) NULL AFTER approved_at');
+        $pdo->exec('ALTER TABLE student_post_history ADD COLUMN no BIGINT UNSIGNED NULL AFTER id');
+        foreach (['student_posts', 'student_post_history'] as $t) {   // numbered in the order in which they were made
+            $n = 0;
+            $up = $pdo->prepare("UPDATE $t SET no = ?" . ($t === 'student_posts' ? ', updated_at = updated_at' : '') . ' WHERE id = ?');
+            foreach ($pdo->query("SELECT id FROM $t ORDER BY created_at, id")->fetchAll(\PDO::FETCH_COLUMN) as $x) $up->execute([++$n, $x]);
+            $pdo->exec("ALTER TABLE $t MODIFY no BIGINT UNSIGNED NOT NULL AUTO_INCREMENT, ADD UNIQUE KEY {$t}_no_uq (no)");
+        }
+        $pdo->exec('ALTER TABLE student_posts DROP CONSTRAINT student_posts_status_chk');
+        $pdo->exec("ALTER TABLE student_posts ADD CONSTRAINT student_posts_status_chk CHECK (status IN ('draft', 'submitted', 'changes_requested', 'rejected', 'approved', 'published', 'held', 'hidden', 'archived'))");
+        $say('database upgraded: MY STUDIO for student and artist collaborators, post numbers, approval IDs');
+    }
+    if (!$hadInt) {
+        // Students accepted before: their collaborator account and ID, active as they were. Artist collaborators get theirs at first use (Collab::of).
+        $n = 0;
+        $add = $pdo->prepare("INSERT IGNORE INTO collab_accounts (id, user_id, request_id, kind, code, name, status, created_at, first_in_at, onboarded_at) VALUES (UUID(), ?, ?, 'student', ?, ?, ?, ?, ?, ?)");
+        foreach ($pdo->query("SELECT p.id, COALESCE(NULLIF(p.full_name, ''), p.email, 'Student') AS name, s.status, COALESCE(s.created_at, r.decided_at, r.created_at) AS since, r.id AS request FROM profiles p LEFT JOIN student_profiles s ON s.user_id = p.id
+                LEFT JOIN collaboration_requests r ON r.id = (SELECT x.id FROM collaboration_requests x WHERE x.user_id = p.id AND x.kind = 'student' AND x.status = 'approved' ORDER BY x.created_at DESC LIMIT 1)
+                WHERE p.role = 'customer' AND p.deleted_at IS NULL AND (s.user_id IS NOT NULL OR r.id IS NOT NULL) ORDER BY since")->fetchAll(\PDO::FETCH_ASSOC) as $x) {
+            $add->execute([$x['id'], $x['request'], 'CRDC-SCL-' . str_pad((string) ++$n, 4, '0', STR_PAD_LEFT), $x['name'], $x['status'] === 'suspended' ? 'suspended' : 'active', $x['since'], $x['since'], $x['status'] ? $x['since'] : null]);
+        }
+        $say("database upgraded: interviews, collaborator accounts ($n student collaborator(s) kept)");
+    }
+    // My Gallery of artist collaborators and students.
+    $hadGallery = (int) $pdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'my_gallery_items'")->fetchColumn();
+    $pdo->exec((string) file_get_contents(dirname(__DIR__) . '/database/mysql/mygallery.sql'));
+    if (!$hadGallery) $say('database upgraded: My Gallery');
     if (!$hadTrace) {
         // What was submitted before keeps its present state as the first submitted version.
         $pdo->exec("INSERT INTO submission_versions (revision_id, round, base, data, comment, person_id, person_name, submitted_at, decision, decided_by, decider_name, decided_at, feedback)
@@ -651,11 +709,6 @@ try {
         $pdo->exec("INSERT IGNORE INTO person_refs (user_id, prefix) SELECT p.id, CASE WHEN p.role = 'admin' THEN 'ADM' WHEN p.role = 'customer' THEN 'STU' WHEN p.staff_type = 'teacher' THEN 'TCH' WHEN p.staff_type = 'collaborator' THEN 'COL' ELSE 'EMP' END
             FROM profiles p WHERE p.role <> 'customer' OR p.id IN (SELECT user_id FROM student_profiles) OR p.id IN (SELECT user_id FROM job_people) ORDER BY p.created_at, p.id");
         $say('database upgraded: reference IDs, submitted versions, approved drafts, group activity');
-    }
-    // Accounts the administrator deleted whose orders, bills or submissions must stay readable.
-    if (!(int) $pdo->query("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'profiles' AND column_name = 'deleted_at'")->fetchColumn()) {
-        $pdo->exec('ALTER TABLE profiles ADD COLUMN deleted_at DATETIME(6) NULL');
-        $say('database upgraded: deleted accounts');
     }
     if (!$hadStaffPw) {
         $pdo->exec('UPDATE profiles SET password_change_required = 0');   // nobody is asked to choose their own password at the first sign-in any more

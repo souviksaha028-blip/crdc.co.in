@@ -944,12 +944,16 @@ export async function toBlob(c, alpha, quality = 0.9, dpi = 0) {
   return withDpi(b, dpi);
 }
 
+/** My Gallery remembers the pictures of an edited version by their id; this turns the id into today's address (js/mygallery.js). */
+let resolveSource = null;
+export const setSourceResolver = (fn) => { resolveSource = fn; };
+
 /** Load an image from a File, Blob or address (same site, or a CORS-enabled one). */
 export function loadImage(srcOrBlob) {
   return new Promise((resolve, reject) => {
     const img = new Image();
     img.decoding = 'async';
-    const url = srcOrBlob instanceof Blob ? URL.createObjectURL(srcOrBlob) : srcOrBlob;
+    const url = srcOrBlob instanceof Blob ? URL.createObjectURL(srcOrBlob) : resolveSource ? resolveSource(srcOrBlob) : srcOrBlob;
     if (!(srcOrBlob instanceof Blob)) img.crossOrigin = 'anonymous';
     img.onload = () => resolve(img);
     img.onerror = () => reject(new Error('This image could not be opened in the editor.'));

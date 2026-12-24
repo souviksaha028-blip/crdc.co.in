@@ -10,16 +10,18 @@
 import { $, esc, url, thumb, qs, safeHTML, arrowLink, reveal, bindLightbox, fmtDate, notice, showError, setBusy } from '../components.js';
 import { invoke } from '../database.js';
 import { isConfigured } from '../config.js';
+import { factsHTML, filesHTML } from '../studio.js';
 
 const view = () => $('[data-view]');
 const KINDS = { artwork: 'Artwork', project: 'Project', research: 'Research', writing: 'Writing', process: 'Process' };
 const api = (action, body = {}) => invoke('students', { action, ...body });
+const isArtist = (s) => s?.kind === 'artist';
 const plainHeader = () => { document.body.dataset.hero = ''; window.crdcHeaderRefresh?.(); };
 const where = (s) => [s.programme, s.institution, [s.city, s.country].filter(Boolean).join(', ')].filter(Boolean).join(' · ');
 
 export const studentCard = (p) => `<a class="work-card" href="${url('student-work.html?slug=' + encodeURIComponent(p.slug))}">
     <div class="frame ratio-4x5">${p.cover || p.media?.[0] ? `<img src="${esc(thumb(p.cover || p.media[0].src))}" alt="${esc(p.title)}" loading="lazy">` : `<span class="collab-initial" aria-hidden="true">${esc(p.title.slice(0, 1))}</span>`}</div>
-    <h3>${esc(p.title)}</h3><div class="meta">${esc([p.student?.display_name, KINDS[p.kind], p.year].filter(Boolean).join(' · '))}</div></a>`;
+    <h3>${esc(p.title)}</h3><div class="meta">${esc([p.student?.display_name, isArtist(p.student) ? 'Artist collaborator' : null, KINDS[p.kind], p.year].filter(Boolean).join(' · '))}</div></a>`;
 
 async function listPage() {
   if (!isConfigured()) { view().innerHTML = '<section class="section is-ivory"><div class="wrap"><p class="empty">Student work appears here once the site is connected.</p></div></section>'; return; }
@@ -70,14 +72,15 @@ async function workPage() {
     <div class="split top mt-1">
       ${p.cover ? `<button class="frame contain" data-lightbox="w" data-src="${esc(p.cover)}" data-title="${esc(p.title)}" data-caption=""><img src="${esc(p.cover)}" alt="${esc(p.title)}"></button>` : '<div></div>'}
       <div><p class="eyebrow">${esc([KINDS[p.kind], p.discipline, p.year].filter(Boolean).join(' · '))}</p><h1 class="h2">${esc(p.title)}</h1>
-        <p>by <a href="${url('student.html?slug=' + encodeURIComponent(s.slug))}">${esc(s.display_name)}</a></p>${where(s) ? `<p class="small muted">${esc(where(s))}</p>` : ''}
+        <p>by <a href="${url('student.html?slug=' + encodeURIComponent(s.slug))}">${esc(s.display_name)}</a>${isArtist(s) ? ', artist collaborator' : ''}</p>${where(s) ? `<p class="small muted">${esc(where(s))}</p>` : ''}
         ${p.summary ? `<p class="lede mt-1">${esc(p.summary)}</p>` : ''}
         ${(p.tags || []).length ? `<p class="small muted">${p.tags.map((t) => `#${esc(t)}`).join(' ')}</p>` : ''}
-        <p class="small muted mt-2">© ${esc(s.display_name)}. Shown by CRDC with the student’s permission.</p></div>
+        <p class="small muted mt-2">© ${esc(s.display_name)}. Shown by CRDC with the ${isArtist(s) ? 'artist' : 'student'}’s permission.</p></div>
     </div>
-    ${p.body ? `<div class="wrap-narrow prose mt-3">${safeHTML(p.body)}</div>` : ''}
+    ${factsHTML(p) ? `<div class="wrap-narrow mt-3">${factsHTML(p)}</div>` : ''}${p.body ? `<div class="wrap-narrow prose mt-3">${safeHTML(p.body)}</div>` : ''}
     ${(p.media || []).length ? `<div class="grid grid-3 mt-3">${p.media.map((m, i) => `<figure><button class="frame ratio-1" data-lightbox="w" data-src="${esc(m.src)}" data-title="${esc(p.title)}" data-caption="${esc(m.caption || '')}"><img src="${esc(thumb(m.src))}" alt="${esc(m.caption || `${p.title}, picture ${i + 1}`)}" loading="lazy"></button>${m.caption ? `<figcaption class="small muted">${esc(m.caption)}</figcaption>` : ''}</figure>`).join('')}</div>` : ''}
   </div></section>`;
+  if (p.files?.length) view().querySelector('.wrap').insertAdjacentHTML('beforeend', `<div class="wrap-narrow mt-3">${filesHTML(p.files)}</div>`);
   bindLightbox(view()); reveal(view());
 }
 
@@ -86,10 +89,10 @@ async function studentPage() {
   const r = await api('public_student', { slug: qs('slug') || '' }).catch(() => null);
   if (!r) { view().innerHTML = `<section class="page-hero"><div class="wrap"><h1>This student page is not available.</h1><p class="mt-2">${arrowLink('students.html', 'All student work')}</p></div></section>`; return; }
   const s = r.student;
-  document.title = `${s.display_name} — Student Collaboration — CRDC`;
+  document.title = `${s.display_name} — ${isArtist(s) ? 'Artist' : 'Student'} Collaboration — CRDC`;
   view().innerHTML = `<section class="section is-ivory"><div class="wrap">
     <nav class="breadcrumbs"><a href="${url('students.html')}">Student Collaboration</a><span>/</span><span aria-current="page">${esc(s.display_name)}</span></nav>
-    <div class="mt-1 wrap-narrow" style="margin-left:0"><p class="eyebrow">Student</p><h1 class="h2">${esc(s.display_name)}</h1>
+    <div class="mt-1 wrap-narrow" style="margin-left:0"><p class="eyebrow">${isArtist(s) ? 'Artist collaborator' : 'Student'}</p><h1 class="h2">${esc(s.display_name)}</h1>
       ${where(s) ? `<p class="muted">${esc(where(s))}</p>` : ''}${(s.disciplines || []).length ? `<p class="small">${esc(s.disciplines.join(' · '))}</p>` : ''}
       ${s.bio ? `<p class="mt-1">${esc(s.bio)}</p>` : ''}
       ${(s.links || []).length ? `<p>${s.links.map((l) => `<a href="${esc(l.url)}" target="_blank" rel="noopener noreferrer nofollow">${esc(l.label)} ↗</a>`).join(' ')}</p>` : ''}</div>

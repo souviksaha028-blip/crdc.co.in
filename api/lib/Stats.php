@@ -47,8 +47,8 @@ final class Stats
         return [
             'artworks' => $n("SELECT COUNT(*) FROM artworks WHERE status = 'published'"),
             'collaborators' => $n("SELECT COUNT(*) FROM collaborators WHERE status = 'published'"),
-            'students' => $n("SELECT COUNT(*) FROM student_profiles s WHERE s.status = 'active' AND EXISTS (SELECT 1 FROM student_posts p WHERE p.student_id = s.user_id AND p.status = 'published')"),
-            'student_works' => $n("SELECT COUNT(*) FROM student_posts p JOIN student_profiles s ON s.user_id = p.student_id WHERE p.status = 'published' AND s.status = 'active'"),
+            'students' => $n("SELECT COUNT(*) FROM student_profiles s WHERE s.status = 'active' AND s.kind = 'student' AND EXISTS (SELECT 1 FROM student_posts p WHERE p.student_id = s.user_id AND p.status = 'published')"),
+            'student_works' => $n("SELECT COUNT(*) FROM student_posts p JOIN student_profiles s ON s.user_id = p.student_id WHERE p.status = 'published' AND s.status = 'active' AND s.kind = 'student'"),
             'research_ongoing' => $n("SELECT COUNT(*) FROM entries WHERE collection = 'research' AND $live AND $stage = 'Ongoing'"),
             'research_completed' => $n("SELECT COUNT(*) FROM entries WHERE collection = 'research' AND $live AND $stage IN ('Completed', 'Published')"),
             'publications' => $n("SELECT COUNT(*) FROM entries WHERE collection = 'publications' AND $live"),

@@ -121,6 +121,8 @@ export function toast(message, type = 'info', ms = 5200) {
   const t = document.createElement('div');
   t.className = `toast ${type}`; t.textContent = message;
   stack.appendChild(t);
+  // Above an open window (dialog) too: the browser's top layer.
+  if (stack.showPopover) { stack.popover = 'manual'; if (stack.matches(':popover-open')) stack.hidePopover(); stack.showPopover(); }
   setTimeout(() => t.remove(), ms);
 }
 /** Show an error, with a specific explanation when the backend is not connected. */

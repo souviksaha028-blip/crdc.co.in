@@ -74,9 +74,13 @@ async function typed(page) {
   const seen = lines.sort((a, b) => b.y - a.y).map((l) => l.parts.sort((a, b) => a.x - b.x).reduce((s, p, n, all) => s + (n && p.x - all[n - 1].end > l.h * 0.15 && !/\s$/.test(s) ? ' ' : '') + p.s, '')).join('\n');
   return { flow, seen };
 }
+/** A PDF opened with PDF.js: the loading task (task.promise gives the document, task.destroy() frees it). Also used to show documents. */
+export async function pdfDocument(bytes) {
+  const P = await pdfjs(); const base = new URL(url('js/vendor/pdfjs/'), location.href).href;
+  return P.getDocument({ data: new Uint8Array(bytes), wasmUrl: `${base}wasm/`, standardFontDataUrl: `${base}fonts/`, enableXfa: false });
+}
 async function readPdf(file, onProgress) {
-  const P = await pdfjs(); const base = new URL(url('js/vendor/pdfjs/'), location.href).href; let stopped = false;
-  const task = P.getDocument({ data: new Uint8Array(await file.arrayBuffer()), wasmUrl: `${base}wasm/`, standardFontDataUrl: `${base}fonts/`, enableXfa: false });
+  const P = await pdfjs(); let stopped = false; const task = await pdfDocument(await file.arrayBuffer());
   task.onPassword = async (give, why) => { const pw = await askPassword(why === P.PasswordResponses.INCORRECT_PASSWORD); if (pw) give(pw); else { stopped = true; task.destroy(); } };
   try {
     let doc;

@@ -6,9 +6,10 @@
 
 CREATE TABLE IF NOT EXISTS student_profiles (
   user_id           CHAR(36)     NOT NULL PRIMARY KEY,
+  kind              VARCHAR(10)  NOT NULL DEFAULT 'student',    -- student | artist (artist collaborators use the same studio)
   slug              VARCHAR(140) NOT NULL,
   display_name      VARCHAR(120) NOT NULL,
-  birth_date        DATE         NOT NULL,             -- private: only the age rule uses it
+  birth_date        DATE         NULL,                 -- private: only the age rule uses it; artists are not asked
   institution       VARCHAR(200) NULL,
   programme         VARCHAR(200) NULL,                 -- course or class
   city              VARCHAR(120) NULL,
@@ -20,7 +21,7 @@ CREATE TABLE IF NOT EXISTS student_profiles (
   show_institution  TINYINT(1)   NOT NULL DEFAULT 1,   -- minors: 0 until they or the administrator change it
   show_city         TINYINT(1)   NOT NULL DEFAULT 1,
   status            VARCHAR(20)  NOT NULL DEFAULT 'active',     -- pending_guardian, active, suspended
-  publish_mode      VARCHAR(20)  NOT NULL DEFAULT 'approval',   -- approval (A), direct (B), restricted (C)
+  publish_mode      VARCHAR(20)  NOT NULL DEFAULT 'approval',   -- approval, restricted (direct: no longer used)
   guardian_name     VARCHAR(120) NULL,
   guardian_email    VARCHAR(255) NULL,
   terms_version     VARCHAR(20)  NOT NULL,
@@ -58,6 +59,7 @@ CREATE TABLE IF NOT EXISTS student_codes (
 -- Work in MY STUDIO. The student owns it; CRDC shows it under the licence accepted at enrolment.
 CREATE TABLE IF NOT EXISTS student_posts (
   id             CHAR(36)     NOT NULL PRIMARY KEY,
+  no             BIGINT UNSIGNED NOT NULL AUTO_INCREMENT UNIQUE,   -- shown as CRDC-POST-00001
   student_id     CHAR(36)     NOT NULL,
   slug           VARCHAR(160) NOT NULL,
   title          VARCHAR(200) NOT NULL,
@@ -69,23 +71,31 @@ CREATE TABLE IF NOT EXISTS student_posts (
   media          JSON         NOT NULL,                     -- [{src, caption}]
   tags           JSON         NOT NULL,
   year           SMALLINT     NULL,
+  medium         VARCHAR(200) NULL,
+  materials      VARCHAR(1000) NULL,
+  concept        TEXT         NULL,                         -- concept or process
+  project        VARCHAR(500) NULL,
+  files          JSON         NULL,                         -- [{src, name, caption, kind: video | pdf, size}]
   status         VARCHAR(20)  NOT NULL DEFAULT 'draft',
   admin_feedback VARCHAR(1000) NULL,
   submitted_at   DATETIME(6)  NULL,
   published_at   DATETIME(6)  NULL,
+  approved_at    DATETIME(6)  NULL,
+  approval       VARCHAR(30)  NULL,                         -- ID of the approval: CRDC-APV-00001
   moderated_by   CHAR(36)     NULL,
   created_at     DATETIME(6)  NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
   updated_at     DATETIME(6)  NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
   UNIQUE KEY student_posts_slug_uq (slug),
   KEY student_posts_student_idx (student_id, status),
   KEY student_posts_status_idx (status, published_at),
-  CONSTRAINT student_posts_status_chk CHECK (status IN ('draft', 'submitted', 'changes_requested', 'rejected', 'published', 'held', 'hidden', 'archived')),
+  CONSTRAINT student_posts_status_chk CHECK (status IN ('draft', 'submitted', 'changes_requested', 'rejected', 'approved', 'published', 'held', 'hidden', 'archived')),
   CONSTRAINT student_posts_student_fk FOREIGN KEY (student_id) REFERENCES student_profiles(user_id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- Every save, submission and moderation step keeps a copy, so the student and CRDC can see the history.
 CREATE TABLE IF NOT EXISTS student_post_history (
   id         CHAR(36)    NOT NULL PRIMARY KEY,
+  no         BIGINT UNSIGNED NOT NULL AUTO_INCREMENT UNIQUE,   -- the ID of a submission, decision or comment
   post_id    CHAR(36)    NOT NULL,
   action     VARCHAR(30) NOT NULL,
   status     VARCHAR(20) NOT NULL,

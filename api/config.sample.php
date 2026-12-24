@@ -72,6 +72,12 @@ return [
         // 'fallbacks' => false,         // on by default: if the model declines for policy reasons, the API retries on another Claude model
     ],
 
+    // Video for the interview room (optional): Daily, paid by use. Without an api_key interviews can be planned, but the video room
+    // cannot be opened. Create an account at daily.co, open Developers, copy the API key and put it here, never in a page or a message.
+    'daily' => [
+        'api_key' => '',
+    ],
+
     // Uploaded files. A folder OUTSIDE public_html, so files are only reachable through the API.
     'storage_dir' => '/home/u000000000/domains/crdc.co.in/crdc-storage',
 ];

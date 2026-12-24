@@ -199,15 +199,15 @@ final class Search
             'e.collection, e.slug, e.title, e.subtitle, e.summary, e.cover, sc.slug AS cat_slug, sc.title AS cat_title',
             fn($r) => self::item($r['title'], $r['subtitle'] ?: $r['summary'], self::entryHref($r), $r['cover'], $r['cat_title'] ?: (self::ENTRY_LABELS[$r['collection']] ?? 'Post')));
         $s['student_work'] = self::src('Student work', true, 'student_posts p JOIN student_profiles s ON s.user_id = p.student_id', [$students, []],
-            ['p.title', 'p.summary', 'p.discipline', 'p.kind', 'p.tags', 's.display_name'], 'p.title',
-            'p.slug, p.title, p.kind, p.discipline, p.year, p.cover, s.display_name',
-            fn($r) => self::item($r['title'], implode(' · ', array_filter([$r['display_name'], $r['discipline'] ?: $r['kind'], $r['year']])), 'student-work.html?slug=' . rawurlencode($r['slug']), $r['cover'], 'Student work'));
+            ['p.title', 'p.summary', 'p.discipline', 'p.medium', 'p.kind', 'p.tags', 's.display_name'], 'p.title',
+            'p.slug, p.title, p.kind, p.discipline, p.year, p.cover, s.display_name, s.kind AS who',
+            fn($r) => self::item($r['title'], implode(' · ', array_filter([$r['display_name'], $r['discipline'] ?: $r['kind'], $r['year']])), 'student-work.html?slug=' . rawurlencode($r['slug']), $r['cover'], $r['who'] === 'artist' ? 'Artist collaborator' : 'Student work'));
         // A student's public page: only what the student chose to show (institution and city each have a switch).
         $s['students'] = self::src('Students', true, 'student_profiles s',
             ["s.status = 'active' AND EXISTS (SELECT 1 FROM student_posts p WHERE p.student_id = s.user_id AND p.status = 'published')", []],
             ['s.display_name', 's.programme', 'CASE WHEN s.show_institution = 1 THEN s.institution END', 'CASE WHEN s.show_city = 1 THEN s.city END'], 's.display_name',
-            's.slug, s.display_name, s.programme, s.photo, CASE WHEN s.show_institution = 1 THEN s.institution END AS inst, CASE WHEN s.show_city = 1 THEN s.city END AS city',
-            fn($r) => self::item($r['display_name'], implode(' · ', array_filter([$r['programme'], $r['inst'], $r['city']])), 'student.html?slug=' . rawurlencode($r['slug']), $r['photo'], 'Student'));
+            's.slug, s.display_name, s.kind AS who, s.programme, s.photo, CASE WHEN s.show_institution = 1 THEN s.institution END AS inst, CASE WHEN s.show_city = 1 THEN s.city END AS city',
+            fn($r) => self::item($r['display_name'], implode(' · ', array_filter([$r['programme'], $r['inst'], $r['city']])), 'student.html?slug=' . rawurlencode($r['slug']), $r['photo'], $r['who'] === 'artist' ? 'Artist collaborator' : 'Student'));
         $s['services'] = self::src('Services & classes', true, 'services v LEFT JOIN service_categories g ON g.slug = v.category',
             ['v.is_active = 1 AND (g.id IS NULL OR g.is_active = 1)', []],
             ['v.title', 'v.summary', 'v.body', 'g.title'], 'v.title',

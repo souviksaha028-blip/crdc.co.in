@@ -168,7 +168,7 @@ final class Auth
     private static function signIn(array $cfg): never
     {
         $b = Http::json();
-        $email = strtolower(trim((string) ($b['email'] ?? '')));
+        $email = self::typed($b['email'] ?? null);
         $password = (string) ($b['password'] ?? '');
         if ($email === '' || $password === '') self::fail(400, 'validation_failed', 'Please enter your email and password');
         self::captcha($cfg, $b);
@@ -202,6 +202,13 @@ final class Auth
         Http::send(self::startSession($cfg, $u['id']));
     }
 
+    /** What was typed as "email address or User ID": collaborators may use their ID (CRDC-SCL-…, CRDC-ACL-…). */
+    private static function typed(mixed $v): string
+    {
+        $v = strtolower(trim(is_string($v) ? $v : ''));
+        return Collab::emailFor($v) ?? $v;
+    }
+
     private static function refresh(array $cfg): never
     {
         $b = Http::json();
@@ -229,6 +236,7 @@ final class Auth
         ]);
         Db::run('UPDATE users SET last_sign_in_at = UTC_TIMESTAMP(6) WHERE id = ?', [$userId]);
         Activity::logFor($userId, 'login');
+        Collab::signedIn($userId);
         return self::sessionJson($cfg, $userId, $sid, $refresh);
     }
 
@@ -383,7 +391,7 @@ final class Auth
     private static function sendCode(array $cfg): never
     {
         $b = Http::json();
-        $email = strtolower(trim((string) ($b['email'] ?? '')));
+        $email = self::typed($b['email'] ?? null);
         if (!filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($email) > 255) self::fail(400, 'email_address_invalid', 'Please enter a valid email address');
         self::captcha($cfg, $b);
         self::throttle('otp-send:ip:' . (Http::clientIp() ?? '-'), 20, 3600);
@@ -448,7 +456,7 @@ final class Auth
         $b = Http::json();
         $type = (string) ($b['type'] ?? '');
         if (!in_array($type, ['email', 'magiclink', 'signup'], true)) self::fail(400, 'validation_failed', 'Unsupported verification type');
-        $email = strtolower(trim((string) ($b['email'] ?? '')));
+        $email = self::typed($b['email'] ?? null);
         $code = preg_replace('/\D/', '', (string) ($b['token'] ?? ''));
         if ($email === '' || strlen($code) !== 6) self::fail(400, 'validation_failed', 'Please enter the 6-digit code from the email');
         self::throttle('otp-verify:email:' . $email, 5, 900);
@@ -475,7 +483,7 @@ final class Auth
     private static function recover(array $cfg): never
     {
         $b = Http::json();
-        $email = strtolower(trim((string) ($b['email'] ?? '')));
+        $email = self::typed($b['email'] ?? null);
         self::captcha($cfg, $b);
         self::throttle('recover:ip:' . (Http::clientIp() ?? '-'), 10, 3600);
         self::attempt('recover:ip:' . (Http::clientIp() ?? '-'), false);

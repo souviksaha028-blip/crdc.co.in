@@ -90,12 +90,13 @@ final class AccountDelete
             $now = Db::one('SELECT role, deleted_at FROM profiles WHERE id = ? FOR UPDATE', [$id]);
             if (!$now || $now['deleted_at'] !== null) throw new HttpError(404, 'This account was not found');
             if ($now['role'] === 'admin') throw new HttpError(403, "An administrator's account cannot be deleted");
-            foreach (['auth_sessions', 'auth_tokens', 'passkeys', 'staff_passwords', 'student_codes', 'student_profiles', 'design_drafts', 'notifications', 'collaboration_requests', 'team_chat_members', 'team_chat_off'] as $t) {
+            foreach (['auth_sessions', 'auth_tokens', 'passkeys', 'staff_passwords', 'student_codes', 'student_profiles', 'design_drafts', 'notifications', 'collaboration_requests', 'team_chat_members', 'team_chat_off', 'my_gallery_items', 'collab_accounts'] as $t) {
                 Db::run("DELETE FROM $t WHERE user_id = ?", [$id]);
             }
             Db::run("DELETE FROM content_revisions WHERE author_id = ? AND status = 'draft'", [$id]);
             Db::run("DELETE FROM design_saved WHERE created_by = ? AND kind = 'draft'", [$id]);
             foreach ($chats as $c) Db::run('DELETE FROM team_chats WHERE id = ?', [$c]);
+            Db::run('DELETE FROM my_gallery_access WHERE who = ?', [$id]);
             Db::run('DELETE FROM media_assets WHERE path LIKE ?', ["students/$id/%"]);
             Db::run('UPDATE reviews SET show_name = 0 WHERE user_id = ?', [$id]);
             Db::run('UPDATE consultants SET user_id = NULL WHERE user_id = ?', [$id]);
@@ -112,6 +113,7 @@ final class AccountDelete
             return true;
         });
         self::dropFolder('media', "students/$id");
+        self::dropFolder('gallery', $id);
         foreach ($chats as $c) self::dropFolder('chat', $c);
         if (!$keep) self::dropFolder('jobs', $id);   // files added to a job order stay with it
         Payments::audit($me['id'], 'account.deleted', 'profile', $id, ['title' => $p['full_name'] ?: $p['email'], 'type' => $p['role'] === 'customer' ? 'visitor' : ($p['staff_type'] ?: $p['role'])]);

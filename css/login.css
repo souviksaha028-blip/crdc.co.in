@@ -108,6 +108,7 @@ body .auth.auth-paper { padding: 0; }
 /* the two links sit just above the drawing (about 3 mm): the drawing's top on the right is ~19.4vw above its bottom */
 .auth-tone-visitor .auth-side { position: absolute; right: clamp(1.4rem, 4vw, 4.2rem); bottom: calc(3.2rem + 19.4vw + 12px); padding-top: 0; display: flex; align-items: baseline; gap: clamp(2rem, 4vw, 3.8rem); margin-right: clamp(0rem, 1.6vw, 1.6rem); }
 .auth-tone-visitor .auth-side a { font-size: clamp(.8rem, .95vw, .95rem); border-bottom-width: 1px; }
+@media (min-width: 901px) { .auth-tone-visitor .auth-side:not(.is-free):has(a:nth-child(3)) { flex-direction: column; gap: .7rem; } .auth-tone-visitor .auth-side:not(.is-free) a { white-space: nowrap; } }
 .auth-tone-visitor .field input { border-color: rgba(46, 6, 17, .45); background-color: rgba(255, 232, 236, .14); }
 .auth-tone-visitor .btn:not(.ghost) { background: linear-gradient(180deg, #5e1022, #3a0712); border-color: #24040b; box-shadow: 0 10px 22px rgba(30, 3, 10, .4), inset 0 1px 0 rgba(255, 190, 200, .2); }
 .auth-tone-visitor .btn:not(.ghost):hover { background: linear-gradient(180deg, #6e152a, #470a17); }

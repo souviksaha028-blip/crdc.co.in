@@ -61,6 +61,23 @@ Net::$fake = function (string $method, string $url, array $headers, ?string $bod
         $text = json_encode(['summary' => 'A darker, calmer homepage proposed by GPT.', 'design_json' => json_encode($d)]);
         return ['status' => 200, 'body' => json_encode(['status' => 'completed', 'output' => [['type' => 'reasoning', 'summary' => []], ['type' => 'message', 'content' => [['type' => 'output_text', 'text' => $text]]]]])];
     }
+    if (str_starts_with($url, 'https://api.daily.co/v1/')) {   // fake Daily: rooms, passes and recordings of the interview room
+        if (!in_array('Authorization: Bearer test-key', $headers, true)) return ['status' => 401, 'body' => '{"error":"authentication-error"}'];
+        $path = (string) parse_url($url, PHP_URL_PATH);
+        parse_str((string) parse_url($url, PHP_URL_QUERY), $q);
+        $ok = fn(array $o = []) => ['status' => 200, 'body' => json_encode((object) $o)];
+        $db['daily_log'][] = [$method, substr($path, 3), $b];
+        $db['daily'] ??= [];
+        $r = $ok();
+        if ("$method $path" === 'POST /v1/rooms') $r = ($b['privacy'] ?? '') === 'private' && ($b['properties']['exp'] ?? 0) > time() ? $ok(['name' => $b['name'], 'url' => 'https://crdc.daily.co/' . $b['name']]) : ['status' => 400, 'body' => '{"info":"not private"}'];
+        elseif ($path === '/v1/meeting-tokens') $r = $ok(['token' => 'tok-' . $b['properties']['user_id'] . (($b['properties']['is_owner'] ?? false) ? '-owner' : '')]);
+        elseif (preg_match('#^/v1/rooms/([\w-]+)/recordings/start$#', $path, $m)) $db['daily'][] = ['id' => 'rec' . bin2hex(random_bytes(4)), 'room_name' => $m[1], 'start_ts' => time(), 'status' => 'finished', 'duration' => 65];
+        elseif ("$method $path" === 'GET /v1/recordings') { $l = array_values(array_filter($db['daily'], fn($x) => $x['room_name'] === ($q['room_name'] ?? ''))); $r = $ok(['total_count' => count($l), 'data' => $l]); }
+        elseif (str_ends_with($path, '/access-link')) $r = $ok(['download_link' => 'https://example.com/interview.mp4', 'expires' => time() + 3600]);
+        elseif ($method === 'DELETE') $db['daily'] = array_values(array_filter($db['daily'], fn($x) => $x['id'] !== basename($path)));
+        $save();
+        return $r;
+    }
     if (str_contains($url, 'turnstile')) {
         parse_str((string) $body, $form);
         $r = (string) ($form['response'] ?? '');

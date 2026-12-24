@@ -177,7 +177,7 @@ async function edit(id, copy, rev = null) {
     if (f.section) return f;
     if (!editable) return lock(f);
     if (staff && !isNew && ['category', 'tags'].includes(f.key) && !can(cat === 'research' ? 'settings' : 'categories')) return lock(f);
-    if (staff && cat === 'content' && ['cover', 'gallery'].includes(f.key) && !can('media')) return lock(f);
+    if (staff && cat === 'content' && ['cover', 'gallery'].includes(f.key) && !can('media') && !ctx.access?.my_gallery?.gallery) return lock(f);
     return f;
   });
   // Publishing is the administrator's: staff see where it stands, not the switch.

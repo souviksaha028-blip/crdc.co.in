@@ -30,7 +30,15 @@ export const MAX_VIDEO_MB = 150;
 const VIDEO_EXT = /\.(mp4|webm|mov|m4v)$/i;
 
 /** May the signed-in person use a Creative Editor tool (image, video, writing, library, upload, delete, export…)? */
-export const canMedia = (a) => ctx.isAdmin() || ctx.can(`media.${a}`);
+export const canMedia = (a) => (host ? !!host.can(a) : ctx.isAdmin() || ctx.can(`media.${a}`));
+/**
+ * My Gallery (js/mygallery.js) opens the same editor on a person's private pictures: while a host is set, it decides
+ * what may be used, and takes and gives the pictures instead of the Media Library.
+ *   { can(action), upload(file, onProgress) → source, pick() → source or null }
+ */
+let host = null;
+export const setMediaHost = (h) => { host = h; };
+export const mediaHost = () => host;
 export const mayUploadVideo = () => ctx.isAdmin() || ctx.can('media.video') || ctx.can('journal.upload_videos');
 
 export const kindOf = (f) => (f.type?.startsWith('video/') || VIDEO_EXT.test(f.name || '') ? 'video' : f.type?.startsWith('image/') ? 'image' : 'document');
@@ -170,7 +178,13 @@ export function chooseFiles(accept, multiple = false) {
  */
 export async function pickAndUpload(accept, { multiple = false, section = '' } = {}) {
   let how = 'upload';
-  if (canMedia('library')) how = await askSource(accept, multiple);
+  const own = !!ctx.access?.my_gallery?.gallery && /^image\//.test(accept || '');   // an artist collaborator's own pictures
+  if (canMedia('library') || own) how = await askSource(accept, multiple, own);
+  if (how === 'gallery') {
+    const { pickFromGallery } = await import('../mygallery.js');
+    return (await pickFromGallery('draft', { multiple })).map((r) => ({ url: r.url, kind: 'image', asset_id: r.asset_id, original_id: r.asset_id, original_url: null, edited: false, recipe: null,
+      poster: null, display: null, caption: r.caption || '', alt: r.alt || '', title: r.title || '', width: r.width, height: r.height, from_library: true }));
+  }
   if (how === 'library') {
     const picked = await chooseFromLibrary({ accept, multiple });
     if (picked !== 'upload') return picked || [];
@@ -184,13 +198,14 @@ const kindFor = (accept) => (/^image\//.test(accept || '') ? 'image' : /^video\/
 const KIND_WORD = { image: 'picture', video: 'video', '': 'file' };
 
 /** Small question: upload a new file, or choose one already in the Media Library? Resolves 'upload', 'library' or null. */
-function askSource(accept, multiple) {
+function askSource(accept, multiple, own = false) {
   return loadUploadCss().then(() => new Promise((resolve) => {
     const w = KIND_WORD[kindFor(accept)] + (multiple ? 's' : '');
     const dl = document.createElement('dialog'); dl.className = 'ml-src';
     dl.innerHTML = `<p>Add ${w}</p><div>
-      <button type="button" data-src="upload">⤒ Upload a new file<small>From this computer, tablet or phone</small></button>
-      <button type="button" data-src="library">▦ Choose from the Media Library<small>Use a file that is already uploaded, without uploading it again</small></button>
+      ${canMedia('upload') || !own ? '<button type="button" data-src="upload">⤒ Upload a new file<small>From this computer, tablet or phone</small></button>' : ''}
+      ${own ? '<button type="button" data-src="gallery">▣ My Gallery<small>Your own pictures, with the changes you made in the image editor</small></button>' : ''}
+      ${canMedia('library') ? '<button type="button" data-src="library">▦ Choose from the Media Library<small>Use a file that is already uploaded, without uploading it again</small></button>' : ''}
       <button type="button" data-src="cancel">Cancel</button></div>`;
     (([...document.querySelectorAll('dialog[open]')].pop()) || document.body).appendChild(dl);
     const done = (v) => { dl.close(); dl.remove(); resolve(v); };

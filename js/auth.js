@@ -48,13 +48,15 @@ async function siteSlides() {
 }
 const KIND = {
   customer: { tone: 'is-ivory auth-tone-visitor', eyebrow: 'Visitors & students' },
+  student: { tone: 'is-ivory auth-tone-visitor', eyebrow: 'Student collaborators' },
   collab: { tone: 'is-ivory auth-tone-collab auth-tone-artist', eyebrow: 'Artist collaborators' },
   staff: { tone: 'is-ivory auth-tone-collab auth-tone-team', eyebrow: 'CRDC team' },
   admin: { tone: 'is-ivory auth-tone-collab auth-tone-team auth-tone-admin', eyebrow: 'Administration' },
 };
 /** The other sign-in windows, listed at the side of each one. */
 const SIDE = {
-  customer: [['admin', 'Admin login'], ['collab', 'Collaborator login']],
+  customer: [['admin', 'Admin login'], ['student', 'Student collaborator login'], ['collab', 'Artist collaborator login']],
+  student: [['customer', 'Visitor & student login'], ['collab', 'Artist collaborator login']],
   collab: [['customer', 'Visitor & student login'], ['admin', 'Admin login']],
   staff: [['admin', 'Administrator login'], ['customer', 'Visitor & student login']],
   admin: [['staff', 'Staff login'], ['customer', 'Visitor & student login']],
@@ -105,6 +107,7 @@ const LINK_KEYS = (p) => Object.keys(p || {}).filter((k) => k !== 'text' && k !=
 function setLinks(p) {
   const nav = $('.auth-side'); if (!nav) return;
   const links = [...nav.querySelectorAll('[data-link]')];
+  if (p?.collab && !p.student) p = { ...p, student: { x: p.collab.x, y: Math.min(100, p.collab.y + 7) } };   // places saved before this link existed
   const on = !!p && links.every((a) => p[a.dataset.link]) && matchMedia(WIDE).matches;
   nav.classList.toggle('is-free', on);
   links.forEach((a) => { const q = on ? p[a.dataset.link] : null; a.style.left = q ? `${q.x}%` : ''; a.style.top = q ? `${q.y}%` : ''; });
@@ -271,10 +274,20 @@ function wireShow() {
 }
 
 /* ---------------------------------------------------------------- login -- */
-const WINDOWS = { customer: 'customer/login.html', collab: 'collaborator/login.html', staff: 'admin/login.html', admin: 'admin/administrator.html' };
+const WINDOWS = { customer: 'customer/login.html', student: 'collaborator/student.html', collab: 'collaborator/login.html', staff: 'admin/login.html', admin: 'admin/administrator.html' };
 /** Which sign-in window an account belongs to (the same accounts and checks everywhere; only the door differs). */
-const RESETS = { customer: 'customer/reset.html', collab: 'collaborator/reset.html', staff: 'admin/reset.html', admin: 'admin/administrator-reset.html' };
+const RESETS = { customer: 'customer/reset.html', student: 'customer/reset.html?student=1', collab: 'collaborator/reset.html', staff: 'admin/reset.html', admin: 'admin/administrator-reset.html' };
 const windowOf = (p) => (!p || p.role === 'customer' ? 'customer' : p.role === 'admin' ? 'admin' : p.staff_type === 'collaborator' ? 'collab' : 'staff');
+
+/** The same, with student collaborators told apart from visitors: only the server knows them. */
+async function belongsTo(p) {
+  const w = windowOf(p); if (w !== 'customer') return w;
+  try { const a = await invoke('students', { action: 'access' }); return a.studio ? 'student' : a.suspended ? 'suspended' : 'customer'; } catch { return 'customer'; }
+}
+/** Collaborators may type their ID (CRDC-SCL-…, CRDC-ACL-…) in the place of the email address. */
+const WITH_ID = ['student', 'collab'];
+const idField = (kind, id = 'email', cls = 'auth-ic auth-ic-mail') => (WITH_ID.includes(kind) ? `<div class="field ${cls}"><label for="${id}">User ID or email address</label><input id="${id}" name="email" type="text" required autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="User ID or email address"></div>`
+  : `<div class="field ${cls}"><label for="${id}">Email address</label><input id="${id}" name="email" type="email" required autocomplete="email" placeholder="Email address"></div>`);
 
 /** A wrong-window message carries a link to the right window. */
 const fail = (err, status) => (err?.html ? (status.innerHTML = `<div class="notice error" role="alert"><strong>Another sign-in page. </strong>${err.html}</div>`) : showError(err, status));
@@ -282,24 +295,23 @@ const fail = (err, status) => (err?.html ? (status.innerHTML = `<div class="noti
 /** Where an account goes after signing in: the page it came from, else its own dashboard or studio. */
 async function homeFor(p) {
   const w = windowOf(p);
-  if (w !== 'customer') return nextUrl(url('admin/dashboard.html'));   // staff, administrator; artist collaborators: their studio dashboard
-  let studio = false;
-  try { studio = !!(await invoke('students', { action: 'access' })).studio; } catch { /* the dashboard then */ }
-  return nextUrl(url(studio ? 'customer/studio.html' : 'customer/dashboard.html'));   // approved student collaborators: MY STUDIO
+  if (w === 'collab') return nextUrl(url('collaborator/dashboard.html'));   // artist collaborators: their own dashboard
+  if (w !== 'customer') return nextUrl(url('admin/dashboard.html'));   // staff, administrator
+  return nextUrl(url((await belongsTo(p)) === 'student' ? 'collaborator/dashboard.html' : 'customer/dashboard.html'));   // student collaborators: theirs
 }
 
 async function login(kind) {
-  // kind: 'customer' (customers and student collaborators), 'collab' (artist collaborators), 'staff' (employees) or 'admin' (the administrator)
-  const admin = kind !== 'customer'; const collab = kind === 'collab';
-  const invite = !admin && qs('invite') === '1';
-  view().innerHTML = card(collab ? 'Artist collaboration sign in' : kind === 'staff' ? 'Staff sign in' : kind === 'admin' ? 'Administrator sign in' : invite ? 'Open your CRDC account' : 'Sign in — please visit our world.',
-    collab ? 'For CRDC’s artist collaborators: your studio, posts, artwork submissions and the sections you were given.' : kind === 'staff' ? 'For CRDC employees and assistants.' : kind === 'admin' ? 'Restricted to the CRDC administrator.'
+  // kind: 'customer' (visitors and students), 'student' (student collaborators), 'collab' (artist collaborators), 'staff' (employees) or 'admin' (the administrator)
+  const student = kind === 'student'; const admin = kind !== 'customer' && !student; const collab = kind === 'collab';
+  const invite = kind === 'customer' && qs('invite') === '1';
+  view().innerHTML = card(collab ? 'Artist collaboration sign in' : student ? 'Student collaborator sign in' : kind === 'staff' ? 'Staff sign in' : kind === 'admin' ? 'Administrator sign in' : invite ? 'Open your CRDC account' : 'Sign in — please visit our world.',
+    collab ? 'For CRDC’s artist collaborators: your studio, posts, artwork submissions and the sections you were given.' : student ? 'For students CRDC has accepted as collaborators: your dashboard, MY STUDIO, posts and approvals.' : kind === 'staff' ? 'For CRDC employees and assistants.' : kind === 'admin' ? 'Restricted to the CRDC administrator.'
       : invite ? 'CRDC has prepared something for you. Enter your email address to receive a one-time code; once you enter it, your booking, quotation or payment appears in your account.' : '', `
     <form class="form" novalidate data-login>
-      <div class="field auth-ic auth-ic-mail"><label for="email">Email address</label><input id="email" name="email" type="email" required autocomplete="email" placeholder="Email address"></div>
+      ${idField(kind)}
       ${pw('password', 'Password', 'current-password').replace('minlength="10"', 'placeholder="Password"').replace('class="field"', 'class="field auth-ic auth-ic-lock"')}
       <div class="auth-row small"><label class="auth-remember"><input type="checkbox" name="remember" data-remember> Remember me</label><a href="${url(RESETS[kind])}">Forgot password?</a></div>
-      ${admin ? '' : `<p class="auth-create"><a href="${url('customer/register.html')}${location.search}">Create an account.</a></p>`}
+      ${admin || student ? '' : `<p class="auth-create"><a href="${url('customer/register.html')}${location.search}">Create an account.</a></p>`}
       <div class="field" data-mfa-field hidden><label for="mfa_code">6-digit code from the email</label><input id="mfa_code" name="mfa_code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6"></div>
       <div data-status aria-live="polite"></div>
       <div class="auth-actions">
@@ -308,12 +320,13 @@ async function login(kind) {
       </div>
       ${passkeysAvailable() ? `<button class="btn ghost full-w mt-1" type="button" data-passkey ${isConfigured() ? '' : 'disabled'}>Sign in with Face ID / fingerprint</button>` : ''}
       ${collab ? `<p class="small muted">Collaborators sign in with their password and a code we email to them. New here? Send an <a href="${url('customer/collaborate.html')}">Artist Collaboration request</a> from your visitor &amp; student account. <a href="${url('customer/login.html')}">Back to the visitor &amp; student sign-in</a></p>`
+        : student ? `<p class="small muted">Not a collaborator yet? Send a <a href="${url('customer/collaborate.html')}">Student Collaboration request</a> from your visitor &amp; student account.</p>`
         : kind === 'staff' ? `<p class="small muted">Staff sign in with their password and a code we email to them. The administrator uses the <a href="${url(WINDOWS.admin)}">administrator sign-in</a>.</p>`
         : kind === 'admin' ? `<p class="small muted">The administrator signs in with a password and a code we email. CRDC employees use the <a href="${url(WINDOWS.staff)}">staff sign-in</a>.</p>` : ''}
 
     </form>
     <form class="form" novalidate data-otp hidden>
-      <div class="field auth-ic auth-ic-mail"><label for="otp_email">Email address</label><input id="otp_email" name="email" type="email" required autocomplete="email" placeholder="Email address"></div>
+      ${idField(kind, 'otp_email')}
       <div class="field" data-code-field hidden><label for="otp_code">6-digit code from the email</label><input id="otp_code" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6"></div>
       <div data-status aria-live="polite"></div>
       <button class="btn full-w" type="submit" ${isConfigured() ? '' : 'disabled'}>Email me a code</button>
@@ -337,17 +350,19 @@ async function login(kind) {
   }
   const afterSignIn = async (db) => {
     const profile = await currentProfile();
-    const belongs = windowOf(profile);
-    if (belongs !== kind) {   // each window is for its own accounts
+    const belongs = await belongsTo(profile);
+    // A student collaborator who signs in at the visitors' window is taken to their own dashboard.
+    if (belongs !== kind && !(kind === 'customer' && ['student', 'suspended'].includes(belongs))) {   // each window is for its own accounts
       await db.auth.signOut({ scope: 'local' });
-      const where = { customer: ['the visitor & student sign-in', WINDOWS.customer], collab: ['the artist collaborator sign-in', WINDOWS.collab], staff: ['the staff sign-in', WINDOWS.staff], admin: ['the administrator sign-in', WINDOWS.admin] }[belongs];
-      const e = new Error(belongs === 'customer' && admin ? 'This account does not have CRDC team access.' : `This account signs in through ${where[0]}.`);
+      if (belongs === 'suspended') throw new Error('Your collaborator account is suspended. Please write to CRDC.');
+      const where = { customer: ['the visitor & student sign-in', WINDOWS.customer], student: ['the student collaborator sign-in', WINDOWS.student], collab: ['the artist collaborator sign-in', WINDOWS.collab], staff: ['the staff sign-in', WINDOWS.staff], admin: ['the administrator sign-in', WINDOWS.admin] }[belongs];
+      const e = new Error(belongs === 'customer' && student ? 'This is a visitor & student account, not a student collaborator account.' : belongs === 'customer' && admin ? 'This account does not have CRDC team access.' : `This account signs in through ${where[0]}.`);
       e.html = `${esc(e.message)} <a href="${url(where[1])}">Open ${esc(where[0])}</a>`;
       throw e;
     }
     rememberWindow(WINDOWS[kind]);   // after a sign-out this browser goes back to the same window
     markSignedIn(!!$('[data-remember]')?.checked);   // this browser session only, unless "Remember me" (js/idle.js)
-    if (belongs === 'customer') await db.rpc('claim_requests'); // link earlier form submissions made with this email
+    if (windowOf(profile) === 'customer') await db.rpc('claim_requests'); // link earlier form submissions made with this email
     location.replace(await homeFor(profile));
   };
   $('[data-passkey]', form)?.addEventListener('click', async (e) => {
@@ -371,7 +386,7 @@ async function login(kind) {
       const db = await supabase();
       const email = otp.email.value.trim();
       if (sending) {
-        const { error } = await db.auth.signInWithOtp({ email, options: { shouldCreateUser: !admin, captchaToken: await captchaToken(otp) } });
+        const { error } = await db.auth.signInWithOtp({ email, options: { shouldCreateUser: kind === 'customer', captchaToken: await captchaToken(otp) } });
         if (error) throw new Error(/rate|many/i.test(error.message) ? 'Too many codes requested. Please wait a few minutes.' : error.message);
         codeField.hidden = false; otp.email.readOnly = true;
         status.innerHTML = notice('success', 'Check your email. ', `If ${email} can sign in, a 6-digit code is on its way. It works for 10 minutes.`);
@@ -488,13 +503,14 @@ async function reset() {
   if (!recovery && isConfigured()) {
     try { const db = await supabase(); recovery = !!(await db.auth.getSession()).data?.session; } catch { /* stay on the request form */ }
   }
+  const who = qs('student') === '1' ? 'student' : 'customer';
   view().innerHTML = card(recovery ? 'Choose a new password' : 'Reset your password', recovery ? '' : 'We will email you a secure link to choose a new password.', recovery ? `
     <form class="form" novalidate data-newpw>${pw('password', 'New password (at least 10 characters)', 'new-password')}${pw('password2', 'Repeat password', 'new-password')}
       <div data-status aria-live="polite"></div><button class="btn full-w" type="submit">Save password</button></form>` : `
     <form class="form" novalidate data-request>
-      <div class="field"><label for="email">Email</label><input id="email" name="email" type="email" required autocomplete="email"></div>
+      ${idField(who, 'email', '')}
       <div data-status aria-live="polite"></div><button class="btn full-w" type="submit" ${isConfigured() ? '' : 'disabled'}>Send reset link</button>
-      <p class="small"><a href="${url('customer/login.html')}">Back to sign in</a></p></form>`);
+      <p class="small"><a href="${url(WINDOWS[who])}">Back to sign in</a></p></form>`, who);
   wireShow();
   if (linkError && !recovery) $('[data-request] [data-status]').innerHTML = notice('error', 'That link has expired or was already used. ', 'Ask for a new one below.');
   const req = $('[data-request]');
@@ -519,8 +535,8 @@ async function reset() {
       const db = await supabase();
       must(await db.auth.updateUser({ password: np.password.value }));
       const me = await currentProfile();
-      const staff = me && me.role !== 'customer';
-      np.innerHTML = notice('success', 'Password updated. ', 'You are signed in.') + `<p class="mt-1"><a class="btn" href="${url(staff ? 'admin/dashboard.html' : 'customer/dashboard.html')}">${staff ? 'Open the administration area' : 'Go to my account'}</a></p>`;
+      const staff = me && me.role !== 'customer'; const collaborator = ['student', 'collab'].includes(await belongsTo(me));
+      np.innerHTML = notice('success', 'Password updated. ', 'You are signed in.') + `<p class="mt-1"><a class="btn" href="${url(collaborator ? 'collaborator/dashboard.html' : staff ? 'admin/dashboard.html' : 'customer/dashboard.html')}">${collaborator ? 'Open my dashboard' : staff ? 'Open the administration area' : 'Go to my account'}</a></p>`;
     } catch (err) { showError(err, $('[data-status]', np)); setBusy(btn, false); }
   });
 }
@@ -542,7 +558,7 @@ async function teamReset(kind) {
     <form class="form" novalidate data-newpw>${pw('password', 'New password (at least 10 characters)', 'new-password')}${pw('password2', 'Repeat password', 'new-password')}
       <div data-status aria-live="polite"></div><button class="btn full-w" type="submit">${needsApproval ? 'Send for approval' : 'Save password'}</button></form>` : `
     <form class="form" novalidate data-request>
-      <div class="field auth-ic auth-ic-mail"><label for="email">Email address</label><input id="email" name="email" type="email" required autocomplete="email" placeholder="Email address"></div>
+      ${idField(kind)}
       <div data-status aria-live="polite"></div><button class="btn full-w" type="submit" ${isConfigured() ? '' : 'disabled'}>Send reset link</button>
       <p class="small"><a href="${url(WINDOWS[kind])}">Back to sign in</a></p></form>`, kind);
   wireShow();
@@ -576,9 +592,31 @@ async function teamReset(kind) {
   });
 }
 
+/* The password link of the onboarding email (#t=…): works once, for 72 hours. Nobody is signed in by it. */
+async function setup() {
+  const token = new URLSearchParams(location.hash.slice(1)).get('t') || ''; let who = null; let wrong = '';
+  history.replaceState(null, '', location.pathname);   // the link does not stay in the address bar
+  if (isConfigured()) try { who = await invoke('collab-accounts', { action: 'setup_check', token }); } catch (err) { wrong = err.message; }
+  const kind = who?.kind === 'artist' ? 'collab' : 'student';
+  view().innerHTML = card(who ? `Welcome, ${who.name.split(' ')[0]}` : 'This link does not work', who ? `Choose the password of your ${who.kind === 'artist' ? 'Artist' : 'Student'} Collaborator account.` : '', who ? `
+    <form class="form" novalidate data-setup><p>Your User ID is <strong>${esc(who.code)}</strong>. Please keep it.</p><input type="text" name="username" value="${esc(who.code)}" autocomplete="username" hidden>
+      ${pw('password', 'New password (at least 10 characters)', 'new-password')}${pw('password2', 'Repeat password', 'new-password')}
+      <div data-status aria-live="polite"></div><button class="btn full-w" type="submit">Save password</button></form>`
+    : `${notice('error', '', wrong || 'Open the link from your email again.')}<p class="mt-1"><a class="btn" href="${url(RESETS.student)}">Ask for a new link by email</a></p><p class="small"><a href="${url(WINDOWS.student)}">Student collaborator sign-in</a> · <a href="${url(WINDOWS.collab)}">Artist collaborator sign-in</a></p>`, kind);
+  wireShow(); slideshow(); if (kind === 'collab') alignSide(); applyLayout(kind, false);
+  const f = $('[data-setup]');
+  f?.addEventListener('submit', async (e) => {
+    e.preventDefault(); f.password2.setCustomValidity(f.password.value === f.password2.value ? '' : 'Passwords do not match'); if (!validate(f)) return;
+    const btn = $('button[type=submit]', f); setBusy(btn, true, 'Saving…');
+    try { await invoke('collab-accounts', { action: 'setup', token, password: f.password.value }); try { const db = await supabase(); await db.auth.signOut({ scope: 'local' }); } catch { /* nobody was signed in */ }
+      f.innerHTML = notice('success', 'Password saved. ', `Sign in with ${who.code} or your email address.`) + `<p class="mt-1"><a class="btn" href="${url(WINDOWS[kind])}">Go to sign in</a></p>`; } catch (err) { showError(err, $('[data-status]', f)); setBusy(btn, false); }
+  });
+}
+
 export async function render(page) {
+  if (page === 'collaborator-setup') return setup();
   if (page === 'customer-register') return register();
   if (page === 'customer-reset') return reset();
   if (page.endsWith('-reset')) return teamReset(page === 'staff-reset' ? 'staff' : page === 'administrator-reset' ? 'admin' : 'collab');
-  return login(page === 'admin-login' ? 'staff' : page === 'administrator-login' ? 'admin' : page === 'collaborator-login' ? 'collab' : 'customer');
+  return login(page === 'admin-login' ? 'staff' : page === 'administrator-login' ? 'admin' : page === 'collaborator-login' ? 'collab' : page === 'student-login' ? 'student' : 'customer');
 }

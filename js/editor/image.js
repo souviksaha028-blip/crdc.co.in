@@ -17,7 +17,7 @@ import { autosave } from './editor.js';
 import { esc, toast, dialog } from '../components.js';
 import { invoke } from '../database.js';
 import { numBox, showNum } from '../numbox.js';
-import { putFile, media, canMedia, chooseFiles, measure, chooseFromLibrary } from './media.js';
+import { putFile, media, canMedia, chooseFiles, measure, chooseFromLibrary, mediaHost } from './media.js';
 
 const ASPECTS = [['free', 'Free'], ['original', 'Original'], ['1:1', '1:1'], ['4:5', '4:5'], ['3:4', '3:4'], ['2:3', '2:3'], ['3:2', '3:2'], ['4:3', '4:3'], ['16:9', '16:9'], ['9:16', '9:16']];
 const BG_MODES = [['original', 'Original'], ['transparent', 'Transparent'], ['color', 'Solid colour'], ['blur', 'Blurred'], ['image', 'Custom image']];
@@ -175,7 +175,7 @@ export async function mount({ d, side, rside, stage, bar, item, key }) {
       <div data-bset="mask">${slider('_msize', 'Brush size', 0.5, 40, 0.5, '%')}${slider('_msoft', 'Softness', 0, 100)}${slider('_mopac', 'Opacity', 5, 100, 1, '%')}</div>
       <div class="ce-chips"><button type="button" class="ce-chip" data-bundo>Remove last change</button><button type="button" class="ce-chip" data-bclear>Clear these changes</button></div>
       <p class="ce-note">Paint with a finger, a mouse or a pen (Apple Pencil and other styluses). Only the selected layer changes, or its mask when “Edit mask” is on in the Layers panel. Two fingers zoom and pan without painting. Undo (Ctrl+Z) and Redo work for every stroke.</p>`)}
-    ${group('ai', 'AI Image Assistant', '<div data-ai><p class="ce-note">Open this panel to check whether AI is available.</p></div>')}
+    ${mediaHost() ? '' : group('ai', 'AI Image Assistant', '<div data-ai><p class="ce-note">Open this panel to check whether AI is available.</p></div>')}
   `;
   stageEl.innerHTML = '<div class="ce-canvas-wrap" data-wrap><div class="ce-cvback" data-cvback hidden></div><canvas data-cv></canvas><svg class="ce-ov" data-ov aria-hidden="true"></svg><div class="ce-crop" data-crop hidden><span class="ce-h" data-h="nw"></span><span class="ce-h" data-h="ne"></span><span class="ce-h" data-h="sw"></span><span class="ce-h" data-h="se"></span></div>'
     + `<div class="ce-cvframe" data-cvframe hidden>${Object.keys(HANDLES).map((h) => `<span class="ce-ch" data-ch="${h}"></span>`).join('')}<b class="ce-cvsize" data-cvread></b></div></div>`
@@ -192,7 +192,7 @@ export async function mount({ d, side, rside, stage, bar, item, key }) {
   const rsideEl = document.createElement('div'); rsideEl.className = 'ce-lpanel';
   rsideEl.innerHTML = `
     <div class="ce-rhead"><strong>Layers</strong><span data-lcount></span></div>
-    <div class="ce-chips ce-radd"><button type="button" class="ce-chip" data-addimg="file">+ Image</button><button type="button" class="ce-chip" data-addimg="library">+ Library</button>
+    <div class="ce-chips ce-radd"><button type="button" class="ce-chip" data-addimg="file">+ Image</button><button type="button" class="ce-chip" data-addimg="library">${mediaHost() ? '+ My Gallery' : '+ Library'}</button>
       <button type="button" class="ce-chip" data-addempty>+ Empty layer</button>
       <button type="button" class="ce-chip" data-add="text">+ Text</button><button type="button" class="ce-chip" data-add="rect">+ Shape</button></div>
     <p class="ce-active" data-active></p>
@@ -1268,7 +1268,7 @@ export async function mount({ d, side, rside, stage, bar, item, key }) {
     const C = P.canvasSize(img, r);
     let w = 0.5, h = w * (pic.height / pic.width) * (C.w / C.h);
     if (h > 0.9) { w *= 0.9 / h; h = 0.9; }
-    r.layers.push({ type: 'image', src, name: (pic.src.split('/').pop() || 'Image').replace(/^[a-z0-9]+-[a-z0-9]{5}-/, '').slice(0, 60), x: (1 - w) / 2, y: (1 - h) / 2, w, h, rotate: 0, opacity: 100 });
+    r.layers.push({ type: 'image', src, name: (pic.src.split(/[?#]/)[0].split('/').pop() || 'Image').replace(/^[a-z0-9]+-[a-z0-9]{5}-/, '').slice(0, 60), x: (1 - w) / 2, y: (1 - h) / 2, w, h, rotate: 0, opacity: 100 });
     layerSel = r.layers.length - 1; selected = -1; editMask = false; commit();
   }
 
@@ -1280,6 +1280,7 @@ export async function mount({ d, side, rside, stage, bar, item, key }) {
     if (!f.type.startsWith('image/')) { toast('Choose a picture file.', 'error'); return null; }
     const busy = busyBox('Uploading image – 0%');
     try {
+      if (mediaHost()) return await mediaHost().upload(f, (p) => { busy.textContent = `Uploading image – ${Math.round(p)}%`; });
       const path = `originals/${month()}/${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}-${safeName(f.name)}`;
       const url = await putFile(path, f, (p) => { busy.textContent = `Uploading image – ${Math.round(p)}%`; });
       busy.textContent = 'Upload complete ✓ Adding to the Media Library…';
@@ -1287,7 +1288,12 @@ export async function mount({ d, side, rside, stage, bar, item, key }) {
       return url;
     } catch (err) { toast(err.message, 'error'); return null; } finally { busy.remove(); }
   }
-  async function libraryImage() {
+  async function libraryImage(ask = true) {
+    if (mediaHost()) {
+      const from = !ask ? 'gallery' : await dialog({ title: 'Add a picture', body: '<p>Choose a picture you already have in My Gallery, or add a new one.</p>', actions: [{ label: 'Upload a new picture', value: 'upload', ghost: true }, { label: 'My Gallery', value: 'gallery' }] });
+      if (from === 'upload') return uploadImageFile();
+      try { return from ? await mediaHost().pick() : null; } catch (err) { toast(err.message, 'error'); return null; }
+    }
     if (!canMedia('library')) return uploadImageFile();
     let picked;
     try { picked = await chooseFromLibrary({ accept: 'image/*' }); } catch (err) { toast(err.message, 'error'); return null; }
@@ -1451,7 +1457,7 @@ export async function mount({ d, side, rside, stage, bar, item, key }) {
       if (ds.extend === 'square') { const m = Math.max(C.w, C.h); return setCanvas(m, m, 'c'); }
     }
     if (ds.cvbg) { ensureCanvas(); r.canvas.bg = ds.cvbg; return commit(); }
-    if (ds.addimg) { const url = ds.addimg === 'library' ? await libraryImage() : await uploadImageFile(); return addImageLayer(url); }
+    if (ds.addimg) { const url = ds.addimg === 'library' ? await libraryImage(false) : await uploadImageFile(); return addImageLayer(url); }
     if (ds.lalign) return layerDo('align', ds.lalign);
     if (ds.lorder) return layerDo('order', ds.lorder);
     if (ds.ldo) return layerDo(ds.ldo);

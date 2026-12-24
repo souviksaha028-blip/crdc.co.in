@@ -10,19 +10,20 @@ namespace Crdc;
  * status are checked on every request, whatever the browser sends.
  *
  *  Age:   under 13 cannot enrol. 13 to 17: a parent or guardian approves by email first.
- *  Modes: approval (A): work is published after CRDC approves it.
- *         direct (B):   the student publishes at once (CRDC can still hide or hold it).
- *         restricted (C): the student keeps work in MY STUDIO but cannot publish or submit.
+ *  Artist collaborators use the same studio: no age, no guardian, no school (student_profiles.kind).
+ *  Modes: approval:   work is published after the administrator approves it. Nobody publishes their own work.
+ *         restricted: the collaborator keeps work in MY STUDIO but cannot submit it.
+ *  Approving, publishing and putting work back on the website are the administrator's.
  *  The publishing mode and suspending an account are administrator-only.
  */
 final class Students
 {
     public const TERMS_VERSION = '2026-12';
     public const KINDS = ['artwork' => 'Artwork', 'project' => 'Project', 'research' => 'Research', 'writing' => 'Writing', 'process' => 'Process'];
-    public const MODES = ['approval', 'direct', 'restricted'];
+    public const MODES = ['approval', 'restricted'];
     private const MIN_AGE = 13;
     private const ADULT = 18;
-    private const EDITABLE = ['draft', 'changes_requested', 'rejected', 'submitted', 'published'];
+    private const EDITABLE = ['draft', 'changes_requested', 'rejected', 'submitted', 'approved', 'published'];
 
     private static function raise(string $msg, int $code = 400): never
     {
@@ -169,8 +170,9 @@ final class Students
         return $slug;
     }
 
-    private static function age(string $birth, ?\DateTimeImmutable $on = null): int
+    private static function age(?string $birth, ?\DateTimeImmutable $on = null): int
     {
+        if ($birth === null) return self::ADULT;   // artist collaborators are not asked
         $on ??= new \DateTimeImmutable('now', new \DateTimeZone('Asia/Kolkata'));
         return (new \DateTimeImmutable($birth))->diff($on)->y;
     }
@@ -203,14 +205,22 @@ final class Students
         foreach (['created_at', 'updated_at', 'submitted_at', 'published_at'] as $k) if (!empty($p[$k])) $p[$k] = Db::isoOut($p[$k]);
         if (isset($p['year'])) $p['year'] = $p['year'] === null ? null : (int) $p['year'];
         foreach (['show_institution', 'show_city'] as $k) if (array_key_exists($k, $p)) $p[$k] = (bool) $p[$k];
+        if (array_key_exists('files', $p)) $p['files'] = self::json($p['files']);
+        if (isset($p['no'])) { $p['code'] = self::code($p['no']); unset($p['no']); }
         return $p;
+    }
+
+    /** Post ID and approval ID. */
+    private static function code(mixed $no, string $what = 'POST'): string
+    {
+        return "CRDC-$what-" . str_pad((string) $no, 5, '0', STR_PAD_LEFT);
     }
 
     /** What anyone may see of a student: never the birth date, email or guardian. */
     private static function publicProfile(array $s): array
     {
         return array_filter([
-            'slug' => $s['slug'], 'display_name' => $s['display_name'], 'photo' => $s['photo'], 'bio' => $s['bio'],
+            'kind' => $s['kind'] ?? 'student', 'slug' => $s['slug'], 'display_name' => $s['display_name'], 'photo' => $s['photo'], 'bio' => $s['bio'],
             'disciplines' => self::json($s['disciplines']), 'links' => self::json($s['links']),
             'institution' => $s['show_institution'] ? $s['institution'] : null, 'programme' => $s['show_institution'] ? $s['programme'] : null,
             'city' => $s['show_city'] ? $s['city'] : null, 'country' => $s['show_city'] ? $s['country'] : null,
@@ -221,14 +231,16 @@ final class Students
     {
         return ['slug' => $p['slug'], 'title' => $p['title'], 'kind' => $p['kind'], 'discipline' => $p['discipline'], 'summary' => $p['summary'],
             'body' => $p['body'], 'cover' => $p['cover'], 'media' => self::json($p['media']), 'tags' => self::json($p['tags']), 'year' => $p['year'] === null ? null : (int) $p['year'],
+            'medium' => $p['medium'], 'materials' => $p['materials'], 'concept' => $p['concept'], 'project' => $p['project'], 'files' => self::json($p['files']),
             'published_at' => $p['published_at'] ? Db::isoOut($p['published_at']) : null, 'layout' => self::layoutOf($p)];
     }
 
-    private static function keep(string $postId, string $action, string $status, array $data, ?string $note = null): void
+    private static function keep(string $postId, string $action, string $status, array $data, ?string $note = null): string
     {
         unset($data['id'], $data['student_id'], $data['moderated_by']);
         Db::run('INSERT INTO student_post_history (id, post_id, action, status, data, note, actor_id) VALUES (?, ?, ?, ?, ?, ?, ?)',
-            [Db::uuid(), $postId, $action, $status, json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), $note === null ? null : mb_substr($note, 0, 1000), Ctx::uid()]);
+            [$id = Db::uuid(), $postId, $action, $status, json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), $note === null ? null : mb_substr($note, 0, 1000), Ctx::uid()]);
+        return self::code(Db::value('SELECT no FROM student_post_history WHERE id = ?', [$id]), 'APV');
     }
 
     private static function notifyModerators(string $title, string $body, string $link): void
@@ -250,21 +262,23 @@ final class Students
         if (!empty($b['discipline']) && is_string($b['discipline'])) { $where[] = 'p.discipline = ?'; $args[] = mb_substr($b['discipline'], 0, 120); }
         if (!empty($b['institution']) && is_string($b['institution'])) { $where[] = 's.show_institution = 1 AND s.institution = ?'; $args[] = mb_substr($b['institution'], 0, 200); }
         if (!empty($b['year']) && is_numeric($b['year'])) { $where[] = 'p.year = ?'; $args[] = (int) $b['year']; }
+        if (in_array($b['who'] ?? null, ['student', 'artist'], true)) { $where[] = 's.kind = ?'; $args[] = $b['who']; }
         if (!empty($b['student']) && is_string($b['student'])) { $where[] = 's.slug = ?'; $args[] = mb_substr($b['student'], 0, 140); }
         if (!empty($b['q']) && is_string($b['q'])) { $q = '%' . addcslashes(mb_substr(trim($b['q']), 0, 80), '%_\\') . '%'; $where[] = '(p.title LIKE ? OR p.summary LIKE ? OR s.display_name LIKE ?)'; array_push($args, $q, $q, $q); }
         $limit = max(1, min(60, (int) ($b['limit'] ?? 24))); $offset = max(0, (int) ($b['offset'] ?? 0));
         $sql = 'FROM student_posts p JOIN student_profiles s ON s.user_id = p.student_id WHERE ' . implode(' AND ', $where);
-        $rows = Db::all("SELECT p.*, s.slug AS s_slug, s.display_name, s.photo, s.bio, s.disciplines, s.links, s.institution, s.programme, s.city, s.country, s.show_institution, s.show_city
+        $rows = Db::all("SELECT p.*, s.kind AS s_kind, s.slug AS s_slug, s.display_name, s.photo, s.bio, s.disciplines, s.links, s.institution, s.programme, s.city, s.country, s.show_institution, s.show_city
             $sql ORDER BY p.published_at DESC LIMIT $limit OFFSET $offset", $args);
         $total = (int) Db::value("SELECT COUNT(*) $sql", $args);
         $posts = array_map(function ($r) {
             $o = self::publicPostRow($r); unset($o['body']);
-            $o['student'] = self::publicProfile(['slug' => $r['s_slug']] + $r);
+            $o['student'] = self::publicProfile(['slug' => $r['s_slug'], 'kind' => $r['s_kind']] + $r);
             return $o;
         }, $rows);
         // Filter choices from what is published (institutions only where the student shows them).
         $base = "FROM student_posts p JOIN student_profiles s ON s.user_id = p.student_id WHERE p.status = 'published' AND s.status = 'active'";
         return ['posts' => $posts, 'total' => $total, 'filters' => [
+            'who' => array_column(Db::all("SELECT DISTINCT s.kind $base"), 'kind'),
             'kinds' => array_column(Db::all("SELECT DISTINCT p.kind $base ORDER BY p.kind"), 'kind'),
             'disciplines' => array_values(array_filter(array_column(Db::all("SELECT DISTINCT p.discipline $base AND p.discipline IS NOT NULL ORDER BY p.discipline"), 'discipline'))),
             'institutions' => array_values(array_filter(array_column(Db::all("SELECT DISTINCT s.institution $base AND s.show_institution = 1 AND s.institution IS NOT NULL ORDER BY s.institution"), 'institution'))),
@@ -274,10 +288,10 @@ final class Students
 
     private static function publicPost(string $slug): array
     {
-        $r = Db::one("SELECT p.*, s.slug AS s_slug, s.display_name, s.photo, s.bio, s.disciplines, s.links, s.institution, s.programme, s.city, s.country, s.show_institution, s.show_city
+        $r = Db::one("SELECT p.*, s.kind AS s_kind, s.slug AS s_slug, s.display_name, s.photo, s.bio, s.disciplines, s.links, s.institution, s.programme, s.city, s.country, s.show_institution, s.show_city
             FROM student_posts p JOIN student_profiles s ON s.user_id = p.student_id WHERE p.slug = ? AND p.status = 'published' AND s.status = 'active'", [mb_substr($slug, 0, 160)]);
         if (!$r) self::raise('This work is not available', 404);
-        return ['post' => self::publicPostRow($r) + ['student' => self::publicProfile(['slug' => $r['s_slug']] + $r)]];
+        return ['post' => self::publicPostRow($r) + ['student' => self::publicProfile(['slug' => $r['s_slug'], 'kind' => $r['s_kind']] + $r)]];
     }
 
     private static function publicStudent(string $slug): array
@@ -331,7 +345,7 @@ final class Students
             $ok = $out['status'] === 'approved';
             Mail::about('student.guardian');
             Mail::send($email, $ok ? 'Your CRDC student studio is open' : 'Your guardian did not approve your CRDC student account',
-                $ok ? '<p>Your parent or guardian approved your account. You can now use MY STUDIO.</p>' . Mail::button(Mail::siteUrl('customer/studio.html'), 'Open MY STUDIO')
+                $ok ? '<p>Your parent or guardian approved your account. You can now use MY STUDIO.</p>' . Mail::button(Mail::siteUrl(Collab::HOME . '#posts'), 'Open MY STUDIO')
                     : '<p>Your parent or guardian did not approve your student account, so it stays closed. If this was a mistake, send a new request from MY STUDIO.</p>');
         }
         return ['status' => $out['status']];
@@ -359,39 +373,52 @@ final class Students
     {
         Ctx::requireUser();
         $s = self::profile(Ctx::uid());
-        if (!$s) return ['student' => null, 'terms_version' => self::TERMS_VERSION, 'kinds' => self::KINDS, 'can_enrol' => !Ctx::isStaff() && self::approved(Ctx::uid()),
-            'staff' => Ctx::isStaff()];
+        if (!$s) return ['student' => null, 'terms_version' => self::TERMS_VERSION, 'kinds' => self::KINDS, 'can_enrol' => self::kindOf() !== null, 'kind' => self::kindOf(), 'staff' => Ctx::isStaff(), 'needs_code' => self::needsCode(),
+            'start' => self::kindOf() ? self::start() : null];
         $posts = array_map(function ($p) { $p['media'] = self::json($p['media']); $p['tags'] = self::json($p['tags']); $p['layout'] = $p['layout'] === null ? null : self::json($p['layout']); return self::out($p); },
             Db::all('SELECT * FROM student_posts WHERE student_id = ? ORDER BY updated_at DESC', [Ctx::uid()]));
         $s['age'] = self::age($s['birth_date']); $s['minor'] = $s['age'] < self::ADULT;
         $pending = $s['status'] === 'pending_guardian' ? Db::one("SELECT status, created_at, expires_at FROM student_codes WHERE user_id = ? AND purpose = 'guardian' ORDER BY created_at DESC LIMIT 1", [Ctx::uid()]) : null;
         return ['student' => self::out($s), 'posts' => $posts, 'guardian_request' => $pending ? self::out($pending) : null, 'terms_version' => self::TERMS_VERSION, 'kinds' => self::KINDS,
-            'can_design' => self::canDesign($s), 'template' => self::template(), 'presets' => self::BG_PRESETS];
+            'kind' => $s['kind'], 'can_design' => self::canDesign($s), 'template' => self::template(), 'presets' => self::BG_PRESETS];
     }
 
-    /** A Student Collaboration request approved by CRDC: needed before a studio can be opened. */
-    private static function approved(string $uid): bool
+    /** student | artist | null: only an active collaborator account has a studio. */
+    private static function kindOf(): ?string
     {
-        return (bool) Db::value("SELECT COUNT(*) FROM collaboration_requests WHERE user_id = ? AND kind = 'student' AND status = 'approved'", [$uid]);
+        $a = Collab::of(Ctx::uid());
+        return $a && $a['status'] === 'active' ? $a['kind'] : null;
+    }
+
+    /** The link of the onboarding email proved the address, and artist collaborators get a code at every sign-in. */
+    private static function needsCode(): bool
+    {
+        return self::kindOf() === 'student' && !Db::value("SELECT 1 FROM collab_accounts WHERE user_id = ? AND kind = 'student' AND setup_used_at IS NOT NULL", [Ctx::uid()]);
+    }
+
+    /** What the accepted application already says, so that nobody types it twice. */
+    private static function start(): array
+    {
+        $a = Collab::of(Ctx::uid());
+        $d = self::json(Db::value("SELECT details FROM collaboration_requests WHERE user_id = ? AND kind = ? AND status = 'approved' ORDER BY decided_at DESC LIMIT 1", [Ctx::uid(), $a['kind']]) ?: null);
+        return ['display_name' => $a['name'], 'birth_date' => $d['birth_date'] ?? null, 'institution' => $d['college'] ?? null, 'programme' => $d['course'] ?? null, 'city' => $d['city'] ?? null, 'country' => $d['country'] ?? null, 'bio' => $d['biography'] ?? null];
     }
 
     private static function mustBeApproved(): void
     {
-        if (!self::approved(Ctx::uid())) self::raise('MY STUDIO opens after CRDC approves your Student Collaboration request. Send one from “Collaborate with CRDC” in your account.', 403);
+        if (!self::kindOf()) self::raise('MY STUDIO is for student collaborators and artist collaborators. It opens when CRDC has accepted your application and created your collaborator account.', 403);
     }
 
     /** Whether the account menu shows MY STUDIO: an approved student, or a student who already has a studio. */
     private static function access(): array
     {
         Ctx::requireUser();
-        if (Ctx::isStaff()) return ['studio' => false];
-        return ['studio' => self::profile(Ctx::uid()) !== null || self::approved(Ctx::uid())];
+        return ['studio' => self::kindOf() !== null, 'kind' => self::kindOf(), 'suspended' => (Collab::of(Ctx::uid())['status'] ?? '') === 'suspended'];
     }
 
     private static function sendCode(): array
     {
         $u = Ctx::requireUser();
-        if (Ctx::isStaff()) self::raise('Staff accounts cannot enrol as students', 403);
         self::mustBeApproved();
         if (self::profile(Ctx::uid())) self::raise('You are already enrolled', 409);
         Auth::throttlePublic('student-code:' . Ctx::uid(), 5, 3600);
@@ -409,15 +436,17 @@ final class Students
     private static function enrol(array $b): array
     {
         $u = Ctx::requireUser();
-        if (Ctx::isStaff()) self::raise('Staff accounts cannot enrol as students', 403);
         self::mustBeApproved();
+        $artist = self::kindOf() === 'artist';
+        $needsCode = self::needsCode();
         foreach (['accept_terms' => 'the student terms', 'accept_privacy' => 'the privacy policy', 'accept_licence' => 'the licence to show your work'] as $k => $what) {
             if (($b[$k] ?? false) !== true) self::raise("Please accept $what");
         }
         $name = self::text($b['display_name'] ?? null, 120, true, 'Your name');
         $birth = (string) ($b['birth_date'] ?? '');
         $d = \DateTimeImmutable::createFromFormat('!Y-m-d', $birth);
-        if (!$d || $d->format('Y-m-d') !== $birth || $d > new \DateTimeImmutable('today') || (int) $d->format('Y') < 1900) self::raise('Enter your date of birth');
+        if ($artist) $birth = null;
+        elseif (!$d || $d->format('Y-m-d') !== $birth || $d > new \DateTimeImmutable('today') || (int) $d->format('Y') < 1900) self::raise('Enter your date of birth');
         $age = self::age($birth);
         if ($age < self::MIN_AGE) self::raise('Students must be 13 or older to open an account.', 403);
         $minor = $age < self::ADULT;
@@ -429,16 +458,16 @@ final class Students
             if ($gEmail === strtolower((string) $u['email'])) self::raise('Your parent or guardian needs their own email address, not yours');
         }
         $code = preg_replace('/\D/', '', (string) ($b['code'] ?? ''));
-        $out = Db::tx(function () use ($u, $b, $name, $birth, $minor, $gEmail, $gName, $code) {
+        $out = Db::tx(function () use ($u, $b, $name, $birth, $minor, $gEmail, $gName, $code, $artist, $needsCode) {
             if (self::profile(Ctx::uid(), true)) self::raise('You are already enrolled', 409);
-            $c = Db::one("SELECT * FROM student_codes WHERE user_id = ? AND purpose = 'email' AND status = 'pending' ORDER BY created_at DESC LIMIT 1 FOR UPDATE", [Ctx::uid()]);
-            if (!$c || strtotime($c['expires_at'] . ' UTC') < time()) self::raise('Your code has expired. Send a new one.');
-            if ((int) $c['attempts'] >= 5) self::raise('Too many wrong codes. Send a new one.', 429);
-            if (!hash_equals($c['code_hash'], self::hash(Ctx::uid() . '|' . $code))) {
+            $c = !$needsCode ? null : Db::one("SELECT * FROM student_codes WHERE user_id = ? AND purpose = 'email' AND status = 'pending' ORDER BY created_at DESC LIMIT 1 FOR UPDATE", [Ctx::uid()]);
+            if ($needsCode && (!$c || strtotime($c['expires_at'] . ' UTC') < time())) self::raise('Your code has expired. Send a new one.');
+            if ($c && (int) $c['attempts'] >= 5) self::raise('Too many wrong codes. Send a new one.', 429);
+            if ($c && !hash_equals($c['code_hash'], self::hash(Ctx::uid() . '|' . $code))) {
                 Db::run('UPDATE student_codes SET attempts = attempts + 1 WHERE id = ?', [$c['id']]);
                 self::raise('That code is not right. Check the email and try again.');
             }
-            Db::run("UPDATE student_codes SET status = 'used', decided_at = UTC_TIMESTAMP(6) WHERE id = ?", [$c['id']]);
+            if ($c) Db::run("UPDATE student_codes SET status = 'used', decided_at = UTC_TIMESTAMP(6) WHERE id = ?", [$c['id']]);
             $row = [
                 'user_id' => Ctx::uid(), 'slug' => self::slugFor('student_profiles', $name), 'display_name' => $name, 'birth_date' => $birth,
                 'institution' => self::text($b['institution'] ?? null, 200), 'programme' => self::text($b['programme'] ?? null, 200),
@@ -452,12 +481,13 @@ final class Students
                      VALUES (?, ?, ?, ?, ?, ?, ?, ?, \'[]\', \'[]\', ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))', [
                 $row['user_id'], $row['slug'], $row['display_name'], $row['birth_date'], $row['institution'], $row['programme'], $row['city'], $row['country'],
                 $row['show_institution'], $row['show_city'], $row['status'], $row['publish_mode'], $row['guardian_name'], $row['guardian_email'], $row['terms_version']]);
+            Db::run('UPDATE student_profiles SET kind = ?, bio = ? WHERE user_id = ?', [$artist ? 'artist' : 'student', self::text($b['bio'] ?? null, 2000), Ctx::uid()]);
             if ($minor) self::sendGuardianLink($row, (string) $u['email']);
             return $row;
         });
         Activity::log(['action' => 'student.enrol', 'section' => 'students', 'entity' => 'student_profiles', 'entity_id' => Ctx::uid(), 'status' => $out['status'],
             'detail' => ['student' => $name, 'minor' => $minor, 'terms' => self::TERMS_VERSION]]);
-        self::notifyModerators('New student: ' . $name, $minor ? 'Waiting for a parent or guardian to approve.' : 'Their studio is open.', 'admin/students.html');
+        self::notifyModerators(($artist ? 'New artist studio: ' : 'New student: ') . $name, $minor ? 'Waiting for a parent or guardian to approve.' : 'Their studio is open.', 'admin/students.html');
         return self::me();
     }
 
@@ -485,8 +515,9 @@ final class Students
     {
         Ctx::requireUser();
         $s = self::profile(Ctx::uid());
-        if (!$s) self::raise('Open your student studio first', 403);
-        if ($s['status'] === 'suspended') self::raise('Your student account is suspended. Contact CRDC if you have questions.', 403);
+        if (!$s) self::raise('Open your studio first', 403);
+        if (!self::kindOf()) self::raise('Your collaborator account is not active. Contact CRDC if you have questions.', 403);
+        if ($s['status'] === 'suspended') self::raise('Your collaborator account is suspended. Contact CRDC if you have questions.', 403);
         if ($mustBeActive && $s['status'] !== 'active') self::raise('Your parent or guardian needs to approve your account first', 403);
         return $s;
     }
@@ -598,6 +629,14 @@ final class Students
             }
             $row['media'] = $m;
         }
+        foreach (['medium' => 200, 'materials' => 1000, 'concept' => 5000, 'project' => 500] as $k => $n) if (array_key_exists($k, $d)) $row[$k] = self::text($d[$k], $n);
+        if (array_key_exists('files', $d)) {
+            $row['files'] = [];
+            foreach (is_array($d['files']) ? $d['files'] : [] as $x) {
+                if (is_array($x) && !empty($x['src'])) $row['files'][] = self::file($x, $uid);
+                if (count($row['files']) > 8) self::raise('At most 8 videos and documents per work');
+            }
+        }
         if (array_key_exists('tags', $d)) $row['tags'] = self::list($d['tags'], 12, 40);
         // Homepage post design. $design: true = the student may design it (18+), false = not (under 18:
         // anything sent is ignored, CRDC's template is used), null = CRDC staff correcting it.
@@ -612,6 +651,18 @@ final class Students
         return $row;
     }
 
+    /** A video or a PDF of this person's own folder, checked by its content. */
+    private static function file(array $x, string $uid): array
+    {
+        $path = (string) preg_replace('#^.*?/storage/v1/object/public/media/#', '', (string) $x['src']);
+        if (!preg_match('#^students/' . preg_quote($uid, '#') . '/[A-Za-z0-9._-]+\.(pdf|mp4|webm|mov)$#i', $path, $m)) self::raise('Use files uploaded from your studio');
+        $f = Storage::localPath('media', $path);
+        $mime = is_file($f) ? (string) (new \finfo(FILEINFO_MIME_TYPE))->file($f) : '';
+        $kind = strtolower($m[1]) === 'pdf' ? 'pdf' : 'video';
+        if ($kind === 'pdf' ? $mime !== 'application/pdf' : !str_starts_with($mime, 'video/')) self::raise('“' . (self::text($x['name'] ?? null, 200) ?? 'This file') . '” is not a PDF or a video that can be opened');
+        return ['src' => Storage::publicUrlFor($path), 'name' => self::text($x['name'] ?? null, 200) ?? basename($path), 'caption' => self::text($x['caption'] ?? null, 300) ?? '', 'kind' => $kind, 'size' => (int) filesize($f)];
+    }
+
     private static function savePost(array $b): array
     {
         $s = self::student(false);   // students waiting for their guardian can already prepare drafts
@@ -621,7 +672,7 @@ final class Students
             if ($id === '') {
                 $n = (int) Db::value('SELECT COUNT(*) FROM student_posts WHERE student_id = ?', [Ctx::uid()]);
                 if ($n >= 200) self::raise('You have reached 200 works. Delete old drafts first.');
-                $row = self::postFields($d, Ctx::uid(), null, self::canDesign($s)) + ['kind' => 'artwork', 'media' => [], 'tags' => []];
+                $row = self::postFields($d, Ctx::uid(), null, self::canDesign($s)) + ['kind' => 'artwork', 'media' => [], 'tags' => [], 'files' => []];
                 $row += ['id' => Db::uuid(), 'student_id' => Ctx::uid(), 'slug' => self::slugFor('student_posts', $s['display_name'] . ' ' . $row['title']), 'status' => 'draft'];
                 Db::insertRow('student_posts', $row);
                 $p = self::post($row['id']);
@@ -633,8 +684,9 @@ final class Students
             if (!in_array($p['status'], self::EDITABLE, true)) self::raise('CRDC has ' . ($p['status'] === 'archived' ? 'archived' : 'put on hold') . ' this work, so it cannot be changed now. Contact CRDC if you have questions.', 409);
             $ch = self::postFields($d, Ctx::uid(), $p, self::canDesign($s));
             $note = null;
-            // Changing published work: in "approval" mode it goes back to draft until CRDC approves it again.
-            if ($p['status'] === 'published' && $s['publish_mode'] !== 'direct') { $ch['status'] = 'draft'; $note = 'Taken off the website until it is approved again.'; }
+            // Changing published work: it goes back to draft until the administrator approves it again.
+            if ($p['status'] === 'approved') { $ch['status'] = 'draft'; $note = 'The changed version needs approval again.'; }
+            if ($p['status'] === 'published') { $ch['status'] = 'draft'; $note = 'Taken off the website until it is approved again.'; }
             if ($p['status'] === 'submitted') { $ch['status'] = 'draft'; $note = 'Changed after submitting: submit it again when it is ready.'; }
             if ($ch) Db::updateRow('student_posts', 'id', $id, $ch);
             $p = self::post($id);
@@ -654,20 +706,18 @@ final class Students
             $p = self::post($id, true);
             if (!$p || $p['student_id'] !== Ctx::uid()) self::raise('That work was not found', 404);
             if (!in_array($p['status'], ['draft', 'changes_requested', 'rejected'], true)) self::raise('This work is already ' . ($p['status'] === 'submitted' ? 'waiting for approval' : $p['status']), 409);
-            if (!$p['cover'] && !$p['media'] && !$p['body'] && !$p['summary']) self::raise('Add a picture or some text before submitting');
-            $direct = $s['publish_mode'] === 'direct';
-            $status = $direct ? 'published' : 'submitted';
-            Db::run('UPDATE student_posts SET status = ?, submitted_at = UTC_TIMESTAMP(6), published_at = ' . ($direct ? 'UTC_TIMESTAMP(6)' : 'published_at') . ', admin_feedback = NULL WHERE id = ?', [$status, $id]);
+            if (!$p['cover'] && !$p['media'] && !$p['body'] && !$p['summary'] && !self::json($p['files'])) self::raise('Add a picture or some text before submitting');
+            Db::run("UPDATE student_posts SET status = 'submitted', submitted_at = UTC_TIMESTAMP(6), admin_feedback = NULL WHERE id = ?", [$id]);
             $p = self::post($id);
-            self::keep($id, $direct ? 'publish' : 'submit', $status, $p);
+            self::keep($id, 'submit', 'submitted', $p);
             return $p;
         });
-        Activity::log(['action' => $out['status'] === 'published' ? 'student.publish_direct' : 'student.submit', 'section' => 'students', 'entity' => 'student_posts', 'entity_id' => $id,
+        Activity::log(['action' => 'student.submit', 'section' => 'students', 'entity' => 'student_posts', 'entity_id' => $id,
             'status' => $out['status'], 'detail' => ['title' => $out['title'], 'mode' => $s['publish_mode']]]);
-        if ($out['status'] === 'submitted') {
-            self::notifyModerators('Student work to review: ' . $out['title'], $s['display_name'] . ' submitted work for approval.', 'admin/students.html?tab=review');
-            Notify::approval('student.submitted', 'Student work waiting for your approval: ' . $out['title'], [['Student', $s['display_name']], ['Work', $out['title']]], [], 'admin/students.html?tab=review', 'Open the work', 'student_posts', $id);
-        }
+        $who = $s['kind'] === 'artist' ? 'Artist collaborator' : 'Student collaborator';
+        self::notifyModerators($who . ', work to review: ' . $out['title'], $s['display_name'] . ' submitted work for approval.', 'admin/students.html?tab=review');
+        Notify::approval('student.submitted', 'Work waiting for your approval: ' . $out['title'], [[$who, $s['display_name']], ['Work', $out['title']], ['Post ID', self::code($out['no'])]], [], 'admin/students.html?tab=review', 'Open the work', 'student_posts', $id);
+        Ctx::asService(fn() => Hooks::notify(Ctx::uid(), 'Submitted for approval: “' . $out['title'] . '”', self::code($out['no']) . '. CRDC will review it and write to you.', Collab::HOME . '#posts'));
         return ['post' => self::out($out)];
     }
 
@@ -677,7 +727,7 @@ final class Students
         $out = Db::tx(function () use ($id) {
             $p = self::post($id, true);
             if (!$p || $p['student_id'] !== Ctx::uid()) self::raise('That work was not found', 404);
-            if (!in_array($p['status'], ['submitted', 'published'], true)) self::raise('Only submitted or published work can be withdrawn', 409);
+            if (!in_array($p['status'], ['submitted', 'approved', 'published'], true)) self::raise('Only submitted, approved or published work can be withdrawn', 409);
             Db::run("UPDATE student_posts SET status = 'draft' WHERE id = ?", [$id]);
             $p = self::post($id);
             self::keep($id, 'withdraw', 'draft', $p);
@@ -704,10 +754,10 @@ final class Students
         $p = self::post($id);
         $staff = Ctx::can('students.view');
         if (!$p || ($p['student_id'] !== Ctx::uid() && !$staff)) self::raise('That work was not found', 404);
-        $rows = Db::all('SELECT h.action, h.status, h.data, h.note, h.created_at, h.actor_id, pr.full_name FROM student_post_history h LEFT JOIN profiles pr ON pr.id = h.actor_id
+        $rows = Db::all('SELECT h.no, h.action, h.status, h.data, h.note, h.created_at, h.actor_id, pr.full_name FROM student_post_history h LEFT JOIN profiles pr ON pr.id = h.actor_id
             WHERE h.post_id = ? ORDER BY h.created_at DESC LIMIT 200', [$id]);
-        return ['history' => array_map(fn($r) => ['action' => $r['action'], 'status' => $r['status'], 'note' => $r['note'], 'at' => Db::isoOut($r['created_at']),
-            'by' => $r['actor_id'] === $p['student_id'] ? 'Student' : ($r['actor_id'] ? ($staff ? ($r['full_name'] ?: 'CRDC') : 'CRDC') : 'Guardian / system'),
+        return ['history' => array_map(fn($r) => ['code' => self::code($r['no'], 'APV'), 'action' => $r['action'], 'status' => $r['status'], 'note' => $r['note'], 'at' => Db::isoOut($r['created_at']),
+            'by' => $r['actor_id'] === $p['student_id'] ? ($staff ? ($r['full_name'] ?: 'Collaborator') : 'You') : ($r['actor_id'] ? ($staff ? ($r['full_name'] ?: 'CRDC') : 'CRDC') : 'Guardian / system'),
             'data' => self::json($r['data'])], $rows)];
     }
 
@@ -727,13 +777,13 @@ final class Students
     private static function staffView(array $s): array
     {
         $age = self::age($s['birth_date']);
-        $o = ['user_id' => $s['user_id'], 'slug' => $s['slug'], 'display_name' => $s['display_name'], 'institution' => $s['institution'], 'programme' => $s['programme'],
+        $o = ['user_id' => $s['user_id'], 'kind' => $s['kind'], 'slug' => $s['slug'], 'display_name' => $s['display_name'], 'institution' => $s['institution'], 'programme' => $s['programme'],
             'city' => $s['city'], 'country' => $s['country'], 'bio' => $s['bio'], 'photo' => $s['photo'], 'disciplines' => self::json($s['disciplines']), 'links' => self::json($s['links']),
             'show_institution' => (bool) $s['show_institution'], 'show_city' => (bool) $s['show_city'], 'status' => $s['status'], 'publish_mode' => $s['publish_mode'],
-            'age_group' => $age < self::ADULT ? '13–17' : '18+', 'terms_version' => $s['terms_version'], 'suspended_reason' => $s['suspended_reason'],
+            'age_group' => $s['birth_date'] === null ? null : ($age < self::ADULT ? '13–17' : '18+'), 'terms_version' => $s['terms_version'], 'suspended_reason' => $s['suspended_reason'],
             'created_at' => Db::isoOut($s['created_at'])];
         // Personal details of students (and of minors' guardians) are for the administrator only.
-        if (Ctx::isAdmin()) $o += ['email' => $s['email'] ?? null, 'age' => $age, 'guardian_name' => $s['guardian_name'], 'guardian_email' => $s['guardian_email']];
+        if (Ctx::isAdmin()) $o += ['email' => $s['email'] ?? null, 'age' => $s['birth_date'] === null ? null : $age, 'guardian_name' => $s['guardian_name'], 'guardian_email' => $s['guardian_email']];
         foreach (['published', 'submitted', 'total'] as $k) if (isset($s[$k])) $o["posts_$k"] = (int) $s[$k];
         return $o;
     }
@@ -756,8 +806,9 @@ final class Students
         self::needs('students.view');
         $where = ["p.status <> 'draft'"]; $args = [];   // drafts stay private to the student
         if (!empty($b['status']) && is_string($b['status'])) { $where[] = 'p.status = ?'; $args[] = $b['status']; }
+        if (in_array($b['who'] ?? null, ['student', 'artist'], true)) { $where[] = 's.kind = ?'; $args[] = $b['who']; }
         if (!empty($b['student_id']) && Db::isUuid($b['student_id'])) { $where[] = 'p.student_id = ?'; $args[] = $b['student_id']; }
-        $rows = Db::all('SELECT p.id, p.slug, p.title, p.kind, p.discipline, p.summary, p.cover, p.status, p.admin_feedback, p.submitted_at, p.published_at, p.updated_at,
+        $rows = Db::all('SELECT p.id, p.no, p.slug, p.title, p.kind, s.kind AS who, p.discipline, p.summary, p.cover, p.status, p.admin_feedback, p.submitted_at, p.published_at, p.updated_at,
                 s.display_name, s.slug AS student_slug, s.user_id AS student_id, s.publish_mode, s.status AS student_status
             FROM student_posts p JOIN student_profiles s ON s.user_id = p.student_id WHERE ' . implode(' AND ', $where) . ' ORDER BY COALESCE(p.submitted_at, p.updated_at) DESC LIMIT 500', $args);
         return ['posts' => array_map([self::class, 'out'], $rows)];
@@ -774,43 +825,51 @@ final class Students
 
     private const DECISIONS = [
         // decision => [permission, from statuses, to status]
-        'approve' => ['students.moderate', ['submitted', 'changes_requested', 'rejected'], 'published'],
-        'request_changes' => ['students.moderate', ['submitted', 'published'], 'changes_requested'],
+        // null: the administrator only. Staff who moderate can comment, ask for changes and reject.
+        'approve' => [null, ['submitted', 'changes_requested', 'rejected'], 'published'],
+        'approve_draft' => [null, ['submitted', 'changes_requested', 'rejected'], 'approved'],
+        'publish' => [null, ['approved'], 'published'],
+        'unpublish' => [null, ['published'], 'approved'],
+        'comment' => ['students.moderate', ['submitted', 'changes_requested', 'rejected', 'approved', 'published', 'held', 'hidden'], ''],
+        'request_changes' => ['students.moderate', ['submitted', 'approved', 'published'], 'changes_requested'],
         'reject' => ['students.moderate', ['submitted', 'changes_requested'], 'rejected'],
         'hide' => ['students.hide', ['published', 'held'], 'hidden'],
         'hold' => ['students.hide', ['published', 'submitted', 'hidden'], 'held'],
         'archive' => ['students.hide', ['published', 'hidden', 'held', 'rejected'], 'archived'],
-        'restore' => ['students.hide', ['hidden', 'held', 'archived'], 'published'],
+        'restore' => [null, ['hidden', 'held', 'archived'], 'published'],
     ];
 
     private static function moderate(string $id, string $decision, mixed $feedback): array
     {
         $rule = self::DECISIONS[$decision] ?? self::raise('Unknown decision');
-        self::needs($rule[0]);
+        if ($rule[0] === null) self::adminOnly('approve and publish work');
+        else self::needs($rule[0]);
         $fb = self::text($feedback, 1000);
-        if (in_array($decision, ['request_changes', 'reject'], true) && $fb === null) self::raise('Tell the student what to change or why');
+        if (in_array($decision, ['request_changes', 'reject', 'comment'], true) && $fb === null) self::raise($decision === 'comment' ? 'Write the comment first' : 'Tell them what to change or why');
         $out = Db::tx(function () use ($id, $decision, $rule, $fb) {
             $p = self::post($id, true);
             if (!$p || $p['status'] === 'draft') self::raise('That work was not found', 404);
             if (!in_array($p['status'], $rule[1], true)) self::raise("This work is {$p['status']}: it cannot be changed that way", 409);
-            $to = $rule[2];
-            $pub = $decision === 'approve' || ($to === 'published' && !$p['published_at']) ? ', published_at = UTC_TIMESTAMP(6)' : '';
+            $to = $rule[2] ?: $p['status'];
+            if ($decision === 'request_changes' && $p['status'] === 'published' && !Ctx::isAdmin()) self::raise('Only the administrator can take work off the website for changes. You can put it on hold if you have that permission.', 403);
+            $pub = $decision === 'approve' || $decision === 'publish' || ($to === 'published' && !$p['published_at']) ? ', published_at = UTC_TIMESTAMP(6)' : '';
             Db::run("UPDATE student_posts SET status = ?, admin_feedback = ?, moderated_by = ?$pub WHERE id = ?", [$to, $fb, Ctx::uid(), $id]);
             $p2 = self::post($id);
-            self::keep($id, $decision, $to, $p2, $fb);
-            return ['old' => $p, 'new' => $p2];
+            $code = self::keep($id, $decision, $to, $p2, $fb);
+            if (in_array($decision, ['approve', 'approve_draft'], true)) Db::run('UPDATE student_posts SET approved_at = UTC_TIMESTAMP(6), approval = ? WHERE id = ?', [$code, $id]);
+            return ['old' => $p, 'new' => self::post($id), 'code' => $code];
         });
         $p = $out['new'];
         Activity::log(['action' => 'student.' . $decision, 'section' => 'students', 'entity' => 'student_posts', 'entity_id' => $id,
-            'old' => ['status' => $out['old']['status']], 'new' => ['status' => $p['status']], 'status' => $p['status'], 'detail' => ['title' => $p['title'], 'feedback' => $fb]]);
-        $label = ['approve' => 'is now published', 'request_changes' => 'needs some changes', 'reject' => 'was not approved', 'hide' => 'was hidden from the website',
+            'old' => ['status' => $out['old']['status']], 'new' => ['status' => $p['status']], 'status' => $p['status'], 'detail' => ['title' => $p['title'], 'feedback' => $fb, 'reference' => $out['code']]]);
+        $label = ['approve' => 'is approved and now published', 'approve_draft' => 'is approved. CRDC will publish it later', 'publish' => 'is now published', 'unpublish' => 'was taken off the website for now', 'comment' => 'has a comment from CRDC', 'request_changes' => 'needs some changes', 'reject' => 'was not approved', 'hide' => 'was hidden from the website',
             'hold' => 'was put on hold', 'archive' => 'was archived', 'restore' => 'is back on the website'][$decision];
-        Ctx::asService(fn() => Hooks::notify($p['student_id'], '“' . $p['title'] . '” ' . $label, $fb, 'customer/studio.html'));
+        Ctx::asService(fn() => Hooks::notify($p['student_id'], '“' . $p['title'] . '” ' . $label, $fb, Collab::HOME . '#posts'));
         $email = Db::value('SELECT email FROM users WHERE id = ?', [$p['student_id']]);
         Mail::about('student.post');
         if ($email) Mail::send($email, 'Your work “' . $p['title'] . '” ' . $label,
             '<p>Your work <strong>' . Mail::esc($p['title']) . '</strong> ' . Mail::esc($label) . '.</p>' . ($fb ? '<p><em>' . nl2br(Mail::esc($fb)) . '</em></p>' : '')
-            . Mail::button(Mail::siteUrl('customer/studio.html'), 'Open MY STUDIO'));
+            . '<p>Reference: ' . $out['code'] . ', ' . self::code($p['no']) . '</p>' . Mail::button(Mail::siteUrl(Collab::HOME . '#posts'), 'Open MY STUDIO'));
         return ['post' => self::out($p)];
     }
 
@@ -866,15 +925,22 @@ final class Students
     private static function setMode(string $uid, string $mode): array
     {
         self::adminOnly('change a student’s publishing mode');
-        if (!in_array($mode, self::MODES, true)) self::raise('Choose approval, direct or restricted');
+        if (!in_array($mode, self::MODES, true)) self::raise('Choose approval or restricted');
         return self::changeStudent($uid, ['publish_mode' => $mode], 'student.mode');
+    }
+
+    /** The collaborator account was suspended or opened again (Collab.php): the studio follows. */
+    public static function hold(string $uid, bool $on, string $why): void
+    {
+        if ($on) Db::run("UPDATE student_profiles SET status = 'suspended', suspended_reason = ?, suspended_at = UTC_TIMESTAMP(6) WHERE user_id = ? AND status <> 'suspended'", [$why, $uid]);
+        elseif (($s = self::profile($uid)) && $s['status'] === 'suspended') self::reactivate($uid);
     }
 
     private static function suspend(string $uid, mixed $reason): array
     {
         self::adminOnly('suspend student accounts');
         $out = self::changeStudent($uid, ['status' => 'suspended', 'suspended_reason' => self::text($reason, 500), 'suspended_at' => Db::now()], 'student.suspend');
-        Ctx::asService(fn() => Hooks::notify($uid, 'Your student account was suspended', self::text($reason, 500), 'customer/studio.html'));
+        Ctx::asService(fn() => Hooks::notify($uid, 'Your student account was suspended', self::text($reason, 500), Collab::HOME . '#posts'));
         return $out;
     }
 
@@ -906,8 +972,8 @@ final class Students
     public static function mayUpload(string $name): bool
     {
         $uid = Ctx::uid();
-        if (!$uid || !preg_match('#^students/' . preg_quote($uid, '#') . '/[A-Za-z0-9._-]+\.(jpe?g|png|webp|gif)$#i', $name)) return false;
+        if (!$uid || !preg_match('#^students/' . preg_quote($uid, '#') . '/[A-Za-z0-9._-]+\.(jpe?g|png|webp|gif|pdf|mp4|webm|mov)$#i', $name)) return false;
         $st = Db::value('SELECT status FROM student_profiles WHERE user_id = ?', [$uid]);
-        return $st === 'active' || $st === 'pending_guardian';
+        return ($st === 'active' || $st === 'pending_guardian') && self::kindOf() !== null;
     }
 }

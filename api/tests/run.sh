@@ -37,6 +37,7 @@ for spec in "crdc-api-test-mariadb mariadb 33091" "crdc-api-test-mysql mysql 330
   'test_state_file' => '$W/razorpay.json',
   'ai' => ['api_key' => 'sk-test', 'image_model' => 'gpt-image-2', 'monthly_limit' => 3],
   'anthropic' => ['api_key' => 'sk-ant-test', 'monthly_limit' => 2],
+  'daily' => ['api_key' => 'test-key'],
 ];
 PHP
   CRDC_CONFIG="$W/config.php" php "$ROOT/api/setup.php" > "$W/setup0.out" || { cat "$W/setup0.out"; exit 1; }   # upgrades: new columns and tables

@@ -1080,7 +1080,7 @@ const yearsAgo = (y, extraDays = 0) => { const d = new Date(); d.setFullYear(d.g
 const terms = { accept_terms: true, accept_privacy: true, accept_licence: true };
 // MY STUDIO opens only after CRDC approves a Student Collaboration request (the full request flow is tested further on)
 let approvals = 0;
-const approveStudent = (uid) => mysql(`INSERT INTO collaboration_requests (id, code, user_id, kind, status, statement, links, files, decided_at) VALUES (UUID(), 'CRDC-C-T-${++approvals}', '${uid}', 'student', 'approved', 'Test approval for the student steps.', '[]', '[]', UTC_TIMESTAMP(6))`);
+const approveStudent = (uid) => mysql(`INSERT INTO collaboration_requests (id, code, user_id, kind, status, stage, statement, links, files, decided_at) VALUES (UUID(), 'CRDC-C-T-${++approvals}', '${uid}', 'student', 'approved', 'account_created', 'Test approval for the student steps.', '[]', '[]', UTC_TIMESTAMP(6)); INSERT INTO collab_accounts (id, user_id, request_id, kind, code, name) SELECT UUID(), user_id, id, 'student', CONCAT('CRDC-SCL-T', ${approvals}), 'Test student' FROM collaboration_requests WHERE code = 'CRDC-C-T-${approvals}'`);
 
 await step('students: email code, terms and age are checked before a studio opens', async () => {
   samId = ok(await sam.auth.signUp({ email: 'sam@example.com', password: pw, options: reg('Sam') })).user.id;
@@ -1092,7 +1092,7 @@ await step('students: email code, terms and age are checked before a studio open
   await mysql(`INSERT INTO collaboration_requests (id, code, user_id, kind, status, statement, links, files) VALUES (UUID(), 'CRDC-C-T-P', '${samId}', 'student', 'submitted', 'Pending request for the student steps.', '[]', '[]')`);
   await denied(stu(sam, { action: 'send_code' }), 'a pending request is not enough');
   assert.equal(ok(await stu(sam, { action: 'access' })).studio, false, 'no MY STUDIO while the request is pending');
-  await mysql("UPDATE collaboration_requests SET status = 'rejected' WHERE code = 'CRDC-C-T-P'");
+  await mysql("UPDATE collaboration_requests SET status = 'rejected', stage = 'declined' WHERE code = 'CRDC-C-T-P'");
   await denied(stu(sam, { action: 'send_code' }), 'nor a rejected one');
   await approveStudent(samId);
   assert.equal(ok(await stu(sam, { action: 'access' })).studio, true, 'MY STUDIO after approval');
@@ -1169,14 +1169,18 @@ await step('students: approval mode (A): CRDC approves; private work and picture
   ok(await stu(nina, { action: 'moderate', id: samPost.id, decision: 'request_changes', feedback: 'Add the size.' }));
   ok(await stu(sam, { action: 'save_post', id: samPost.id, data: { summary: 'Ochre on gesso, 30 × 40 cm' } }));
   ok(await stu(sam, { action: 'submit', id: samPost.id }));
-  ok(await stu(nina, { action: 'moderate', id: samPost.id, decision: 'approve' }));
+  await denied(stu(nina, { action: 'moderate', id: samPost.id, decision: 'approve' }), 'only the administrator approves');
+  ok(await stu(nina, { action: 'moderate', id: samPost.id, decision: 'comment', feedback: 'Looks good.' }));
+  assert.equal(ok(await stu(boss, { action: 'moderate', id: samPost.id, decision: 'approve_draft' })).post.status, 'approved');
+  assert.equal(ok(await stu(anon, { action: 'public_list' })).total, 0, 'approved is not yet published');
+  ok(await stu(boss, { action: 'moderate', id: samPost.id, decision: 'publish' }));
   const pub = ok(await stu(anon, { action: 'public_list' }));
   assert.equal(pub.total, 1); assert.equal(pub.posts[0].student.institution, 'Govt. Art College');
   assert.ok(!('birth_date' in pub.posts[0].student) && !('user_id' in pub.posts[0].student) && !('id' in pub.posts[0]));
   assert.deepEqual(pub.filters.disciplines, ['Painting']);
   assert.equal(ok(await stu(anon, { action: 'public_post', slug: pub.posts[0].slug })).post.title, 'Pigment Field');
   const hist = ok(await stu(sam, { action: 'history', id: samPost.id })).history;
-  assert.deepEqual(hist.map((h) => h.action).slice(0, 4), ['approve', 'submit', 'edit', 'request_changes']);
+  assert.deepEqual(hist.map((h) => h.action).slice(0, 4), ['publish', 'approve_draft', 'comment', 'submit']);
   // Editing published work in approval mode takes it off the site until approved again.
   const e = ok(await stu(sam, { action: 'save_post', id: samPost.id, data: { title: 'Pigment Field I' } }));
   assert.equal(e.post.status, 'draft'); assert.ok(e.note);
@@ -1184,11 +1188,12 @@ await step('students: approval mode (A): CRDC approves; private work and picture
   ok(await stu(sam, { action: 'submit', id: samPost.id })); ok(await stu(boss, { action: 'moderate', id: samPost.id, decision: 'approve' }));
 });
 
-await step('students: direct (B) and restricted (C) modes, hide/hold, suspend; administrator-only rules', async () => {
-  await denied(stu(nina, { action: 'set_mode', user_id: miaId, mode: 'direct' }), 'modes are administrator-only');
-  ok(await stu(boss, { action: 'set_mode', user_id: miaId, mode: 'direct' }));
+await step('students: no direct publishing, restricted mode, hide/hold, suspend; administrator-only rules', async () => {
+  await denied(stu(nina, { action: 'set_mode', user_id: miaId, mode: 'restricted' }), 'modes are administrator-only');
+  await denied(stu(boss, { action: 'set_mode', user_id: miaId, mode: 'direct' }), 'nobody publishes without approval');
   const p = ok(await stu(mia, { action: 'save_post', data: { title: 'River Sketch', summary: 'Pencil' } })).post;
-  assert.equal(ok(await stu(mia, { action: 'submit', id: p.id })).post.status, 'published', 'direct mode publishes at once');
+  assert.equal(ok(await stu(mia, { action: 'submit', id: p.id })).post.status, 'submitted');
+  ok(await stu(boss, { action: 'moderate', id: p.id, decision: 'approve' }));
   const mp = ok(await stu(anon, { action: 'public_student', slug: 'mia-k' }));
   assert.equal(mp.posts.length, 1); assert.ok(!('city' in mp.student) && !('institution' in mp.student), 'a minor’s city and school stay hidden');
   await denied(stu(nina, { action: 'moderate', id: p.id, decision: 'hide' }), 'hiding needs students.hide');
@@ -1197,7 +1202,8 @@ await step('students: direct (B) and restricted (C) modes, hide/hold, suspend; a
   assert.equal(ok(await stu(anon, { action: 'public_student', slug: 'mia-k' })).posts.length, 0, 'held work leaves the site');
   await denied(stu(mia, { action: 'save_post', id: p.id, data: { title: 'Changed' } }), 'held work is locked');
   await denied(stu(mia, { action: 'delete_post', id: p.id }), 'and cannot be deleted by the student');
-  ok(await stu(nina, { action: 'moderate', id: p.id, decision: 'restore' }));
+  await denied(stu(nina, { action: 'moderate', id: p.id, decision: 'restore' }), 'publishing again is the administrator\'s');
+  ok(await stu(boss, { action: 'moderate', id: p.id, decision: 'restore' }));
   ok(await stu(boss, { action: 'set_mode', user_id: miaId, mode: 'restricted' }));
   const q = ok(await stu(mia, { action: 'save_post', data: { title: 'Private work' } })).post;
   assert.equal((await stu(mia, { action: 'submit', id: q.id })).error?.context?.status, 403, 'restricted: keep work, cannot publish');
@@ -1211,7 +1217,7 @@ await step('students: direct (B) and restricted (C) modes, hide/hold, suspend; a
   await denied(stu(nina, { action: 'admin_delete_post', id: p.id }), 'deleting needs students.delete');
   ok(await stu(boss, { action: 'admin_delete_post', id: p.id }));
   const log = await mysql("SELECT GROUP_CONCAT(DISTINCT action ORDER BY action) FROM audit_log WHERE section = 'students'");
-  for (const a of ['student.enrol', 'student.guardian_approved', 'student.submit', 'student.approve', 'student.publish_direct', 'student.hold', 'student.mode', 'student.suspend', 'student.reactivate', 'student.admin_delete']) {
+  for (const a of ['student.enrol', 'student.guardian_approved', 'student.submit', 'student.approve', 'student.approve_draft', 'student.publish', 'student.comment', 'student.hold', 'student.mode', 'student.suspend', 'student.reactivate', 'student.admin_delete']) {
     assert.ok(log.includes(a), `activity log has ${a}`);
   }
 });
@@ -1230,10 +1236,10 @@ await step('students: homepage card: 18+ design their own, under 18 get CRDC’s
   const pub = ok(await stu(anon, { action: 'public_list' })).posts.find((x) => x.title.startsWith('Pigment'));
   assert.equal(pub.layout.info, 'right'); assert.ok(pub.layout.bg.value.endsWith(`students/${samId}/study.jpg`), 'the published card is the student’s design');
   // Under 18: whatever is sent, the card is CRDC’s template.
-  ok(await stu(boss, { action: 'set_mode', user_id: miaId, mode: 'direct' }));
+  ok(await stu(boss, { action: 'set_mode', user_id: miaId, mode: 'approval' }));
   const m = ok(await stu(mia, { action: 'save_post', data: { title: 'Clay Bird', summary: 'Fired clay', layout: design } })).post;
   assert.equal(m.layout, null, 'a minor’s design is not stored');
-  ok(await stu(mia, { action: 'submit', id: m.id }));
+  ok(await stu(mia, { action: 'submit', id: m.id })); ok(await stu(boss, { action: 'moderate', id: m.id, decision: 'approve' }));
   const tpl = ok(await stu(anon, { action: 'template' }));
   assert.deepEqual(ok(await stu(anon, { action: 'public_student', slug: 'mia-k' })).posts.find((x) => x.title === 'Clay Bird').layout, tpl.template);
   await denied(stu(nina, { action: 'set_template', layout: { bg: { kind: 'preset', value: 'lapis' } } }), 'the template is administrator-only');
@@ -1255,7 +1261,7 @@ await step('students: homepage card: 18+ design their own, under 18 get CRDC’s
 await step('homepage statistics: counted from the database, administrator adjustments, nothing made up', async () => {
   const stats = (c) => c.functions.invoke('stats', { body: {} });
   const s0 = ok(await stats(anon));
-  assert.equal(s0.counts.student_works, +(await mysql("SELECT COUNT(*) FROM student_posts p JOIN student_profiles s ON s.user_id = p.student_id WHERE p.status = 'published' AND s.status = 'active'")));
+  assert.equal(s0.counts.student_works, +(await mysql("SELECT COUNT(*) FROM student_posts p JOIN student_profiles s ON s.user_id = p.student_id WHERE p.status = 'published' AND s.status = 'active' AND s.kind = 'student'")));
   assert.equal(s0.counts.artworks, +(await mysql("SELECT COUNT(*) FROM artworks WHERE status = 'published'")));
   for (const it of s0.items) assert.ok(it.value > 0 && it.label, 'zero counts are not shown');
   assert.ok(!s0.items.some((x) => x.source === 'student_works'), 'only the default numbers until the administrator chooses');
@@ -2442,7 +2448,6 @@ await step('registration details: required on sign-up, checked on the server, ke
   ok(await olive.auth.signInWithOtp({ email: 'olive@example.com' }));
   ok(await olive.auth.verifyOtp({ email: 'olive@example.com', token: await codeFor('olive@example.com', t1), type: 'email' }));
   const oid = (await olive.auth.getUser()).data.user.id;
-  await denied(collab(olive, { action: 'submit', kind: 'student', statement: 'I would like to join the student programme at CRDC, please.' }), 'details first');
   ok(await olive.from('profiles').update({ first_name: 'Olive', middle_name: null, last_name: 'Sen', birth_date: '1985-02-03', phone: '+91 90000 11111', education: 'Postgraduate', discipline: 'Sculpture' }).eq('id', oid));
   assert.equal(ok(await olive.from('profiles').select('full_name').single()).full_name, 'Olive Sen');
 });
@@ -2477,46 +2482,124 @@ await step('invited accounts: a booking for an unregistered email links only aft
 });
 
 let quinn;
-await step('collaboration requests: customers ask, reviewers decide, an approved artist keeps the same account', async () => {
-  await denied(collab(alice, { action: 'list' }), 'customers cannot list requests');
-  await denied(collab(emma, { action: 'submit', kind: 'artist', statement: 'x'.repeat(40) }), 'staff accounts cannot ask');
-  await denied(collab(alice, { action: 'submit', kind: 'artist', statement: 'too short' }), 'a real statement');
-  await denied(collab(alice, { action: 'submit', kind: 'artist', statement: 'I carve marble reliefs and would like to research lime plasters with CRDC.', files: [{ path: `${bobId}/x.jpg`, name: 'x.jpg' }] }), 'only their own files');
-  await denied(collab(alice, { action: 'submit', kind: 'artist', statement: 'I carve marble reliefs and would like to research lime plasters with CRDC.', links: ['javascript:alert(1)'] }), 'only web links');
-  const r = ok(await collab(alice, { action: 'submit', kind: 'artist', statement: 'I carve marble reliefs and would like to research lime plasters with CRDC.', discipline: 'Sculpture', links: [{ label: 'Portfolio', url: 'https://example.org/alice' }] })).request;
-  assert.match(r.code, /^CRDC-C-/);
-  assert.equal(r.status, 'submitted');
-  await denied(collab(alice, { action: 'submit', kind: 'artist', statement: 'A second request while the first is still open, please.' }), 'one open request of a kind');
-  assert.equal(ok(await collab(alice, { action: 'mine' })).requests.length, 1);
-  await mailTo('alice@example.com', /Artist Collaboration request was received/);
-  // A reviewer who is not the administrator can ask for more, but cannot turn an account into a collaborator
+// Files of an application, made here: a real PNG and a small PDF, each a little different
+const PNG1 = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
+const appFile = async (c, uid, slot, name, body = Buffer.concat([PNG1, Buffer.from(name)]), type = 'image/png') => {
+  const path = `${uid}/collab/${Math.random().toString(36).slice(2)}-${name}`; ok(await c.storage.from('uploads').upload(path, body, { contentType: type })); return { slot, path, name };
+};
+const pdfBytes = Buffer.from('%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Type/Pages/Kids[]/Count 0>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF');
+const dayFrom = (months) => { const d = new Date(); d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() + months); return d.toISOString().slice(0, 10); };
+const artistData = { full_name: 'Alice Tester', phone: '+91 90000 22222', city: 'Pune', country: 'India', biography: 'I carve marble.', practice: 'Sculpture', statement: 'I carve marble reliefs and would like to research lime plasters with CRDC.' };
+const studentData = { full_name: 'Sam Tester', phone: '+91 90000 33333', birth_date: '2003-05-06', course: 'Bachelor of Fine Arts', level: 'graduate', duration: '4', admission_date: dayFrom(-20), study: 'studying', college: 'College of Art', university: 'State University', university_address: '1 University Road',
+  city: 'Mumbai', country: 'India', interest: 'Conservation drawing', statement: 'I would like to learn conservation drawing and keep my work in MY STUDIO.' };
+
+await step('applications: eligibility comes from the dates and today, never from the applicant', async () => {
+  const e = async (x) => ok(await collab(alice, { action: 'eligibility', data: { ...studentData, ...x } })).eligibility;
+  assert.equal((await e({})).result, 'eligible', 'still studying');
+  assert.equal((await e({ study: 'completed', completion_date: dayFrom(-23), admission_date: dayFrom(-71) })).result, 'eligible', 'a graduate has two years');
+  assert.equal((await e({ study: 'completed', completion_date: dayFrom(-25), admission_date: dayFrom(-73) })).result, 'ineligible', 'and not more');
+  assert.equal((await e({ level: 'postgraduate', duration: '2', study: 'completed', completion_date: dayFrom(-5), admission_date: dayFrom(-29) })).result, 'eligible', 'a postgraduate has six months');
+  assert.equal((await e({ level: 'postgraduate', duration: '2', study: 'completed', completion_date: dayFrom(-7), admission_date: dayFrom(-31) })).result, 'ineligible');
+  assert.equal((await e({ admission_date: dayFrom(-60) })).result, 'pending', 'longer than the course lasts');
+  assert.equal((await e({ admission_date: dayFrom(3) })).result, 'ineligible', 'not started yet');
+  assert.equal((await e({ study: 'completed', completion_date: dayFrom(3) })).result, 'incomplete', 'completed in the future');
+});
+
+await step('applications: artists apply, are asked for more, interviewed and accepted; the account stays the same one', async () => {
+  await denied(collab(alice, { action: 'list' }), 'applicants cannot list applications');
+  await denied(collab(emma, { action: 'submit', kind: 'artist', data: artistData }), 'staff accounts cannot apply');
+  const photo = await appFile(alice, aliceId, 'photo', 'me.png'); const folio = await appFile(alice, aliceId, 'portfolio', 'folio.pdf', pdfBytes, 'application/pdf');
+  const send = (x = {}) => collab(alice, { action: 'submit', kind: 'artist', data: artistData, files: [photo, folio], links: [{ label: 'Works', url: 'https://example.org/alice' }], ...x });
+  await denied(send({ data: { ...artistData, city: '' } }), 'every required field');
+  await denied(send({ data: { ...artistData, statement: 'too short' } }), 'a real statement');
+  await denied(send({ files: [photo] }), 'a portfolio'); await denied(send({ links: [] }), 'a work sample or a link');
+  await denied(send({ links: ['javascript:alert(1)'] }), 'only web links');
+  await denied(send({ files: [photo, { ...folio, path: `${bobId}/collab/x.pdf` }] }), 'only their own files');
+  await denied(send({ files: [await appFile(alice, aliceId, 'photo', 'fake.png', pdfBytes), folio] }), 'the content of a file is checked, not its name');
+  const r = ok(await send()).request;
+  assert.match(r.code, /^CRDC-C-/); assert.equal(r.stage, 'new'); assert.equal(r.status, 'submitted');
+  await denied(send(), 'one open application of a kind');
+  await mailTo('alice@example.com', /Artist Collaboration application was received/);
+  // Documents of an application: its owner and reviewers, nobody else
+  assert.ok((await bob.storage.from('uploads').createSignedUrl(photo.path, 60)).error, 'not for another visitor');
+  assert.ok((await emma.storage.from('uploads').createSignedUrl(photo.path, 60)).error || (await mysql(`SELECT permissions LIKE '%collaborators.view%' FROM profiles WHERE id = '${emmaId}'`)) === '1', 'not for other staff');
+  ok(await alice.storage.from('uploads').createSignedUrl(photo.path, 60));
+  assert.ok((await alice.storage.from('uploads').upload(photo.path, PNG1, { contentType: 'image/png', upsert: true })).error, 'a sent document cannot be exchanged behind the reviewer\'s back');
+  // A reviewer who is not the administrator can review and ask, but decides nothing final
   quinn = client();
   ok(await manage(boss, { action: 'create', email: 'quinn@example.com', full_name: 'Quinn', staff_type: 'assistant', password: 'quinn initial 12', permissions: ['collaborators.view', 'collaborators.edit'] }));
   await staffSignIn(quinn, 'quinn@example.com', 'quinn initial 12');
   const newRequests = async (c) => ok(await c.functions.invoke('my-access', { body: {} })).collab_requests;
   assert.equal(await newRequests(boss), 1, 'the number in the menu'); assert.equal(await newRequests(quinn), 1); assert.equal(await newRequests(alice), 0, 'never for the applicant');
-  const listed = ok(await collab(quinn, { action: 'list' }));
-  assert.ok(listed.requests.some((x) => x.id === r.id && x.person.email === 'alice@example.com' && x.person.age >= 30));
-  assert.equal(listed.is_admin, false);
-  await denied(collab(quinn, { action: 'decide', id: r.id, decision: 'approve' }), 'only the administrator approves an artist');
-  await denied(collab(quinn, { action: 'decide', id: r.id, decision: 'reject' }), 'a reason is required to decline');
-  ok(await collab(quinn, { action: 'decide', id: r.id, decision: 'more_info', note: 'Please add pictures of two recent works.' }));
-  assert.equal(await newRequests(boss), 0, 'answered');
-  await mailTo('alice@example.com', /more information needed/);
-  const up = ok(await collab(alice, { action: 'submit', kind: 'artist', id: r.id, statement: 'I carve marble reliefs and would like to research lime plasters with CRDC. Pictures attached.' })).request;
-  assert.equal(up.status, 'submitted');
-  // The administrator approves: same id, now a collaborator; old sessions end
-  ok(await collab(boss, { action: 'decide', id: r.id, decision: 'approve' }));
-  const p = await mysql(`SELECT CONCAT(role, ',', staff_type, ',', permissions) FROM profiles WHERE id = '${aliceId}'`);
-  assert.equal(p, 'staff,collaborator,content.create,content.edit_own');
+  const listed = ok(await collab(quinn, { action: 'list', q: 'alice@', kind: 'artist', group: 'new' }));
+  assert.deepEqual(listed.requests.map((x) => x.id), [r.id]); assert.equal(listed.is_admin, false);
+  assert.equal(ok(await collab(quinn, { action: 'list', q: 'nobody like this' })).requests.length, 0);
+  for (const a of ['approve_interview', 'final_approve', 'decline', 'interview_held']) await denied(collab(quinn, { action: a, id: r.id, note: 'x', date: dayFrom(-1) }), `${a} is the administrator's`);
+  await denied(collab(quinn, { action: 'more_info', id: r.id }), 'what is needed must be said');
+  ok(await collab(quinn, { action: 'more_info', id: r.id, note: 'Please add a clearer photograph.' }));
+  assert.equal(await newRequests(boss), 0, 'answered'); await mailTo('alice@example.com', /more information needed/);
+  const old = ok(await collab(alice, { action: 'mine' })).requests[0].files.find((f) => f.slot === 'photo');
+  const up = ok(await collab(alice, { action: 'submit', id: r.id, data: artistData, links: [{ url: 'https://example.org/alice' }], files: [await appFile(alice, aliceId, 'photo', 'me2.png')], remove: [old.id] })).request;
+  assert.equal(up.stage, 'info_resubmitted'); assert.equal(up.files.length, 2);
+  let g = ok(await collab(boss, { action: 'get', id: r.id })).request;
+  assert.ok(g.files.some((f) => f.id === old.id && f.replaced), 'the earlier photograph is kept for the history'); assert.match(g.files[0].code, /^CRDC-(DOC|PFL)-\d{5}$/);
+  // Approving for interview is not the acceptance
+  await denied(collab(boss, { action: 'final_approve', id: r.id }), 'no acceptance before the interview');
+  ok(await collab(boss, { action: 'approve_interview', id: r.id }));
+  assert.equal(await mysql(`SELECT role FROM profiles WHERE id = '${aliceId}'`), 'customer', 'still an ordinary account');
+  await mailTo('alice@example.com', /shortlisted for an interview/);
+  await denied(collab(boss, { action: 'interview_held', id: r.id, date: dayFrom(2), note: 'x' }), 'not in the future');
+  ok(await collab(boss, { action: 'interview_held', id: r.id, date: dayFrom(-1), note: 'Private: a good conversation.' }));
+  assert.ok(!JSON.stringify(ok(await collab(alice, { action: 'mine' }))).includes('Private:'), 'the applicant never reads internal notes');
+  ok(await collab(boss, { action: 'final_approve', id: r.id }));
+  assert.equal(await mysql(`SELECT role FROM profiles WHERE id = '${aliceId}'`), 'customer', 'accepted, but no account yet');
+  const acc = (c, b) => c.functions.invoke('collab-accounts', { body: b }); const pre = ok(await acc(boss, { action: 'prepare', id: r.id })); assert.match(pre.code, /^CRDC-ACL-/);
+  await denied(acc(quinn, { action: 'create', id: r.id, name: 'Alice', email: 'alice@example.com', code: pre.code }), 'accounts are the administrator\'s');
+  ok(await acc(boss, { action: 'create', id: r.id, name: pre.name, email: 'alice@example.com', code: pre.code, permissions: ['content.create', 'content.edit_own'], gallery: true, editor: true }));
+  assert.equal(await mysql(`SELECT CONCAT(role, ',', staff_type, ',', permissions) FROM profiles WHERE id = '${aliceId}'`), 'staff,collaborator,content.create,content.edit_own');
   assert.equal(await mysql("SELECT COUNT(*) FROM users WHERE email = 'alice@example.com'"), '1', 'no new account');
   assert.ok((await alice.auth.getUser()).error || (await alice.from('profiles').select('id')).error, 'signed out everywhere');
-  await mailTo('alice@example.com', /approved/);
-  await denied(collab(boss, { action: 'decide', id: r.id, decision: 'reject', note: 'x' }), 'a decided request stays decided');
-  // A student request is approved by the reviewer; the account stays a customer account
-  const s = ok(await collab(sam, { action: 'submit', kind: 'student', statement: 'I would like to learn conservation drawing and keep my work in MY STUDIO.' })).request;
-  ok(await collab(quinn, { action: 'decide', id: s.id, decision: 'approve' }));
-  assert.equal(await mysql(`SELECT role FROM profiles WHERE id = '${samId}'`), 'customer');
+  assert.ok(!/password (is|:)/i.test((await mailTo('alice@example.com', /Welcome to CRDC/))?.HTML || ''), 'no password in the email');
+  await denied(collab(boss, { action: 'decline', id: r.id, note: 'x' }), 'a decided application stays decided');
+  g = ok(await collab(boss, { action: 'get', id: r.id })).request;
+  assert.deepEqual(g.history.map((h) => h.event).reverse(), ['Application sent', 'More information requested', 'Information sent again', 'Documents changed', 'Review started', 'Approved for interview', `Interview held on ${new Date(dayFrom(-1)).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })}`, 'Collaboration accepted', 'Account creation pending', 'Artist Collaborator account created and activated', 'Welcome email sent']);
+});
+
+await step('applications: a student needs a checked student ID; a different decision needs the administrator and a reason', async () => {
+  const files = [await appFile(sam, samId, 'photo', 's.png'), await appFile(sam, samId, 'student_id', 'id.png'), await appFile(sam, samId, 'portfolio', 'p.pdf', pdfBytes, 'application/pdf')];
+  const send = (x, f = files) => collab(sam, { action: 'submit', kind: 'student', data: { ...studentData, ...x }, files: f });
+  await denied(send({}, [files[0], files[2]]), 'the student ID card is required');
+  await denied(send({ study: 'completed', completion_date: dayFrom(-30), admission_date: dayFrom(-78) }), 'an ineligible application is refused with the reason');
+  const s = ok(await send({ admission_date: dayFrom(-60) })).request; assert.equal(s.eligibility.result, 'pending');
+  await denied(collab(boss, { action: 'approve_interview', id: s.id }), 'eligibility first');
+  await denied(collab(quinn, { action: 'confirm', id: s.id, eligible: true, note: 'ok' }), 'the student ID is not checked yet');
+  const doc = ok(await collab(quinn, { action: 'get', id: s.id })).request.files.find((f) => f.slot === 'student_id');
+  await denied(collab(quinn, { action: 'document', id: s.id, file: doc.id, verdict: 'refused' }), 'a refusal needs a reason');
+  const g = ok(await collab(quinn, { action: 'document', id: s.id, file: doc.id, verdict: 'verified' })).request;
+  assert.equal(g.stage, 'in_review'); assert.equal(g.files.find((f) => f.id === doc.id).checked_by, 'Quinn');
+  await denied(collab(quinn, { action: 'confirm', id: s.id, eligible: true, note: 'Letter seen' }), 'only the administrator decides against the calculation');
+  await denied(collab(boss, { action: 'confirm', id: s.id, eligible: true }), 'and only with a reason');
+  ok(await collab(boss, { action: 'confirm', id: s.id, eligible: true, note: 'Enrolment letter seen.' }));
+  ok(await collab(boss, { action: 'approve_interview', id: s.id }));
+  // The interview inside the website: planned, waiting room, conversation, recording with consent, assessment, end.
+  const iv = (c, action, x = {}) => c.functions.invoke('collab-interviews', { body: { action, ...x } });
+  const soon = new Date(Date.now() + 5 * 6e4 + 330 * 6e4).toISOString(); const plan = { request: s.id, date: soon.slice(0, 10), time: soon.slice(11, 16), minutes: 30, instructions: 'Bring samples.', internal_note: 'Only for the team.', interviewers: [{ id: ninaId, host: true }] };
+  await denied(iv(quinn, 'schedule', plan), 'planning is the administrator\'s'); await denied(iv(boss, 'schedule', { ...plan, interviewers: [{ id: samId }] }), 'the applicant is no interviewer');
+  const id = ok(await iv(boss, 'schedule', plan)).request.interviews[0].id;
+  await denied(iv(mia, 'get', { id }), 'strangers do not see it'); await denied(iv(quinn, 'get', { id }), 'staff who are not assigned do not either');
+  assert.ok(!JSON.stringify(ok(await iv(sam, 'get', { id }))).includes('Only for the team'), 'the applicant sees no internal note');
+  let st = ok(await iv(sam, 'enter', { id })); assert.equal(st.me.state, 'waiting'); await denied(iv(sam, 'video', { id }), 'no video before being let in');
+  st = ok(await iv(nina, 'enter', { id })); assert.equal(st.host, true); ok(await iv(nina, 'admit', { id, user: samId }));
+  ok(await iv(nina, 'say', { id, body: 'Team only', team: true })); ok(await iv(sam, 'say', { id, body: 'Good morning' }));
+  st = ok(await iv(sam, 'state', { id })); assert.equal(st.me.state, 'in'); assert.ok(!JSON.stringify(st).includes('Team only'), 'team messages stay with the team');
+  if (st.video) { ok(await iv(sam, 'video', { id })); ok(await iv(nina, 'record_ask', { id })); await denied(iv(nina, 'record_start', { id }), 'not before everybody agreed'); ok(await iv(sam, 'consent', { id, yes: true })); ok(await iv(nina, 'record_start', { id })); await denied(iv(nina, 'recordings', { id }), 'recordings are the administrator\'s'); }
+  await denied(iv(sam, 'assess', { id, submit: true, recommendation: 'yes' }), 'the applicant assesses nobody'); ok(await iv(nina, 'assess', { id, submit: true, recommendation: 'yes', comments: 'Careful hand.' }));
+  ok(await iv(nina, 'end', { id })); await denied(iv(sam, 'say', { id, body: 'x' }), 'the room is closed');
+  assert.ok(!JSON.stringify(ok(await collab(sam, { action: 'mine' }))).includes('Careful hand'), 'the applicant never reads an assessment');
+  assert.equal(ok(await collab(boss, { action: 'get', id: s.id })).request.interviews[0].assessments.length, 1); ok(await collab(boss, { action: 'final_review', id: s.id }));
+  ok(await collab(boss, { action: 'final_approve', id: s.id, note: 'Welcome.' }));
+  assert.equal(await mysql(`SELECT role FROM profiles WHERE id = '${samId}'`), 'customer', 'a student keeps the visitor & student account');
+  assert.equal(ok(await stu(sam, { action: 'access' })).studio, true);
 });
 
 await step('staff directory: real counts, sections per person and the history of changes (administrator only)', async () => {
@@ -3702,7 +3785,7 @@ await step('Messages: student to student, artist to artist, a request with two a
   const chat = (c, action, body = {}) => c.functions.invoke('team-chat', { body: { action, ...body } }); const run = async (c, a, b) => ok(await chat(c, a, b)); const P = {};
   for (const [n, name, type] of [['sa', 'Asha Student', 'teacher'], ['sb', 'Bimal Student', 'teacher'], ['aa', 'Ila Artist', 'collaborator'], ['ab', 'Omar Artist', 'collaborator'], ['em', 'Plain Employee', 'employee']]) {
     P[n] = client(); P[n].id = ok(await manage(boss, { action: 'create', email: `ms-${n}@example.com`, full_name: name, staff_type: type, password: 'given word 77', permissions: [] })).person.id;
-    if (type === 'teacher') await mysql(`UPDATE profiles SET role = 'customer', staff_type = NULL, permissions = NULL WHERE id = '${P[n].id}'; INSERT INTO student_profiles (user_id, slug, display_name, birth_date, disciplines, links, terms_version, terms_accepted_at, email_verified_at, status) VALUES ('${P[n].id}', 'ms-${n}', '${name}', '${n === 'sa' ? '2011-01-01' : '2000-01-01'}', '["Painting"]', '[]', '1', NOW(), NOW(), 'active')`);
+    if (type === 'teacher') await mysql(`UPDATE profiles SET role = 'customer', staff_type = NULL, permissions = NULL WHERE id = '${P[n].id}'; INSERT INTO student_profiles (user_id, slug, display_name, birth_date, disciplines, links, terms_version, terms_accepted_at, email_verified_at, status) VALUES ('${P[n].id}', 'ms-${n}', '${name}', '${n === 'sa' ? '2011-01-01' : '2000-01-01'}', '["Painting"]', '[]', '1', NOW(), NOW(), 'active'); INSERT INTO collab_accounts (id, user_id, kind, code, name) VALUES (UUID(), '${P[n].id}', 'student', CONCAT('CRDC-SCL-', LEFT(MD5(UUID()), 8)), 'Test')`);
     if (type === 'teacher') ok(await P[n].auth.signInWithPassword({ email: `ms-${n}@example.com`, password: 'given word 77' })); else await staffSignIn(P[n], `ms-${n}@example.com`, 'given word 77');
   }
   const { sa, sb, aa, ab, em } = P; assert.deepEqual(await run(bob, 'count'), { takes_part: false, unread: 0 }); assert.equal((await run(sa, 'count')).takes_part, true);
@@ -3732,6 +3815,36 @@ await step('Messages: student to student, artist to artist, a request with two a
   const dm = (await run(aa, 'list')).chats.find((c) => c.kind === 'direct').id; await run(aa, 'send', { chat: dm, text: 'Why?' }); await run(boss, 'allow', { person: aa.id, on: true }); await run(aa, 'send', { chat: r1, text: 'Back' });
   await mysql(`UPDATE student_profiles SET status = 'suspended' WHERE user_id = '${sa.id}'`); await denied(chat(sa, 'list'), 'a suspended student'); await denied(chat(sb, 'send', { chat: s1, text: 'x' }), 'and nobody writes to them');
   ok(await boss.functions.invoke('account-delete', { body: { action: 'delete', user_id: sa.id, confirm: 'DELETE' } })); await denied(chat(sb, 'open', { chat: s1 }), 'gone with the account');
+});
+
+await step('My Gallery: private pictures of artists and students, versions, copies for their work, and the administrator’s switches', async () => {
+  const gal = (c, action, body = {}) => c.functions.invoke('my-gallery', { body: { action, ...body } }); const run = async (c, action, body) => ok(await gal(c, action, body)); const G = {};
+  for (const [n, name, type] of [['st', 'Gauri Student', 'teacher'], ['s2', 'Gopal Student', 'teacher'], ['ar', 'Gita Artist', 'collaborator'], ['em', 'Gagan Employee', 'employee']]) {
+    G[n] = client(); G[n].id = ok(await manage(boss, { action: 'create', email: `mg-${n}@example.com`, full_name: name, staff_type: type, password: 'given word 77', permissions: n === 'ar' ? ['content.create', 'content.edit_own'] : [] })).person.id;
+    if (type === 'teacher') await mysql(`UPDATE profiles SET role = 'customer', staff_type = NULL, permissions = NULL WHERE id = '${G[n].id}'; INSERT INTO student_profiles (user_id, slug, display_name, birth_date, disciplines, links, terms_version, terms_accepted_at, email_verified_at, status) VALUES ('${G[n].id}', 'mg-${n}', '${name}', '2000-01-01', '["Painting"]', '[]', '1', NOW(), NOW(), 'active'); INSERT INTO collab_accounts (id, user_id, kind, code, name) VALUES (UUID(), '${G[n].id}', 'student', CONCAT('CRDC-SCL-', LEFT(MD5(UUID()), 8)), 'Test')`);
+    if (type === 'teacher') ok(await G[n].auth.signInWithPassword({ email: `mg-${n}@example.com`, password: 'given word 77' })); else await staffSignIn(G[n], `mg-${n}@example.com`, 'given word 77');
+  }
+  const { st, s2, ar, em } = G; const none = { kind: null, gallery: false, editor: false };
+  assert.deepEqual(await run(st, 'access'), { kind: 'student', gallery: true, editor: true }); assert.equal((await run(ar, 'access')).kind, 'artist'); for (const c of [bob, em, boss]) assert.deepEqual(await run(c, 'access'), none, 'visitors, employees and the administrator have none'); await denied(gal(bob, 'list')); await denied(gal(em, 'list'));
+  const png = new Uint8Array(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')).buffer; const as = { contentType: 'image/png' }; const up = (c, path, data = png) => c.storage.from('gallery').upload(path, data, as);
+  const p1 = `${st.id}/a.png`; ok(await up(st, p1)); for (const [c, path] of [[bob, `${bob.id || bobId}/a.png`], [s2, `${st.id}/b.png`], [st, `${st.id}/x.html`], [st, `${st.id}/sub/x.png`], [em, `${em.id}/a.png`]]) assert.ok((await up(c, path)).error, path); assert.ok((await up(st, p1)).error, 'never overwritten');
+  const o = (await run(st, 'register', { path: p1, name: 'a.png', title: 'Stone' })).item; assert.match(o.code, /^CRDC-PIC-\d{5}$/); assert.equal(o.width, 1); assert.equal((await run(st, 'register', { path: p1 })).item.id, o.id, 'recorded once'); assert.equal((await fetch(BASE + o.link)).status, 200); assert.notEqual((await fetch(`${BASE}/storage/v1/object/public/gallery/${p1}`)).status, 200);
+  ok(await up(st, `${st.id}/bad.png`, new TextEncoder().encode('<script>1</script>').buffer)); await denied(gal(st, 'register', { path: `${st.id}/bad.png` }), 'not a picture'); assert.ok((await st.storage.from('gallery').download(`${st.id}/bad.png`)).error, 'and not kept'); await denied(gal(s2, 'register', { path: p1 }));
+  ok(await up(st, `${st.id}/e.png`)); const v = (await run(st, 'register', { path: `${st.id}/e.png`, original_id: o.id, recipe: { adjust: { light: 5 } } })).item; assert.equal(v.original_id, o.id); assert.equal(v.recipe.adjust.light, 5);
+  // nobody else, not even the administrator through the storage
+  for (const c of [s2, ar, bob, em, boss]) { assert.ok((await c.storage.from('gallery').download(p1)).error); for (const a of ['update', 'delete', 'use']) await denied(gal(c, a, { id: o.id, for: 'studio' })); } assert.ok((await st.storage.from('gallery').remove([p1])).data.length === 0); assert.ok(!(await st.from('my_gallery_items').select('*')).data?.length, 'not through the data API');
+  // a copy for their own work
+  const u = (await run(st, 'use', { id: v.id, for: 'studio' })).url; assert.ok(u.includes(`/media/students/${st.id}/gallery-${v.id}.png`)); assert.equal((await fetch(u)).status, 200); await denied(gal(st, 'use', { id: v.id, for: 'draft' })); const post = ok(await st.functions.invoke('students', { body: { action: 'save_post', id: '', data: { title: 'From my gallery', kind: Object.keys(ok(await st.functions.invoke('students', { body: { action: 'me' } })).kinds)[0], cover: u, media: [] } } })).post; assert.ok(post.cover.includes(v.id));
+  ok(await up(ar, `${ar.id}/a.png`)); const ao = (await run(ar, 'register', { path: `${ar.id}/a.png`, title: 'Relief' })).item; const d1 = await run(ar, 'use', { id: ao.id, for: 'draft' }); assert.equal((await run(ar, 'use', { id: ao.id, for: 'draft' })).asset_id, d1.asset_id, 'copied once'); await denied(gal(ar, 'use', { id: ao.id, for: 'studio' }));
+  // the administrator's switches
+  await denied(gal(st, 'people')); await denied(gal(ar, 'set', { who: ar.id, gallery: true, editor: true })); await denied(gal(boss, 'set', { who: bobId, gallery: true, editor: true }), 'not for a visitor'); await denied(gal(boss, 'set', { who: em.id, gallery: true, editor: true }));
+  const all = await run(boss, 'people'); assert.equal(all.people.find((x) => x.id === st.id).pictures, 2); assert.ok(!all.people.some((x) => [em.id, bobId, bossId].includes(x.id))); await run(boss, 'set', { who: st.id, gallery: true, editor: false }); assert.deepEqual(await run(st, 'access'), { kind: 'student', gallery: true, editor: false });
+  ok(await up(st, `${st.id}/f.png`)); await denied(gal(st, 'register', { path: `${st.id}/f.png`, original_id: o.id }), 'no editor'); await run(boss, 'set', { who: 'student', gallery: false, editor: false }); assert.equal((await run(st, 'access')).gallery, true, 'their own setting wins'); assert.equal((await run(s2, 'access')).gallery, false); await denied(gal(s2, 'list')); assert.equal((await run(ar, 'access')).editor, true);
+  await run(boss, 'reset', { who: st.id }); await denied(gal(st, 'list')); assert.ok((await up(st, `${st.id}/g.png`)).error); assert.ok((await st.storage.from('gallery').download(p1)).error); await run(boss, 'set', { who: 'student', gallery: true, editor: true }); assert.equal((await run(st, 'list')).items.length, 2, 'the pictures are still there'); assert.equal(ok(await ar.functions.invoke('my-access', { body: {} })).my_gallery.gallery, true);
+  await mysql(`UPDATE student_profiles SET status = 'suspended' WHERE user_id = '${s2.id}'`); assert.deepEqual(await run(s2, 'access'), none, 'not while suspended');
+  assert.equal((await run(st, 'list')).limit, 300 * 1048576); await mysql(`UPDATE my_gallery_items SET size_bytes = 314572790 WHERE id = '${v.id}'`); ok(await up(st, `${st.id}/h.png`).then((r) => r.error ? { data: 1 } : r)); await denied(gal(st, 'register', { path: `${st.id}/h.png` }), 'the gallery is full'); await mysql(`UPDATE my_gallery_items SET size_bytes = 70 WHERE id = '${v.id}'`);
+  assert.equal((await run(st, 'delete', { id: o.id })).deleted, 2); assert.equal((await run(st, 'list')).items.length, 0); assert.notEqual((await fetch(BASE + v.link)).status, 200); assert.equal((await fetch(u)).status, 200, 'the work keeps its copy');
+  ok(await boss.functions.invoke('account-delete', { body: { action: 'delete', user_id: ar.id, confirm: 'DELETE' } })); assert.notEqual((await fetch(BASE + ao.link)).status, 200, 'gone with the account');
 });
 
 await step('Team: a submission is seen before and after, messages stay between their people, a deleted account leaves the records and cannot come back', async () => {

@@ -79,7 +79,7 @@ final class Jobs
     {
         $me = Ctx::uid();
         if ($me === null || !Ctx::isActive()) return false;
-        return Ctx::isStaff() || (bool) Db::value("SELECT 1 FROM student_profiles WHERE user_id = ? AND status = 'active'", [$me]) || (bool) Db::value('SELECT 1 FROM job_people WHERE user_id = ? LIMIT 1', [$me]);
+        return Ctx::isStaff() || Collab::student($me) || (bool) Db::value('SELECT 1 FROM job_people WHERE user_id = ? LIMIT 1', [$me]);
     }
 
     /** @param string $what change | cancel */

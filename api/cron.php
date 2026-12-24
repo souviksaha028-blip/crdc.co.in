@@ -44,6 +44,10 @@ try {
         $n = Jobs::remind();
         if ($n) echo "sent $n job order reminder(s)", PHP_EOL;
     });
+    $n = Interviews::remind();
+    if ($n) echo "sent reminders for $n interview(s)", PHP_EOL;
+    $done = InterviewRoom::sweep($cfg);
+    if ($done !== '') echo $done, PHP_EOL;
     // Video edits waiting for the server (Creative Editor), one at a time, for at most ~4 minutes.
     $jobs = Media::runJobs(240);
     if ($jobs !== '') echo $jobs, PHP_EOL;
