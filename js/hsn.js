@@ -274,6 +274,53 @@ export const GSTIN_RE = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
 export const PAN_RE = /^[A-Z]{5}[0-9]{4}[A-Z]$/;
 export const UPI_RE = /^[a-zA-Z0-9.\-_]{2,256}@[a-zA-Z]{2,64}$/;
 
+/* ------------------------------------------- a customer's GSTIN or PAN -- */
+const ID_KINDS = [['gstin', 'GSTIN', 'GST registered'], ['pan', 'PAN', 'no GST number'], ['none', 'No number', '']];
+/**
+ * The choice "GSTIN, PAN or no number" with the box for the chosen one, for inside a .form-grid. Only the chosen number is used.
+ * id: prefix for the element ids; v: { gstin, pan }; legend: the question.
+ */
+export function idNumberHTML(id, v = {}, { legend = 'Number printed on the bill', known = false } = {}) {
+  const kind = v.gstin ? 'gstin' : v.pan ? 'pan' : known ? 'none' : 'gstin';
+  return `<div class="full id-number" data-idn><fieldset class="id-kinds"><legend>${esc(legend)}</legend>${ID_KINDS.map(([k, l, h]) => `<label class="check"><input type="radio" name="${id}-kind" value="${k}" data-idn-kind ${k === kind ? 'checked' : ''}> <span>${l}${h ? ` <span class="muted small">(${h})</span>` : ''}</span></label>`).join('')}</fieldset>
+    ${[['gstin', 'GSTIN', 15, '19ABCDE1234F1Z5'], ['pan', 'PAN', 10, 'ABCDE1234F']].map(([k, l, n, ex]) => `<div class="field" data-idn-box="${k}" ${k === kind ? '' : 'hidden'}><label for="${id}-${k}">${l}</label><input id="${id}-${k}" data-idn-v="${k}" value="${esc(v[k] || '')}" maxlength="${n}" autocomplete="off" autocapitalize="characters" spellcheck="false" style="text-transform:uppercase" ${k === kind ? '' : 'disabled'}><span class="hint">${n} characters, e.g. ${ex}</span></div>`).join('')}</div>`;
+}
+const idClean = (x) => String(x || '').toUpperCase().replace(/\s+/g, '');
+/** { gstin, pan }: the chosen number, the other one empty. */
+export function readIdNumber(root) {
+  const k = root.querySelector('[data-idn-kind]:checked')?.value;
+  return { gstin: '', pan: '', ...(k && k !== 'none' ? { [k]: idClean(root.querySelector(`[data-idn-v="${k}"]`).value) } : {}) };
+}
+/** Put a number in and choose its kind; without any number the choice becomes "No number". */
+export function setIdNumber(root, v = {}) {
+  const k = v.gstin ? 'gstin' : v.pan ? 'pan' : 'none';
+  root.querySelectorAll('[data-idn-v]').forEach((i) => { i.value = i.dataset.idnV === k ? v[k] : ''; });
+  root.querySelectorAll('[data-idn-kind]').forEach((r) => { r.checked = r.value === k; });
+  syncIdNumber(root);
+}
+function syncIdNumber(root) {
+  const k = root.querySelector('[data-idn-kind]:checked')?.value;
+  root.querySelectorAll('[data-idn-box]').forEach((x) => { const on = x.dataset.idnBox === k; x.hidden = !on; x.querySelector('input').disabled = !on; });
+}
+/** Call once per form. required: the chosen number must be filled in (choose "No number" to leave it out). */
+export function bindIdNumber(root, { required = false } = {}) {
+  const check = (i) => {
+    const x = idClean(i.value); const g = i.dataset.idnV === 'gstin';
+    i.setCustomValidity(!x ? (required ? `Type the ${g ? 'GSTIN' : 'PAN'}, or choose “No number”.` : '')
+      : (g ? GSTIN_RE : PAN_RE).test(x) ? '' : g ? 'A GSTIN has 15 characters, e.g. 19ABCDE1234F1Z5.' : 'A PAN has 10 characters, e.g. ABCDE1234F.');
+  };
+  const inputs = [...root.querySelectorAll('[data-idn-v]')];
+  const sync = () => { syncIdNumber(root); inputs.forEach(check); };
+  root.addEventListener('change', (e) => {
+    if (e.target.matches?.('[data-idn-kind]')) { sync(); root.querySelector('[data-idn-v]:not(:disabled)')?.focus(); }
+    // A PAN typed in the GSTIN box moves to the PAN choice.
+    else if (e.target.matches?.('[data-idn-v="gstin"]') && PAN_RE.test(idClean(e.target.value))) { setIdNumber(root, { pan: idClean(e.target.value) }); inputs.forEach(check); }
+  });
+  inputs.forEach((i) => i.addEventListener('input', () => { check(i); i.removeAttribute('aria-invalid'); i.closest('.field').querySelector('.field-error')?.remove(); }));
+  sync();
+  return { recheck: () => inputs.forEach(check) };
+}
+
 /* ------------------------------------------------------------ the bill -- */
 const amt = (p) => (Number(p || 0) / 100).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const rs = (p) => `₹ ${amt(p)}`;
@@ -281,10 +328,10 @@ const pct = (r) => `${Number(r)}%`;
 const nl = (s) => esc(s || '').replace(/\n/g, '<br>');
 const dmy = (d) => { const x = d ? new Date(d) : new Date(); return isNaN(x) ? '' : x.toLocaleDateString('en-GB'); };
 
-/** A party block: name, address, state with code, GSTIN, phone, email. */
+/** A party block: name, address, state with code, GSTIN (or PAN), phone, email. */
 export function partyHTML(p = {}) {
   return `<p class="tb-pname">${esc(p.name || '')}</p><p>${[p.address ? nl(p.address) : '', p.state ? `${esc(p.state)}${stateCode(p.state) ? ` (State code ${stateCode(p.state)})` : ''}` : '',
-    p.gstin ? `GSTIN: ${esc(p.gstin)}` : '', p.phone ? esc(p.phone) : '', p.email ? esc(p.email) : ''].filter(Boolean).join('<br>')}</p>`;
+    p.gstin ? `GSTIN: ${esc(p.gstin)}` : p.pan ? `PAN: ${esc(p.pan)}` : '', p.phone ? esc(p.phone) : '', p.email ? esc(p.email) : ''].filter(Boolean).join('<br>')}</p>`;
 }
 
 /**

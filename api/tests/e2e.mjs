@@ -2493,12 +2493,15 @@ await step('collaboration requests: customers ask, reviewers decide, an approved
   quinn = client();
   ok(await manage(boss, { action: 'create', email: 'quinn@example.com', full_name: 'Quinn', staff_type: 'assistant', password: 'quinn initial 12', permissions: ['collaborators.view', 'collaborators.edit'] }));
   await staffSignIn(quinn, 'quinn@example.com', 'quinn initial 12');
+  const newRequests = async (c) => ok(await c.functions.invoke('my-access', { body: {} })).collab_requests;
+  assert.equal(await newRequests(boss), 1, 'the number in the menu'); assert.equal(await newRequests(quinn), 1); assert.equal(await newRequests(alice), 0, 'never for the applicant');
   const listed = ok(await collab(quinn, { action: 'list' }));
   assert.ok(listed.requests.some((x) => x.id === r.id && x.person.email === 'alice@example.com' && x.person.age >= 30));
   assert.equal(listed.is_admin, false);
   await denied(collab(quinn, { action: 'decide', id: r.id, decision: 'approve' }), 'only the administrator approves an artist');
   await denied(collab(quinn, { action: 'decide', id: r.id, decision: 'reject' }), 'a reason is required to decline');
   ok(await collab(quinn, { action: 'decide', id: r.id, decision: 'more_info', note: 'Please add pictures of two recent works.' }));
+  assert.equal(await newRequests(boss), 0, 'answered');
   await mailTo('alice@example.com', /more information needed/);
   const up = ok(await collab(alice, { action: 'submit', kind: 'artist', id: r.id, statement: 'I carve marble reliefs and would like to research lime plasters with CRDC. Pictures attached.' })).request;
   assert.equal(up.status, 'submitted');
@@ -2817,6 +2820,35 @@ await step('customers keep their own billing details: only their own, seen and u
   ok(await bill(sam, { action: 'my_details_delete' }));
   assert.equal(ok(await bill(sam, { action: 'my_details' })).details, null);
   assert.equal(ok(await bill(nina, { action: 'customers', q: 'Sam Studio' })).customers.length, 0);
+});
+
+await step('a customer without a GSTIN can have their PAN on the bill: one number, checked, kept on the issued bill', async () => {
+  const save = (details) => bill(sam, { action: 'my_details_save', checked: true, details: { name: 'Sam Person', state: 'West Bengal', address: '3 Lake Road, Kolkata 700029', ...details } });
+  await denied(save({ pan: 'ABCP1234F' }), 'a bad PAN is refused');
+  await denied(save({ pan: 'ZZZPZ9999Z', gstin: '19AAPFU0939F1ZV' }), 'a PAN must match the GSTIN');
+  let mine = ok(await save({ pan: 'aapfu 0939f', gstin: '19AAPFU0939F1ZV' })).details;
+  assert.equal(mine.gstin, '19AAPFU0939F1ZV'); assert.equal(mine.pan, '', 'the GSTIN already contains the PAN');
+  mine = ok(await save({ pan: 'abcpe 1234f' })).details;
+  assert.equal(mine.pan, 'ABCPE1234F'); assert.equal(mine.gstin, '');
+  assert.equal(ok(await bill(sam, { action: 'my_details_save', details: { name: 'Sam Person', state: 'West Bengal', address: '3 Lake Road, Kolkata 700029', pan: 'ABCPE1234G' } })).details.checked_at, null, 'a changed PAN is unchecked');
+  mine = ok(await save({ pan: 'ABCPE1234F' })).details;
+  assert.equal(+(await mysql("SELECT (SELECT COUNT(*) FROM notifications WHERE body LIKE '%ABCPE1234%') + (SELECT COUNT(*) FROM audit_log WHERE CONCAT_WS(' ', detail, old_value, new_value) LIKE '%ABCPE1234%')")), 0, 'the PAN is in no notice or log');
+  const list = ok(await bill(nina, { action: 'customers', q: 'abcpe1234f' })).customers;
+  assert.equal(list.length, 1); assert.equal(list[0].pan, 'ABCPE1234F');
+  const item = [{ label: 'Talk', treatment: 'out_of_scope', qty: 1, rate_paise: 10000 }];
+  const b = ok(await bill(nina, { action: 'save', save_customer: true, customer: { name: mine.name, pan: mine.pan, state: mine.state, address: mine.address, email: mine.email }, place_of_supply: 'West Bengal', items: item })).bill;
+  assert.equal(ok(await bill(nina, { action: 'customers', q: 'Sam Person' })).customers.length, 1, 'no staff copy');
+  const issued = ok(await bill(boss, { action: 'issue', id: b.id })).bill;
+  assert.equal(issued.customer.pan, 'ABCPE1234F');
+  ok(await bill(sam, { action: 'my_details_delete' }));
+  assert.equal(ok(await bill(sam, { action: 'get', id: b.id })).bill.customer.pan, 'ABCPE1234F', 'the issued bill keeps it');
+  // staff entries: the same PAN updates one entry; a GSTIN later replaces the PAN
+  const cs = (customer) => bill(nina, { action: 'customer_save', customer });
+  const one = ok(await cs({ name: 'Pan Collector', pan: 'BBBPE1234F', email: 'pan@example.com' })).customer;
+  assert.equal(ok(await cs({ name: 'Pan Collector', pan: 'BBBPE1234F', phone: '1' })).customer.id, one.id);
+  assert.notEqual(ok(await cs({ name: 'Other', pan: 'CCCPE1234F', email: 'pan@example.com' })).customer.id, one.id, 'another PAN is another customer');
+  const up = ok(await bill(nina, { action: 'customer_save', id: one.id, customer: { name: 'Pan Collector', gstin: '19BBBPE1234F1Z5' } })).customer;
+  assert.equal(up.pan, ''); assert.equal(up.gstin, '19BBBPE1234F1Z5');
 });
 
 const rv = (c, body) => c.functions.invoke('reviews', { body });

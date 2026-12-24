@@ -45,7 +45,7 @@ CREATE TABLE IF NOT EXISTS bills (
   status          VARCHAR(10)  NOT NULL DEFAULT 'draft',   -- draft, issued, cancelled
   bill_date       DATE         NOT NULL,
   due_date        DATE         NULL,
-  customer        JSON         NOT NULL,              -- {name, email, phone, address, state, gstin}
+  customer        JSON         NOT NULL,              -- {name, email, phone, address, state, gstin, pan}
   ship_to         JSON         NULL,                  -- {name, address, state} or NULL = same as customer
   place_of_supply VARCHAR(60)  NULL,                  -- a state name; decides CGST + SGST or IGST
   price_mode      VARCHAR(10)  NOT NULL DEFAULT 'exclusive',  -- exclusive (GST added) or inclusive (prices include GST)

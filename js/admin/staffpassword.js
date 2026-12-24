@@ -5,6 +5,7 @@
    nobody can see it, and it works only after the administrator approves it here. */
 import { $, esc, fmtDateTime, toast, showError, confirmDialog } from '../components.js';
 import { invoke } from '../database.js';
+import { syncNavGroups } from './shell.js';
 
 const api = (action, body = {}) => invoke('staff-manage', { action, ...body });
 const nameOf = (p) => p.full_name || p.email;
@@ -56,7 +57,7 @@ export async function passwordClick(e, personOf, changed) {
 /** The number beside "Staff directory" in the menu. */
 function countDown() {
   const n = $('[data-pw-waiting]'); if (!n) return;
-  const left = Math.max(0, Number(n.textContent) - 1); n.textContent = left; n.hidden = !left;
+  const left = Math.max(0, Number(n.textContent) - 1); n.textContent = left; n.hidden = !left; syncNavGroups();
 }
 
 /** Show the given password beside the button for a minute, with Copy. */

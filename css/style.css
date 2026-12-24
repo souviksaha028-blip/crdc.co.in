@@ -473,6 +473,10 @@ fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: .7rem; }
 .choice input:focus-visible + span { outline: 2px solid var(--gold); outline-offset: 2px; }
 .check { display: flex; gap: .7rem; align-items: flex-start; font-size: .92rem; }
 .check input { margin-top: .3rem; accent-color: var(--ultramarine); }
+/* GSTIN, PAN or no number (js/hsn.js idNumberHTML) */
+.id-number { display: grid; gap: .9rem; }
+.id-kinds legend { padding: 0; } .id-kinds { display: flex; flex-wrap: wrap; gap: .3rem 1.6rem; } .id-kinds .check { align-items: center; min-height: 2.75rem; cursor: pointer; } .id-kinds .check input { margin-top: 0; }
+.id-number .field { max-width: 26rem; }
 .hp { position: absolute !important; left: -9999px !important; width: 1px; height: 1px; overflow: hidden; }
 .dropzone { border: 1px dashed var(--line); padding: 1.4rem; text-align: center; color: var(--muted); font-size: .9rem; cursor: pointer; border-radius: var(--radius); }
 .dropzone.is-over { border-color: var(--accent); background: rgba(38, 54, 122, .05); }

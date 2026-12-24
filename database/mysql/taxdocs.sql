@@ -98,6 +98,7 @@ CREATE TABLE IF NOT EXISTS bill_customers (
   state        VARCHAR(60)  NULL,
   address      VARCHAR(1000) NULL,
   gstin        CHAR(15)     NULL,
+  pan          CHAR(10)     NULL,                 -- for a customer without a GSTIN (a GSTIN already contains the PAN)
   ship_to      JSON         NULL,                 -- {name, state, address} when goods go elsewhere
   user_id      CHAR(36)     NULL,                 -- the customer's own account, when they keep these details themselves
   source       VARCHAR(10)  NOT NULL DEFAULT 'staff',   -- staff | customer

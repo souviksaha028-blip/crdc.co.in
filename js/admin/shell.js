@@ -91,9 +91,9 @@ async function loadStructure() {
 function menuHTML(page) {
   const here = NAV.find(([p]) => p === page)?.[4] || page;
   const me = location.pathname.split('/').pop() + location.search + location.hash;
-  const link = (href, label, current) => `<a href="${url('admin/' + href)}" ${current ? 'aria-current="page"' : ''}>${esc(label)}${href === 'approvals.html' ? ' <span class="nav-count" data-pending hidden></span>' : href === 'people.html' ? ` <span class="nav-count" data-pw-waiting title="Password changes waiting for you" ${ctx.access?.password_requests ? '' : 'hidden'}>${ctx.access?.password_requests || 0}</span>` : href === 'messages.html' ? ` <span class="nav-count" data-messages-n title="New messages" ${ctx.access?.messages ? '' : 'hidden'}>${ctx.access?.messages || 0}</span>` : href === 'jobs.html' ? ` <span class="nav-count" title="Waiting for you" ${ctx.access?.jobs ? '' : 'hidden'}>${ctx.access?.jobs || 0}</span>` : ''}</a>`;
+  const link = (href, label, current) => `<a href="${url('admin/' + href)}" ${current ? 'aria-current="page"' : ''}>${esc(label)}${href === 'approvals.html' ? ' <span class="nav-count" data-pending hidden></span>' : href === 'people.html' ? ` <span class="nav-count" data-pw-waiting title="Password changes waiting for you" ${ctx.access?.password_requests ? '' : 'hidden'}>${ctx.access?.password_requests || 0}</span>` : href === 'messages.html' ? ` <span class="nav-count" data-messages-n title="New messages" ${ctx.access?.messages ? '' : 'hidden'}>${ctx.access?.messages || 0}</span>` : href === 'jobs.html' ? ` <span class="nav-count" title="Waiting for you" ${ctx.access?.jobs ? '' : 'hidden'}>${ctx.access?.jobs || 0}</span>` : href === 'collab-requests.html' ? ` <span class="nav-count" data-collab-n title="New collaboration requests" ${ctx.access?.collab_requests ? '' : 'hidden'}>${ctx.access?.collab_requests || 0}</span>` : ''}</a>`;
   const fixed = (ids) => ids.map((p) => NAV.find(([x]) => x === p)).filter((n) => n && canOpen(n[3])).map(([p, h, l]) => link(h, l, p === here));
-  const group = (title, links, open) => (links.length ? (title ? `<details class="nav-group" ${open ? 'open' : ''}><summary>${esc(title)}</summary>${links.join('')}</details>` : links.join('')) : '');
+  const group = (title, links, open) => (links.length ? (title ? `<details class="nav-group" ${open ? 'open' : ''}><summary><span>${esc(title)} <span class="nav-count" data-group-n title="Waiting inside" hidden></span></span></summary>${links.join('')}</details>` : links.join('')) : '');
   let used = false;
   const isHere = (href) => { const ok = !used && (me === href || (href.includes('?') ? false : me.split(/[?#]/)[0] === href && !location.search && !location.hash)); if (ok) used = true; return ok; };
   let folders = '';
@@ -165,6 +165,7 @@ function frame(page, title, inner) {
         <div data-admin-error></div><div data-admin>${inner}</div></section>
     </div>`;
   $('[data-signout]')?.addEventListener('click', () => signOut());
+  syncNavGroups();
   // Search: results as you type (only what this person may see; the server checks), Enter for the full page.
   const sf = $('[data-admin-search]');
   if (sf && isConfigured()) {
@@ -177,13 +178,23 @@ function frame(page, title, inner) {
   btn?.addEventListener('click', () => { const open = !side.classList.contains('is-menu-open'); side.classList.toggle('is-menu-open', open); btn.setAttribute('aria-expanded', String(open)); btn.textContent = open ? 'Close' : 'Menu'; });
 }
 
+/** A folded menu group shows the sum of the numbers inside it, so nothing waiting is hidden. */
+export function syncNavGroups() {
+  document.querySelectorAll('#admin-menu details').forEach((g) => {
+    const n = [...g.querySelectorAll('a .nav-count:not([hidden])')].reduce((t, x) => t + (Number(x.textContent) || 0), 0);
+    const b = g.querySelector('[data-group-n]'); if (b) { b.textContent = n || ''; b.hidden = !n; }
+  });
+}
+/** Update one number in the menu, e.g. setNavCount('[data-collab-n]', 2). */
+export function setNavCount(sel, n) { const b = $(sel); if (b) { b.textContent = n; b.hidden = !n; } syncNavGroups(); }
+
 /* Other words people use for a screen. */
 const ALSO = {
   'bills.html': 'bills invoices gst hsn sac tax', 'accounts.html': 'accounts expenses purchases gst returns gstr1 gstr2b itc income tax profit', 'paylinks.html': 'payment links pay', 'requests.html': 'commissions quotes quotations materials',
   'customers.html': 'clients newsletter', 'people.html': 'staff team employees roles', 'settings.html': 'roles permissions gst bank email',
   'calendar.html': 'availability holidays schedule hours', 'students.html': 'students student work studio', 'collaborators.html': 'artists professions',
   'design.html': 'homepage home page layout edit page design artwork gallery', 'advance.html': 'advance pop-ups popups promotions announcements', 'fonts.html': 'typography fonts', 'media.html': 'images videos library uploads', 'structure.html': 'menu navigation categories',
-  'jobs.html': 'job orders tasks work duties assign', 'approvals.html': 'drafts review approve', 'activity.html': 'audit log history', 'work.html': 'drafts reference employee group history who made', 'emails.html': 'email log mail', 'pricing.html': 'services prices classes',
+  'jobs.html': 'job orders tasks work duties assign', 'approvals.html': 'drafts review approve', 'activity.html': 'audit log history', 'work.html': 'drafts reference employee group history who made', 'emails.html': 'email log mail', 'collab-requests.html': 'collaboration request artist student join apply', 'pricing.html': 'services prices classes',
 };
 
 /** Admin screens in this person's menu whose name matches (the menu already leaves out what they may not open). */
@@ -191,7 +202,7 @@ export function adminPages(q) {
   const words = String(q || '').toLowerCase().split(/\s+/).filter(Boolean);
   const seen = new Set();
   const file = (h) => new URL(h).pathname.split('/').pop();
-  return [...document.querySelectorAll('#admin-menu a')].map((a) => ({ title: a.textContent.replace(/\s+\d+\s*$/, '').trim(), href: a.href, sub: a.closest('details')?.querySelector('summary')?.textContent || 'Administration', badge: 'Screen' }))
+  return [...document.querySelectorAll('#admin-menu a')].map((a) => ({ title: a.textContent.replace(/\s+\d+\s*$/, '').trim(), href: a.href, sub: a.closest('details')?.querySelector('summary')?.textContent.replace(/\s+\d*\s*$/, '').trim() || 'Administration', badge: 'Screen' }))
     .filter((p) => { const hay = (p.title + ' ' + p.sub + ' ' + (ALSO[file(p.href)] || '')).toLowerCase(); if (seen.has(p.href) || !words.every((w) => hay.includes(w))) return false; seen.add(p.href); return true; });
 }
 

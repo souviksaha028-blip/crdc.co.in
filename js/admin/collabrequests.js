@@ -7,7 +7,7 @@
 import { esc, fmtDate, fmtDateTime, showError, toast, dialog } from '../components.js';
 import { invoke } from '../database.js';
 import { CONFIG } from '../config.js';
-import { area } from './shell.js';
+import { area, setNavCount } from './shell.js';
 
 const KIND = { artist: 'Artist Collaboration', student: 'Student Collaboration' };
 const STATUS = { submitted: 'New', more_info: 'Waiting for applicant', approved: 'Approved', rejected: 'Not accepted', withdrawn: 'Withdrawn' };
@@ -15,10 +15,13 @@ const BADGE = { submitted: 'warn', more_info: 'info', approved: 'ok', rejected: 
 let filter = { status: '', kind: '' };
 let data = { requests: [], counts: {} };
 
-export async function render() { await load(); }
+/** A link from the dashboard or an email opens its request: collab-requests.html#<id>. */
+const fromLink = () => { const id = location.hash.slice(1); if (/^[0-9a-f-]{36}$/i.test(id)) { history.replaceState(null, '', location.pathname + location.search); openRequest(id); } };
+export async function render() { await load(); fromLink(); window.addEventListener('hashchange', fromLink); }
 
 async function load() {
   try { data = await invoke('collab-requests', { action: 'list', ...filter }); } catch (e) { area().innerHTML = ''; showError(e); return; }
+  setNavCount('[data-collab-n]', data.counts?.submitted || 0);
   draw();
 }
 

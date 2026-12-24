@@ -203,7 +203,8 @@ final class Accounts
         }
         $label = $kind === 'artist' ? 'Artist Collaboration' : 'Student Collaboration';
         Notify::user($uid, 'collab.submitted', "Your $label request was received", "Reference {$r['code']}. CRDC will review it and reply by email.", 'customer/collaborate.html', 'collaboration_requests', $r['id']);
-        Notify::admin('collab.submitted.admin', ($old ? 'Updated' : 'New') . " $label request {$r['code']}", [['Name', $p['full_name']], ['Email', $p['email']], ['Discipline', $row['discipline'] ?? '']], 'admin/collab-requests.html', 'collaboration_requests', $r['id']);
+        // To every administrator's own address and the second address they chose, like everything that waits for a decision.
+        Notify::approval('collab.submitted.admin', ($old ? 'Updated' : 'New') . " $label request {$r['code']}", [['Name', $p['full_name']], ['Email', $p['email']], ['Discipline', $row['discipline'] ?? '']], [], 'admin/collab-requests.html#' . $r['id'], 'Open the request', 'collaboration_requests', $r['id']);
         Activity::log(['action' => $old ? 'collab.resubmitted' : 'collab.submitted', 'section' => 'collaborators', 'entity' => 'collaboration_request', 'entity_id' => $r['id'], 'detail' => ['kind' => $kind]]);
         return ['request' => self::out($r, false)];
     }
@@ -215,6 +216,13 @@ final class Accounts
         if (!in_array($r['status'], ['submitted', 'more_info'], true)) self::bad('This request has already been decided');
         $r = Ctx::asService(fn() => Store::update('collaboration_requests', $id, ['status' => 'withdrawn']));
         return ['request' => self::out($r, false)];
+    }
+
+    /** New collaboration requests nobody has answered yet, for the number in the menu; 0 for people who may not see them. */
+    public static function waiting(): int
+    {
+        if (!Ctx::isAdmin() && !Ctx::can('collaborators.view')) return 0;
+        return (int) Db::value("SELECT COUNT(*) FROM collaboration_requests WHERE status = 'submitted'");
     }
 
     private static function staffOnly(string $action): void

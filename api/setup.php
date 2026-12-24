@@ -494,6 +494,7 @@ try {
         'paid_paise' => 'INT NOT NULL DEFAULT 0', 'paid_at' => 'DATETIME(6) NULL', 'paylink_id' => 'CHAR(36) NULL',
     ]);
     // Customers can keep their own billing details (an early build had GSTIN unique across every saved customer).
+    $addedD += $addCols('bill_customers', ['pan' => 'CHAR(10) NULL AFTER gstin']);   // a customer without a GSTIN can have their PAN on the bill
     $addedD += $addCols('bill_customers', ['user_id' => 'CHAR(36) NULL AFTER ship_to', 'source' => "VARCHAR(10) NOT NULL DEFAULT 'staff' AFTER user_id", 'checked_at' => 'DATETIME(6) NULL AFTER source']);
     if ((int) $pdo->query("SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = 'bill_customers' AND index_name = 'bill_customers_gstin_uq'")->fetchColumn()) {
         $pdo->exec('ALTER TABLE bill_customers DROP INDEX bill_customers_gstin_uq, ADD KEY bill_customers_gstin_idx (gstin)'); $addedD++;

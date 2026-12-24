@@ -20,7 +20,7 @@ import { invoke } from '../database.js';
 import { area } from './shell.js';
 import { table, panel } from './ui.js';
 import { pinHelperHTML, bindPinHelper } from '../address.js';
-import { gstBreakup, UNITS, paintBillQR } from '../hsn.js';
+import { gstBreakup, UNITS, paintBillQR, idNumberHTML, bindIdNumber, readIdNumber, setIdNumber } from '../hsn.js';
 import { billHTML, KIND_LABEL, STATUS_LABEL } from '../bills.js';
 import { fitBillLayout } from '../billlayout.js';
 import { taxSettings, treatmentSelect, rateSelect, syncTaxRow, findCode, applyCode, codeForm, treatmentLabel } from '../taxpick.js';
@@ -52,7 +52,7 @@ async function billsTab(el) {
         ${S.can_create ? '<button class="btn small" data-new>New bill</button>' : ''}</div>
       <div class="mt-1">${table([
         { label: 'Bill', html: (b) => `<button class="link strong" data-open="${esc(b.id)}">${esc(b.number || 'Draft')}</button><div class="small muted">${esc(KIND_LABEL[b.kind])}</div>` },
-        { label: 'Customer', html: (b) => `${esc(b.customer?.name || '—')}${b.customer?.gstin ? `<div class="small muted">GSTIN ${esc(b.customer.gstin)}</div>` : ''}` },
+        { label: 'Customer', html: (b) => `${esc(b.customer?.name || '—')}${b.customer?.gstin ? `<div class="small muted">GSTIN ${esc(b.customer.gstin)}</div>` : b.customer?.pan ? `<div class="small muted">PAN ${esc(b.customer.pan)}</div>` : ''}` },
         { label: 'Date', html: (b) => esc(fmtDate(b.bill_date, { dateStyle: 'medium' })) },
         { label: 'Total', cls: 'r', html: (b) => money(b.total_paise) },
         { label: 'Status', html: (b) => `${pill(b.status)}${b.status === 'issued' ? ` <span class="badge ${b.payment_status === 'paid' ? 'success' : ''}">${b.payment_status === 'paid' ? 'Paid' : 'Unpaid'}</span>` : ''}` },
@@ -98,7 +98,7 @@ async function editor(b, reload) {
     </div>
     <h3 class="form-heading">Bill to</h3>
     <div class="flex wrap-gap bl-cust">
-      <div class="field bl-cust-q"><label for="bcq">Saved customer</label><input id="bcq" type="search" data-cust-q placeholder="Search by name, GSTIN, email or phone" autocomplete="off">
+      <div class="field bl-cust-q"><label for="bcq">Saved customer</label><input id="bcq" type="search" data-cust-q placeholder="Search by name, GSTIN, PAN, email or phone" autocomplete="off">
         <div class="code-results bl-cust-r" data-cust-r hidden></div></div>
       <button type="button" class="btn small ghost" data-cust-doc>Fill from GST certificate / PAN…</button>
     </div>
@@ -108,7 +108,7 @@ async function editor(b, reload) {
       <div class="field"><label for="cp">Phone</label><input id="cp" name="c_phone" value="${esc(c.phone || '')}" maxlength="40"></div>
       <div class="field"><label for="cs">State</label><select id="cs" name="c_state">${stateOptions(c.state)}</select></div>
       <div class="field full"><label for="ca">Address</label><textarea id="ca" name="c_address" rows="2" maxlength="1000">${esc(c.address || '')}</textarea></div>
-      ${reg ? `<div class="field"><label for="cg">Customer GSTIN (business customers)</label><input id="cg" name="c_gstin" value="${esc(c.gstin || '')}" maxlength="15" style="text-transform:uppercase"></div>` : ''}
+      ${idNumberHTML('c', c, { legend: 'Customer’s number printed on the bill', known: !!b.id })}
     </div>
     <label class="check small mt-05"><input type="checkbox" name="save_customer" ${b.id ? '' : 'checked'}> Save this customer for next time (details fill in when you search their name)</label>
     <details class="mt-1" ${ship.address ? 'open' : ''}><summary class="small">Ship to a different address</summary><div class="form-grid mt-1">
@@ -150,7 +150,7 @@ async function editor(b, reload) {
     const v = (n) => (dd.querySelector(`[name="${n}"]`)?.value || '').trim();
     return {
       id: b.id || undefined, bill_date: v('bill_date'), due_date: v('due_date') || null, template_id: v('template_id') || null,
-      customer: { name: v('c_name'), email: v('c_email'), phone: v('c_phone'), state: v('c_state'), address: v('c_address'), gstin: v('c_gstin').toUpperCase() },
+      customer: { name: v('c_name'), email: v('c_email'), phone: v('c_phone'), state: v('c_state'), address: v('c_address'), ...readIdNumber(dd) },
       ship_to: v('s_address') ? { name: v('s_name'), state: v('s_state'), address: v('s_address') } : null,
       place_of_supply: v('place_of_supply'), price_mode: v('price_mode') || 'exclusive', discount_paise: paise(v('discount')), notes: v('notes'),
       save_customer: !!dd.querySelector('[name=save_customer]')?.checked,
@@ -188,20 +188,21 @@ async function editor(b, reload) {
   cs.addEventListener('change', () => { if (reg && cs.value) pos.value = cs.value; recalc(); });
   $$('.bl-line', d).forEach(syncTaxRow);
   // Saved customers: search, pick to fill "Bill to"; or fill from their GST certificate / PAN (checked by a person).
-  let found = []; let ct;
+  let found = []; let ct; bindIdNumber(d);
   const setField = (n, val) => { const el = $(`[name="${n}"]`, d); if (el && val != null) { el.value = val; } };
   const fillCustomer = (x, mark = false) => {
-    setField('c_name', x.name); setField('c_email', x.email); setField('c_phone', x.phone); setField('c_address', x.address); setField('c_gstin', x.gstin);
+    setField('c_name', x.name); setField('c_email', x.email); setField('c_phone', x.phone); setField('c_address', x.address);
+    if (x.gstin || x.pan || !mark) setIdNumber(d, x);
     if (x.state) { setField('c_state', x.state); if (reg) pos.value = x.state; }
     if (x.ship_to?.address) { setField('s_name', x.ship_to.name); setField('s_state', x.ship_to.state); setField('s_address', x.ship_to.address); $('details', d).open = true; }
-    if (mark) ['c_name', 'c_gstin', 'c_state', 'c_address'].forEach((n) => { const el = $(`[name="${n}"]`, d); if (el?.value) el.classList.add('ocr-found'); });
+    if (mark) ['[name="c_name"]', '[name="c_state"]', '[name="c_address"]', '[data-idn-v]:not(:disabled)'].forEach((n) => { const el = $(n, d); if (el?.value) el.classList.add('ocr-found'); });
     recalc();
   };
   const custList = async () => {
     const q = $('[data-cust-q]', d).value.trim(); const box = $('[data-cust-r]', d);
     ({ customers: found } = await api('customers', { q }));
     box.hidden = false;
-    box.innerHTML = found.length ? found.map((x, n) => `<button type="button" class="code-o" data-cust-pick="${n}"><span class="code-top"><strong>${esc(x.name)}</strong>${x.gstin ? `<span class="badge">${esc(x.gstin)}</span>` : ''}${x.from_customer ? '<span class="badge">From their account</span>' : ''}</span>
+    box.innerHTML = found.length ? found.map((x, n) => `<button type="button" class="code-o" data-cust-pick="${n}"><span class="code-top"><strong>${esc(x.name)}</strong>${x.gstin || x.pan ? `<span class="badge">${esc(x.gstin || `PAN ${x.pan}`)}</span>` : ''}${x.from_customer ? '<span class="badge">From their account</span>' : ''}</span>
       <small class="muted">${esc([x.state, x.email, x.phone].filter(Boolean).join(' · '))}</small></button>`).join('')
       : `<p class="small muted">${q ? 'No saved customer matches. Fill in the details below; tick “Save this customer” to find them next time.' : 'No saved customers yet.'}</p>`;
   };
@@ -214,7 +215,7 @@ async function editor(b, reload) {
     if (e.target.closest('[data-cust-doc]')) {
       try {
         const { fillFromDocument } = await import('./partyfill.js');
-        const v = await fillFromDocument({ title: 'Fill the customer from a document', want: reg ? ['name', 'trade_name', 'gstin', 'state', 'address'] : ['name', 'trade_name', 'state', 'address'] });
+        const v = await fillFromDocument({ title: 'Fill the customer from a document', want: ['name', 'trade_name', 'gstin', 'pan', 'state', 'address'] });
         if (v) { fillCustomer({ ...v, name: v.name || v.trade_name }, true); toast('Details filled in. Check them before saving.', 'success'); }
       } catch (err) { showError(err); }
     }
@@ -366,18 +367,18 @@ async function customersTab(el) {
   const draw = async () => {
     const { customers } = await api('customers', { q });
     el.innerHTML = `<div class="flex between wrap-gap"><p class="small muted">Customers saved from bills (or from their GST certificate / PAN), and details customers saved in their own account. Search a name on a new bill and their details fill in. Bills already made keep their own copy.</p>
-        <div class="flex"><input type="search" class="search-input" data-cq placeholder="Name, GSTIN, email or phone" value="${esc(q)}"><button class="btn small" data-c-new>Add customer</button></div></div>
+        <div class="flex"><input type="search" class="search-input" data-cq placeholder="Name, GSTIN, PAN, email or phone" value="${esc(q)}"><button class="btn small" data-c-new>Add customer</button></div></div>
       ${table([{ label: 'Customer', html: (c) => `<button class="link strong" data-c-edit="${esc(c.id)}">${esc(c.name)}</button><div class="small muted">${esc([c.email, c.phone].filter(Boolean).join(' · '))}</div>` },
         { label: 'Saved by', html: (c) => (c.from_customer ? `<span class="badge${c.last_used_at ? ' info' : ' warn'}">The customer${c.last_used_at ? '' : ' · new'}</span>${c.checked_at ? '<div class="small muted">Checked against their document</div>' : ''}` : '<span class="small muted">CRDC</span>') },
-        { label: 'GSTIN', html: (c) => esc(c.gstin || '—') }, { label: 'State', html: (c) => esc(c.state || '—') },
+        { label: 'GSTIN or PAN', html: (c) => (c.gstin ? esc(c.gstin) : c.pan ? `PAN ${esc(c.pan)}` : '—') }, { label: 'State', html: (c) => esc(c.state || '—') },
         { label: 'Last billed', html: (c) => (c.last_used_at ? esc(fmtDate(c.last_used_at, { dateStyle: 'medium' })) : '—') }], customers, { empty: 'No saved customers yet. Tick “Save this customer” on a bill, or add one here.' })}`;
     el._list = customers;
   };
   // Details a customer keeps in their own account: shown here and used on bills; only the customer changes them.
   const view = (c) => dialog({
     title: c.name,
-    body: `<p class="small muted">Saved by the customer from their CRDC account${c.updated_at ? ` on ${esc(fmtDate(c.updated_at, { dateStyle: 'medium' }))}` : ''}. ${c.checked_at ? 'They ticked that they checked these against their GST certificate or PAN.' : 'Not confirmed against a document.'} Check the GSTIN before issuing a tax invoice.</p>
-      <dl class="specs small">${[['GSTIN', c.gstin], ['State', c.state], ['Address', c.address], ['Email', c.email], ['Phone', c.phone]].map(([k, v]) => `<dt>${k}</dt><dd>${esc(v || '—')}</dd>`).join('')}</dl>
+    body: `<p class="small muted">Saved by the customer from their CRDC account${c.updated_at ? ` on ${esc(fmtDate(c.updated_at, { dateStyle: 'medium' }))}` : ''}. ${c.checked_at ? 'They ticked that they checked these against their GST certificate or PAN.' : 'Not confirmed against a document.'} Check the GSTIN or PAN before issuing a tax invoice.</p>
+      <dl class="specs small">${[c.pan ? ['PAN', c.pan] : ['GSTIN', c.gstin], ['State', c.state], ['Address', c.address], ['Email', c.email], ['Phone', c.phone]].map(([k, v]) => `<dt>${k}</dt><dd>${esc(v || '—')}</dd>`).join('')}</dl>
       <p class="small mt-1">To use these details, search this customer on a new bill. Only the customer can change or remove them.</p>`,
     actions: [{ label: 'Close', value: null }],
   });
@@ -391,23 +392,24 @@ async function customersTab(el) {
         <div class="field"><label for="k2">Email</label><input id="k2" type="email" name="email" value="${esc(c.email || '')}"></div>
         <div class="field"><label for="k3">Phone</label><input id="k3" name="phone" value="${esc(c.phone || '')}" maxlength="40"></div>
         <div class="field"><label for="k4">State</label><select id="k4" name="state">${stateOptions(c.state)}</select></div>
-        <div class="field"><label for="k5">GSTIN (business customers)</label><input id="k5" name="gstin" value="${esc(c.gstin || '')}" maxlength="15" style="text-transform:uppercase"></div>
+        ${idNumberHTML('k', c, { known: !!c.id })}
         <div class="field full"><label for="k6">Address</label><textarea id="k6" name="address" rows="2" maxlength="1000">${esc(c.address || '')}</textarea></div>${pinHelperHTML('k')}</div>
         ${c.id ? '<p class="mt-1"><button type="button" class="btn small ghost danger" data-c-del>Remove from saved customers</button></p>' : ''}`,
       saveLabel: 'Save customer',
       onSave: async (dd) => {
         const v = (n) => dd.querySelector(`[name="${n}"]`).value.trim();
-        await api('customer_save', { id: c.id, customer: { name: v('name'), email: v('email'), phone: v('phone'), state: v('state'), gstin: v('gstin').toUpperCase(), address: v('address') } });
+        await api('customer_save', { id: c.id, customer: { name: v('name'), email: v('email'), phone: v('phone'), state: v('state'), ...readIdNumber(dd), address: v('address') } });
         toast('Customer saved.', 'success'); await draw(); return true;
       },
-      onOpen: (dd) => bindPinHelper(dd, { state: () => dd.querySelector('[name="state"]'), address: () => dd.querySelector('[name="address"]') }),
+      onOpen: (dd) => { bindIdNumber(dd); bindPinHelper(dd, { state: () => dd.querySelector('[name="state"]'), address: () => dd.querySelector('[name="address"]') }); },
     }).addEventListener('click', async (e) => {
       const dd = e.currentTarget;
       try {
         if (e.target.closest('[data-c-doc]')) {
           const { fillFromDocument } = await import('./partyfill.js');
-          const v = await fillFromDocument({ title: 'Fill the customer from a document', want: ['name', 'trade_name', 'gstin', 'state', 'address'] });
-          if (v) { for (const [k, val] of Object.entries({ name: v.name || v.trade_name, gstin: v.gstin, state: v.state, address: v.address })) { const i = dd.querySelector(`[name="${k}"]`); if (i && val) { i.value = val; i.classList.add('ocr-found'); } } }
+          const v = await fillFromDocument({ title: 'Fill the customer from a document', want: ['name', 'trade_name', 'gstin', 'pan', 'state', 'address'] });
+          if (v && (v.gstin || v.pan)) setIdNumber(dd, v);
+          if (v) { for (const [k, val] of Object.entries({ name: v.name || v.trade_name, state: v.state, address: v.address })) { const i = dd.querySelector(`[name="${k}"]`); if (i && val) { i.value = val; i.classList.add('ocr-found'); } } }
         }
         if (e.target.closest('[data-c-del]') && await confirmDialog('Remove this saved customer?', 'Bills already made keep their details. Only the saved entry is removed.', 'Remove')) {
           await api('customer_delete', { id: c.id }); dd.close(); dd.remove(); toast('Removed.', 'success'); await draw();

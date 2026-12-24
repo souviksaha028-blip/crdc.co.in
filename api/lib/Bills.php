@@ -28,6 +28,7 @@ final class Bills
         'Kerala' => '32', 'Tamil Nadu' => '33', 'Puducherry' => '34', 'Andaman and Nicobar Islands' => '35', 'Telangana' => '36',
         'Andhra Pradesh' => '37', 'Ladakh' => '38', 'Other Territory' => '97', 'Outside India (export)' => '96'];
     private const GSTIN = '/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/';
+    private const PAN = '/^[A-Z]{5}[0-9]{4}[A-Z]$/';
     private const MAX_ITEMS = 200;
 
     private static function raise(string $msg, int $code = 400): never
@@ -196,12 +197,21 @@ final class Bills
         $str = fn($v, int $max) => mb_substr(trim((string) ($v ?? '')), 0, $max);
         $c = is_array($in['customer'] ?? null) ? $in['customer'] : [];
         $cust = ['name' => $str($c['name'] ?? '', 200), 'email' => strtolower($str($c['email'] ?? '', 255)), 'phone' => $str($c['phone'] ?? '', 40),
-            'address' => $str($c['address'] ?? '', 1000), 'state' => $str($c['state'] ?? '', 60), 'gstin' => strtoupper(str_replace(' ', '', $str($c['gstin'] ?? '', 20)))];
+            'address' => $str($c['address'] ?? '', 1000), 'state' => $str($c['state'] ?? '', 60), 'gstin' => strtoupper(str_replace(' ', '', $str($c['gstin'] ?? '', 20))),
+            'pan' => strtoupper(preg_replace('/\s+/', '', $str($c['pan'] ?? '', 20)))];
         if ($cust['email'] !== '' && !filter_var($cust['email'], FILTER_VALIDATE_EMAIL)) self::raise('The customer email is not valid');
         if ($cust['state'] !== '' && !isset(self::STATES[$cust['state']])) self::raise('Choose the customer’s state from the list');
         if ($cust['gstin'] !== '') {
             if (!preg_match(self::GSTIN, $cust['gstin'])) self::raise('The customer GSTIN is not valid (15 characters, e.g. 19ABCDE1234F1Z5)');
             if ($cust['state'] !== '' && substr($cust['gstin'], 0, 2) !== self::STATES[$cust['state']]) self::raise('The customer GSTIN starts with ' . substr($cust['gstin'], 0, 2) . ', but ' . $cust['state'] . ' is state code ' . self::STATES[$cust['state']]);
+        }
+        // One number is printed on the bill: the GSTIN, or the PAN of a customer without one (a GSTIN already contains the PAN).
+        if ($cust['pan'] !== '') {
+            if (!preg_match(self::PAN, $cust['pan'])) self::raise('The customer PAN is not valid (10 characters, e.g. ABCDE1234F)');
+            if ($cust['gstin'] !== '') {
+                if (substr($cust['gstin'], 2, 10) !== $cust['pan']) self::raise('The PAN does not match characters 3–12 of the GSTIN');
+                $cust['pan'] = '';
+            }
         }
         $ship = null;
         if (is_array($in['ship_to'] ?? null) && trim((string) ($in['ship_to']['address'] ?? '')) !== '') {
@@ -300,33 +310,33 @@ final class Bills
     private static function custOut(array $r): array
     {
         return ['id' => $r['id'], 'name' => $r['name'], 'email' => $r['email'] ?? '', 'phone' => $r['phone'] ?? '', 'state' => $r['state'] ?? '', 'address' => $r['address'] ?? '',
-            'gstin' => $r['gstin'] ?? '', 'ship_to' => $r['ship_to'] ? (is_array($r['ship_to']) ? $r['ship_to'] : json_decode((string) $r['ship_to'], true)) : null,
+            'gstin' => $r['gstin'] ?? '', 'pan' => $r['pan'] ?? '', 'ship_to' => $r['ship_to'] ? (is_array($r['ship_to']) ? $r['ship_to'] : json_decode((string) $r['ship_to'], true)) : null,
             'last_used_at' => $r['last_used_at'] ? Db::isoOut((string) $r['last_used_at']) : null,
             // Kept by the customer in their own account: staff use them on bills, only the customer changes them.
             'from_customer' => ($r['source'] ?? 'staff') === 'customer', 'checked_at' => !empty($r['checked_at']) ? Db::isoOut((string) $r['checked_at']) : null,
             'updated_at' => !empty($r['updated_at']) ? Db::isoOut((string) $r['updated_at']) : null];
     }
 
-    /** Saved customers, most recently used first; q matches name, GSTIN, email or phone. */
+    /** Saved customers, most recently used first; q matches name, GSTIN, PAN, email or phone. */
     private static function customers(array $b): array
     {
         self::need('billing.create', 'You do not have permission to see saved customers');
         $q = mb_substr(trim((string) ($b['q'] ?? '')), 0, 100);
         $w = '1 = 1'; $p = [];
-        if ($q !== '') { $w = '(name LIKE ? OR gstin LIKE ? OR email LIKE ? OR phone LIKE ?)'; $like = '%' . addcslashes($q, '%_\\') . '%'; $p = [$like, strtoupper($like), strtolower($like), $like]; }
+        if ($q !== '') { $w = '(name LIKE ? OR gstin LIKE ? OR pan LIKE ? OR email LIKE ? OR phone LIKE ?)'; $like = '%' . addcslashes($q, '%_\\') . '%'; $p = [$like, strtoupper($like), strtoupper($like), strtolower($like), $like]; }
         if (($b['source'] ?? '') === 'customer') $w .= " AND source = 'customer'";
         // Details customers saved themselves come first until they are used on a bill.
         return ['customers' => array_map([self::class, 'custOut'], Db::all("SELECT * FROM bill_customers WHERE $w ORDER BY (source = 'customer' AND last_used_at IS NULL) DESC, last_used_at IS NULL, last_used_at DESC, updated_at DESC, name LIMIT 30", $p))];
     }
 
-    /** Checks a customer the same way a bill does (GSTIN, state code, email). */
+    /** Checks a customer the same way a bill does (GSTIN, PAN, state code, email). */
     private static function cleanCustomer(array $c): array
     {
         $row = self::compute(['customer' => $c, 'ship_to' => $c['ship_to'] ?? null, 'items' => []]);
         $cust = $row['customer'];
         if ($cust['name'] === '') self::raise('Add the customer’s name');
         return ['name' => $cust['name'], 'email' => $cust['email'] ?: null, 'phone' => $cust['phone'] ?: null, 'state' => $cust['state'] ?: null,
-            'address' => $cust['address'] ?: null, 'gstin' => $cust['gstin'] ?: null, 'ship_to' => $row['ship_to'] ?? null];
+            'address' => $cust['address'] ?: null, 'gstin' => $cust['gstin'] ?: null, 'pan' => $cust['pan'] ?: null, 'ship_to' => $row['ship_to'] ?? null];
     }
 
     private static function customerSave(array $b): array
@@ -340,6 +350,7 @@ final class Bills
                 if (!$old) self::raise('Customer not found', 404);
                 if ($old['source'] === 'customer') self::raise('The customer keeps these details in their own account. Ask them to update them, or type changes on the bill itself.', 409);
                 if ($row['gstin'] && Db::value("SELECT id FROM bill_customers WHERE gstin = ? AND id <> ? AND source = 'staff'", [$row['gstin'], $id])) self::raise('Another saved customer has this GSTIN');
+                if ($row['pan'] && Db::value("SELECT id FROM bill_customers WHERE pan = ? AND id <> ? AND source = 'staff'", [$row['pan'], $id])) self::raise('Another saved customer has this PAN');
                 Db::updateRow('bill_customers', 'id', $id, $row + ['updated_by' => Ctx::uid()]);
                 Activity::log(['action' => 'bill_customer.edit', 'section' => 'billing', 'entity' => 'bill_customers', 'entity_id' => $id, 'old' => ['name' => $old['name'], 'gstin' => $old['gstin']], 'new' => ['name' => $row['name'], 'gstin' => $row['gstin']]]);
                 return self::custOut(Db::one('SELECT * FROM bill_customers WHERE id = ?', [$id]));
@@ -352,18 +363,19 @@ final class Bills
     private static function remember(array $c, ?array $ship, bool $used = true): array
     {
         $row = ['name' => $c['name'], 'email' => ($c['email'] ?? '') ?: null, 'phone' => ($c['phone'] ?? '') ?: null, 'state' => ($c['state'] ?? '') ?: null,
-            'address' => ($c['address'] ?? '') ?: null, 'gstin' => ($c['gstin'] ?? '') ?: null, 'ship_to' => $ship, 'updated_by' => Ctx::uid()];
+            'address' => ($c['address'] ?? '') ?: null, 'gstin' => ($c['gstin'] ?? '') ?: null, 'pan' => ($c['pan'] ?? '') ?: null, 'ship_to' => $ship, 'updated_by' => Ctx::uid()];
         if ($used) $row['last_used_at'] = Db::now();
         if ($used) {
             // A bill using a customer's own details unchanged marks them as used (so they stop showing as new); nothing is copied.
-            $mine = Db::one("SELECT * FROM bill_customers WHERE source = 'customer' AND name = ? AND (gstin <=> ?) AND (email <=> ?) AND (state <=> ?) AND (address <=> ?) LIMIT 1",
-                [$row['name'], $row['gstin'], $row['email'], $row['state'], $row['address']]);
+            $mine = Db::one("SELECT * FROM bill_customers WHERE source = 'customer' AND name = ? AND (gstin <=> ?) AND (pan <=> ?) AND (email <=> ?) AND (state <=> ?) AND (address <=> ?) LIMIT 1",
+                [$row['name'], $row['gstin'], $row['pan'], $row['email'], $row['state'], $row['address']]);
             if ($mine) { Db::run('UPDATE bill_customers SET last_used_at = ? WHERE id = ?', [Db::now(), $mine['id']]); return self::custOut(Db::one('SELECT * FROM bill_customers WHERE id = ?', [$mine['id']])); }
         }
         // Otherwise only staff entries: details a customer keeps in their own account are never changed from a bill.
         $old = $row['gstin'] ? Db::one("SELECT * FROM bill_customers WHERE gstin = ? AND source = 'staff' FOR UPDATE", [$row['gstin']]) : null;
-        $old ??= $row['email'] ? Db::one("SELECT * FROM bill_customers WHERE email = ? AND (gstin IS NULL OR gstin = ?) AND source = 'staff' ORDER BY updated_at DESC LIMIT 1 FOR UPDATE", [$row['email'], (string) $row['gstin']]) : null;
-        $old ??= Db::one("SELECT * FROM bill_customers WHERE name = ? AND gstin IS NULL AND email IS NULL AND source = 'staff' LIMIT 1 FOR UPDATE", [$row['name']]);
+        $old ??= $row['pan'] ? Db::one("SELECT * FROM bill_customers WHERE pan = ? AND source = 'staff' FOR UPDATE", [$row['pan']]) : null;
+        $old ??= $row['email'] ? Db::one("SELECT * FROM bill_customers WHERE email = ? AND (gstin IS NULL OR gstin = ?) AND (pan IS NULL OR pan = ? OR pan = ?) AND source = 'staff' ORDER BY updated_at DESC LIMIT 1 FOR UPDATE", [$row['email'], (string) $row['gstin'], (string) $row['pan'], substr((string) $row['gstin'], 2, 10)]) : null;
+        $old ??= Db::one("SELECT * FROM bill_customers WHERE name = ? AND gstin IS NULL AND (pan IS NULL OR pan = ?) AND email IS NULL AND source = 'staff' LIMIT 1 FOR UPDATE", [$row['name'], substr((string) $row['gstin'], 2, 10)]);
         if ($old) {
             Db::updateRow('bill_customers', 'id', $old['id'], $row);
             $id = $old['id'];
@@ -396,7 +408,7 @@ final class Bills
     }
 
     /**
-     * Save the signed-in person's own billing details (name, GSTIN, state, address, contact). Checked like a bill's
+     * Save the signed-in person's own billing details (name, GSTIN or PAN, state, address, contact). Checked like a bill's
      * customer. Only their own row is ever touched; CRDC staff see it in Saved customers and pick it on bills.
      */
     private static function myDetailsSave(array $b): array
@@ -412,9 +424,9 @@ final class Bills
             $uid = Ctx::uid();
             $old = Db::one('SELECT * FROM bill_customers WHERE user_id = ? FOR UPDATE', [$uid]);
             $row += ['source' => 'customer', 'updated_by' => $uid];
-            // Ticked "I checked these details against my document": kept until the GSTIN, name or address change without it.
+            // Ticked "I checked these details against my document": kept until the GSTIN, PAN, name or address change without it.
             if ($checked) $row['checked_at'] = Db::now();
-            elseif ($old && ($old['gstin'] !== $row['gstin'] || $old['name'] !== $row['name'] || $old['address'] !== $row['address'])) $row['checked_at'] = null;
+            elseif ($old && ($old['gstin'] !== $row['gstin'] || $old['pan'] !== $row['pan'] || $old['name'] !== $row['name'] || $old['address'] !== $row['address'])) $row['checked_at'] = null;
             if ($old) {
                 Db::updateRow('bill_customers', 'id', $old['id'], $row + ['last_used_at' => null]);
                 $id = $old['id'];
@@ -426,9 +438,9 @@ final class Bills
                 Activity::log(['action' => 'bill_customer.self_add', 'section' => 'billing', 'entity' => 'bill_customers', 'entity_id' => $id, 'new' => ['name' => $row['name'], 'gstin' => $row['gstin'], 'state' => $row['state']]]);
             }
             // The administrator gets a notice in their CRDC account (not an email) so the details can be checked before billing.
-            if (!$old || $old['gstin'] !== $row['gstin'] || $old['name'] !== $row['name'] || $old['address'] !== $row['address'] || $old['state'] !== $row['state']) {
+            if (!$old || $old['gstin'] !== $row['gstin'] || $old['pan'] !== $row['pan'] || $old['name'] !== $row['name'] || $old['address'] !== $row['address'] || $old['state'] !== $row['state']) {
                 foreach (Db::all("SELECT id FROM profiles WHERE role = 'admin' AND is_active = 1 AND id <> ?", [$uid]) as $a) {
-                    Hooks::notify($a['id'], ($old ? 'Billing details changed: ' : 'New billing details: ') . $row['name'], 'Saved by the customer from their account' . ($row['gstin'] ? ' (GSTIN ' . $row['gstin'] . ')' : '') . '. Check them before billing.', 'admin/bills.html?tab=customers');
+                    Hooks::notify($a['id'], ($old ? 'Billing details changed: ' : 'New billing details: ') . $row['name'], 'Saved by the customer from their account' . ($row['gstin'] ? ' (GSTIN ' . $row['gstin'] . ')' : ($row['pan'] ? ' (with a PAN)' : '')) . '. Check them before billing.', 'admin/bills.html?tab=customers');
                 }
             }
             return self::custOut(Db::one('SELECT * FROM bill_customers WHERE id = ?', [$id]));

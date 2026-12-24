@@ -699,6 +699,8 @@ fieldset.ds-group[disabled] { opacity: .55; }
 .admin-side .nav-group > summary::-webkit-details-marker { display: none; }
 .admin-side .nav-group > summary::after { content: '+'; font-size: .9rem; color: var(--muted); }
 .admin-side .nav-group[open] > summary::after { content: '–'; }
+.admin-side .nav-group[open] > summary .nav-count { display: none; }   /* open: the numbers beside the links say it */
+.admin-side .nav-group > summary .nav-count { letter-spacing: 0; }
 .admin-side .nav-group > a { display: block; padding-left: 1.2rem; }
 @media (max-width: 900px) {
   .admin-side nav { grid-auto-flow: row; overflow-x: visible; }   /* the open menu scrolls as a whole (.is-menu-open) */

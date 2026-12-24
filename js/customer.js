@@ -12,7 +12,7 @@ import { isConfigured, CONFIG } from './config.js';
 import { requireUser, currentProfile, signOut, profileComplete } from './session.js';
 import { detailsFields, checkDetails, readDetails } from './auth.js';
 import { stepper, paymentSummary, paymentDetailsHTML, support, supportHTML, isMade, STAGE_LABEL, PART_LABEL } from './fulfil.js';
-import { billDocHTML, paintBillQR, STATES } from './hsn.js';
+import { billDocHTML, paintBillQR, STATES, idNumberHTML, bindIdNumber, readIdNumber, setIdNumber } from './hsn.js';
 import { billHTML, KIND_LABEL } from './bills.js';
 import { addressHTML, bindAddress, readAddress, pinHelperHTML, bindPinHelper } from './address.js';
 
@@ -399,7 +399,7 @@ async function profilePage() {
       <div class="full flex between"><span data-st></span><button class="btn" type="submit">Save profile</button></div>
     </form>
     <h2 class="h3 mt-3">Billing details for invoices</h2>
-    <p class="small muted">If CRDC should bill your business (with your GSTIN on the invoice), add those details here. You can fill them from a photo of your GST registration certificate or PAN card: it is read on this device and the photo is not uploaded. CRDC staff see these details and use them on your bills; only you can change them.</p>
+    <p class="small muted">Add the name, address and GSTIN or PAN that CRDC should print on your bills. You can fill them from a PDF or photo of your GST registration certificate or PAN card: it is read on this device and not uploaded. CRDC staff see these details and use them on your bills; only you can change them.</p>
     <div data-billing class="mt-1"><p class="muted small">Loading…</p></div>
     <h2 class="h3 mt-3">Password</h2>
     <form class="form form-grid" data-pw novalidate><div class="field"><label for="np">New password</label><input id="np" name="password" type="password" minlength="10" required autocomplete="new-password"></div>
@@ -480,7 +480,7 @@ async function billingDetails(box) {
   try { cur = (await invoke('bills', { action: 'my_details' })).details; } catch (err) { box.innerHTML = ''; showError(err, box); return; }
   const draw = (d, open = false) => {
     if (d && !open) {
-      box.innerHTML = `<div class="bill-details-box"><p><strong>${esc(d.name)}</strong>${d.gstin ? ` · GSTIN ${esc(d.gstin)}` : ''}</p>
+      box.innerHTML = `<div class="bill-details-box"><p><strong>${esc(d.name)}</strong>${d.gstin ? ` · GSTIN ${esc(d.gstin)}` : d.pan ? ` · PAN ${esc(d.pan)}` : ''}</p>
         <p class="small">${esc(d.address || '')}${d.state ? `<br>${esc(d.state)}` : ''}</p>
         <p class="small muted">${d.email ? esc(d.email) : ''}${d.phone ? ` · ${esc(d.phone)}` : ''}</p>
         <p class="small ${d.checked_at ? '' : 'muted'}">${d.checked_at ? `You confirmed these against your document on ${esc(fmtDate(d.checked_at, { dateStyle: 'medium' }))}.` : 'Not yet confirmed against a document.'}</p>
@@ -492,11 +492,11 @@ async function billingDetails(box) {
       };
       return;
     }
-    const v = d || { name: '', gstin: '', state: '', address: '', phone: profile.phone || '', email: user.email };
+    const v = d || { name: '', gstin: '', pan: '', state: '', address: '', phone: profile.phone || '', email: user.email };
     box.innerHTML = `<form class="form form-grid" data-bd novalidate>
       <div class="full flex between"><span class="small muted">${d ? '' : 'No billing details saved yet.'}</span><button class="btn small ghost" type="button" data-bd-doc>Fill from GST certificate / PAN…</button></div>
-      <div class="field full"><label for="bd-name">Business or legal name</label><input id="bd-name" name="name" maxlength="200" required value="${esc(v.name)}" autocomplete="organization"></div>
-      <div class="field"><label for="bd-gstin">GSTIN <span class="muted small">(if registered)</span></label><input id="bd-gstin" name="gstin" maxlength="15" value="${esc(v.gstin)}" style="text-transform:uppercase" pattern="[0-9]{2}[A-Za-z]{5}[0-9]{4}[A-Za-z][1-9A-Za-z][Zz][0-9A-Za-z]" title="15 characters, e.g. 19ABCDE1234F1Z5"></div>
+      <div class="field full"><label for="bd-name">Business name or your full name</label><input id="bd-name" name="name" maxlength="200" required value="${esc(v.name)}" autocomplete="organization"></div>
+      ${idNumberHTML('bd', v, { known: !!d })}
       <div class="field"><label for="bd-state">State</label><select id="bd-state" name="state"><option value="">—</option>${STATES.map(([c, n]) => `<option value="${esc(n)}" ${n === v.state ? 'selected' : ''}>${esc(n)} (${c})</option>`).join('')}</select></div>
       <div class="field full"><label for="bd-address">Billing address</label><textarea id="bd-address" name="address" rows="2" maxlength="1000">${esc(v.address)}</textarea></div>
       ${pinHelperHTML('bd')}
@@ -505,15 +505,16 @@ async function billingDetails(box) {
       <label class="check full"><input type="checkbox" name="checked" ${d?.checked_at ? 'checked' : ''}> I checked these details against my GST certificate or PAN</label>
       <div class="full flex between"><span></span><span class="flex">${d ? '<button class="btn ghost" type="button" data-bd-cancel>Cancel</button>' : ''}<button class="btn" type="submit">Save billing details</button></span></div>
     </form>`;
-    const f = $('[data-bd]', box);
+    const f = $('[data-bd]', box); const num = bindIdNumber(f, { required: true });
     bindPinHelper(f, { state: () => $('[name="state"]', f), address: () => $('[name="address"]', f) });
     $('[data-bd-cancel]', box)?.addEventListener('click', () => draw(cur));
     $('[data-bd-doc]', box).onclick = async () => {
       const { fillFromDocument } = await import('./admin/partyfill.js');
-      const got = await fillFromDocument({ title: 'Fill from your GST certificate or PAN', want: ['name', 'gstin', 'state', 'address'],
-        intro: 'Choose a photo or scan of your GST registration certificate (or PAN card). It is read on this device; the photo is not uploaded.' });
+      const got = await fillFromDocument({ title: 'Fill from your GST certificate or PAN', want: ['name', 'gstin', 'pan', 'state', 'address'],
+        intro: 'Choose a PDF, photo or scan of your GST registration certificate (or PAN card). It is read on this device and not uploaded.' });
       if (!got) return;
-      for (const k of ['name', 'gstin', 'state', 'address']) if (got[k]) f.elements[k].value = got[k];
+      for (const k of ['name', 'state', 'address']) if (got[k]) f.elements[k].value = got[k];
+      if (got.gstin || got.pan) { setIdNumber(f, got); num.recheck(); }
       f.elements.checked.checked = true;
       toast('Details filled in. Check them, then save.');
     };
@@ -523,7 +524,7 @@ async function billingDetails(box) {
       const x = Object.fromEntries(new FormData(f).entries());
       try {
         cur = (await invoke('bills', { action: 'my_details_save', checked: !!x.checked,
-          details: { name: x.name, gstin: (x.gstin || '').toUpperCase().replace(/\s+/g, ''), state: x.state, address: x.address, email: x.email, phone: x.phone } })).details;
+          details: { name: x.name, ...readIdNumber(f), state: x.state, address: x.address, email: x.email, phone: x.phone } })).details;
         toast('Billing details saved. CRDC will use them on your bills.', 'success'); draw(cur);
       } catch (err) { showError(err); setBusy(btn, false); }
     };
