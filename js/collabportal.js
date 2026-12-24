@@ -10,13 +10,13 @@ import { studio, statusPill, openProfile } from './studio.js';
 
 const SECTIONS = [['studio', 'My Studio'], ['posts', 'My Posts'], ['portfolio', 'My Portfolio'], ['submissions', 'My Submissions'], ['approvals', 'Approval Status'], ['notes', 'Notifications'], ['profile', 'Profile and Account Settings'], ['guidelines', 'Collaboration Guidelines']];
 const FILTERS = [['', 'All'], ['draft', 'Drafts'], ['submitted', 'Waiting for approval'], ['changes_requested', 'Changes requested'], ['approved', 'Approved'], ['published', 'On the website'], ['rejected', 'Not approved'], ['held,hidden,archived', 'Held by CRDC']];
-let user; let db; let me; let work; let notes = []; let filter = '';
+let user; let db; let me; let work; let notes = []; let filter = ''; let page0 = '';   // page0: a page of its own in this menu, such as 'jobs'
 
 const pane = () => $('[data-portal]');
 const at = () => { const k = location.hash.slice(1); return SECTIONS.some(([s]) => s === k) ? k : 'studio'; };
 const count = (...s) => (work?.posts || []).filter((p) => s.includes(p.status)).length;
 const artist = () => me.account.kind === 'artist';
-const page = (n) => url(`${artist() ? 'admin' : 'customer'}/${n === 'gallery' && artist() ? 'my-gallery' : n}.html`);
+const page = (n) => url(`${artist() ? 'admin' : 'customer'}/${n === 'gallery' && artist() ? 'my-gallery' : n}.html`) + (!artist() && ['messages', 'interviews'].includes(n) ? '?in=studio' : '');   // these two are also in the visitor account
 const when = (d) => fmtDate(d, { dateStyle: 'medium', timeStyle: 'short' });
 
 async function load() {
@@ -25,13 +25,14 @@ async function load() {
 }
 
 function nav() {
-  const cur = at(); const unread = notes.filter((n) => !n.read_at).length;
+  const cur = page0 ? '' : at(); const home = page0 ? url('collaborator/dashboard.html') : ''; const unread = notes.filter((n) => !n.read_at).length;
   const num = { submissions: count('submitted', 'changes_requested'), notes: unread, guidelines: me.account.onboarded ? 0 : 1 };
   const more = [me.gallery && ['gallery', 'My Gallery'], me.messages !== null && ['messages', 'Messages', me.messages], me.jobs !== null && ['jobs', 'Job orders', me.jobs], me.interviews !== null && ['interviews', 'My interviews', me.interviews]].filter(Boolean);
-  $('[data-nav]').innerHTML = `${SECTIONS.map(([k, l]) => `<a href="#${k}" ${k === cur ? 'aria-current="page"' : ''}>${esc(l)}${num[k] ? ` (${num[k]})` : ''}</a>`).join('')}
-    ${more.length ? `<span class="cp-sep"></span>${more.map(([k, l, c]) => `<a href="${page(k)}">${esc(l)}${c ? ` (${c})` : ''}</a>`).join('')}` : ''}
+  $('[data-nav]').innerHTML = `${SECTIONS.map(([k, l]) => `<a href="${home}#${k}" ${k === cur ? 'aria-current="page"' : ''}>${esc(l)}${num[k] ? ` (${num[k]})` : ''}</a>`).join('')}
+    ${more.length ? `<span class="cp-sep"></span>${more.map(([k, l, c]) => `<a href="${page(k)}" ${k === page0 ? 'aria-current="page"' : ''}>${esc(l)}${c ? ` (${c})` : ''}</a>`).join('')}` : ''}
     <span class="cp-sep"></span><a href="${url(artist() ? 'admin/dashboard.html' : 'customer/dashboard.html')}">${artist() ? 'My sections at CRDC' : 'My CRDC account'}</a><button class="link" data-signout>Sign out</button>`;
   $('[data-signout]').onclick = () => signOut();
+  const n = $('[data-nav]'); const c = $('[aria-current]', n); if (c && n.scrollWidth > n.clientWidth) n.scrollLeft = c.getBoundingClientRect().left - n.getBoundingClientRect().left + n.scrollLeft - 16;   // phones: the menu is one row, start at the open page
 }
 
 const show = (el, only, extra = {}) => studio(el, { user, me: work, gallery: me.gallery, only, changed: (w) => { work = w; nav(); }, ...extra });
@@ -86,6 +87,15 @@ const DRAW = {
   },
 };
 
+const wrap = (title, inner) => `<section class="portal-wrap is-ivory"><div class="wrap portal-grid"><aside class="portal-nav"><p class="eyebrow">${esc(me.account.kind_label)}</p><p class="portal-name">${esc(me.account.name)}<span class="small muted cp-code">${esc(me.account.code)}</span></p><nav data-nav aria-label="Dashboard"></nav></aside>
+    <div class="portal-main"><h1 data-title>${esc(title)}</h1><div data-portal>${inner}</div></div></div></section>`;
+
+/** A student collaborator's page of its own (My Gallery, job orders, messages, interviews; js/customer.js), drawn with this menu. */
+export async function openFrame(who) {
+  user = who; db = await supabase(); await load();
+  return (name, title, inner) => { page0 = name; $('[data-view]').innerHTML = wrap(title, inner); nav(); };
+}
+
 async function go() {
   const k = at(); nav(); $('[data-title]').textContent = SECTIONS.find(([s]) => s === k)[1];
   const el = document.createElement('div'); pane().replaceChildren(el);   // a new box each time: no handlers left over from the section before
@@ -99,8 +109,7 @@ export async function render() {
     view.innerHTML = `<section class="portal-wrap is-ivory"><div class="wrap wrap-narrow"><h1>Collaborators' dashboard</h1><div class="empty mt-2">${esc(err.message)}<p class="mt-1 small" style="font-style:normal"><a href="${url('customer/collaborate.html')}">Collaborate with CRDC</a> · <a href="${url('customer/dashboard.html')}">My CRDC account</a></p></div></div></section>`; return;
   }
   if (new URLSearchParams(location.search).has('picture')) history.replaceState(null, '', location.pathname + location.search + '#studio');
-  view.innerHTML = `<section class="portal-wrap is-ivory"><div class="wrap portal-grid"><aside class="portal-nav"><p class="eyebrow">${esc(me.account.kind_label)}</p><p class="portal-name">${esc(me.account.name)}<span class="small muted cp-code">${esc(me.account.code)}</span></p><nav data-nav aria-label="Dashboard"></nav></aside>
-    <div class="portal-main"><h1 data-title></h1><div data-portal></div></div></div></section>`;
+  view.innerHTML = wrap('', '');
   window.addEventListener('hashchange', () => { go().catch(showError); scrollTo({ top: 0 }); });
   await go();
 }

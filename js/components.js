@@ -241,7 +241,7 @@ export async function renderLayout() {
           <div class="header-actions">
             ${area !== 'admin' ? `<button type="button" class="icon-btn" data-search-open aria-label="Search" aria-expanded="false" aria-controls="site-search">${icon.search}</button>` : ''}
             ${area !== 'admin' ? `<a class="icon-btn" href="${url('cart.html')}" aria-label="Cart">${icon.bag}<span class="count" data-cart-count hidden>0</span></a>` : ''}
-            <a class="icon-btn" href="${url(area === 'admin' ? 'admin/dashboard.html' : 'customer/dashboard.html')}" aria-label="Account" data-account>${icon.user}</a>
+            <a class="icon-btn" href="${url(area === 'admin' ? 'admin/dashboard.html' : area === 'collaborator' ? 'collaborator/dashboard.html' : 'customer/dashboard.html')}" aria-label="Account" data-account>${icon.user}</a>
             ${area === 'public' ? `<a class="btn small gold book-cta" href="${url('booking.html')}">Book a consultation</a>` : ''}
             <button class="icon-btn menu-toggle" aria-label="Open menu" aria-expanded="false" aria-controls="drawer">${icon.menu}</button>
           </div>

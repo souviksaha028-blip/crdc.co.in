@@ -116,10 +116,10 @@ Customer's own account: crdc.co.in/customer/… All use js/customer.js (#514) or
 | **210** | [`customer/profile.html`](../customer/profile.html) | My profile | Code: #514 | 1.1 KB |
 | **211** | [`customer/studio.html`](../customer/studio.html) | MY STUDIO, old address: opens the collaborators' dashboard (#349) | Code: js/studio.js (#533) | 1.2 KB |
 | **212** | [`customer/collaborate.html`](../customer/collaborate.html) | Collaborate with CRDC: applications for Student and Artist Collaboration | Code: #514 #563 | 1.4 KB |
-| **213** | [`customer/jobs.html`](../customer/jobs.html) | Job orders given to a student | Code: #514 #557 · #414 #1071 | 1.3 KB |
+| **213** | [`customer/jobs.html`](../customer/jobs.html) | Job orders given to a student collaborator, in the collaborators' menu | Code: #514 #557 #566 · #414 #1071 | 1.3 KB |
 | **214** | [`customer/messages.html`](../customer/messages.html) | Messages of a student | Code: #514 #558 · #415 #1069 | 1.3 KB |
 | **215** | [`customer/review.html`](../customer/review.html) | Review page of a student’s submitted work | Code: #514 #560 · #417 #1074 | 1.4 KB |
-| **216** | [`customer/gallery.html`](../customer/gallery.html) | My Gallery of a student: private pictures and the image editor | Code: #514 #562 · #418 #1076 | 1.2 KB |
+| **216** | [`customer/gallery.html`](../customer/gallery.html) | My Gallery of a student collaborator, in the collaborators' menu | Code: #514 #562 #566 · #418 #1076 | 1.2 KB |
 | **217** | [`customer/interviews.html`](../customer/interviews.html) | My interviews of an applicant or student | Code: #514 #564 · #420 #1078 | 1.2 KB |
 
 ## 3 · ADMIN PORTAL (300–399) — folder admin/

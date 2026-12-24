@@ -17,20 +17,22 @@ import { billHTML, KIND_LABEL } from './bills.js';
 import { addressHTML, bindAddress, readAddress, pinHelperHTML, bindPinHelper } from './address.js';
 
 const view = () => $('[data-view]');
-let db; let user; let profile; let tz; let studioOk = false; let jobsN = null; let chatN = null; let galOk = false; let talkN = null;
+let db; let user; let profile; let tz; let studioOk = false; let jobsN = null; let chatN = null; let galOk = false; let talkN = null; let frame = null;   // frame: the collaborators' menu around this page
 const IST = 'Asia/Kolkata';
 const tzLabel = (z) => zoneLabel(z === 'Asia/Calcutta' ? IST : z);
 
 const NAV = [
   ['customer-dashboard', 'dashboard.html', 'Overview'], ['customer-bookings', 'bookings.html', 'Bookings'], ['customer-orders', 'orders.html', 'Orders'],
-  ['customer-requests', 'requests.html', 'Commissions & purchases'], ['customer-studio', 'studio.html', 'MY STUDIO'], ['customer-gallery', 'gallery.html', 'My Gallery'], ['customer-interviews', 'interviews.html', 'My interviews'], ['customer-messages', 'messages.html', 'Messages'], ['customer-jobs', 'jobs.html', 'Job orders'], ['customer-collaborate', 'collaborate.html', 'Collaborate with CRDC'],
+  ['customer-requests', 'requests.html', 'Commissions & purchases'], ['customer-interviews', 'interviews.html', 'My interviews'], ['customer-messages', 'messages.html', 'Messages'], ['customer-collaborate', 'collaborate.html', 'Collaborate with CRDC'],
   ['customer-profile', 'profile.html', 'Profile & documents'],
 ];
+// MY STUDIO, My Gallery and job orders belong to the collaborators' accounts and are never listed in the visitor account.
 function layout(page, title, inner) {
+  if (frame) return frame(page === 'customer-review' ? 'jobs' : page.slice(9), title, inner);
   view().innerHTML = `<section class="portal-wrap is-ivory"><div class="wrap portal-grid">
     <aside class="portal-nav"><p class="eyebrow">My CRDC</p><p class="portal-name">${esc(profile?.full_name || user?.email || '')}</p>
-      <nav>${NAV.filter(([p]) => (p !== 'customer-studio' || studioOk) && (p !== 'customer-gallery' || galOk) && (p !== 'customer-jobs' || jobsN) && (p !== 'customer-messages' || chatN) && (p !== 'customer-interviews' || talkN)).map(([p, h, l]) => `<a href="${url(p === 'customer-studio' ? 'collaborator/dashboard.html' : 'customer/' + h)}" ${p === page ? 'aria-current="page"' : ''}>${esc(l)}${p === 'customer-jobs' && jobsN.waiting ? ` (${jobsN.waiting})` : p === 'customer-interviews' && talkN.waiting ? ` (${talkN.waiting})` : p === 'customer-messages' && chatN.unread ? ` (${chatN.unread})` : ''}</a>`).join('')}
-      ${profile?.staff_type === 'collaborator' ? `<a href="${url('collaborator/dashboard.html')}">MY STUDIO</a>` : profile && profile.role !== 'customer' ? `<a href="${url('admin/dashboard.html')}">Administration</a>` : ''}
+      <nav>${NAV.filter(([p]) => (p !== 'customer-messages' || chatN) && (p !== 'customer-interviews' || talkN)).map(([p, h, l]) => `<a href="${url('customer/' + h)}" ${p === page ? 'aria-current="page"' : ''}>${esc(l)}${p === 'customer-interviews' && talkN.waiting ? ` (${talkN.waiting})` : p === 'customer-messages' && chatN.unread ? ` (${chatN.unread})` : ''}</a>`).join('')}
+      ${profile && profile.role !== 'customer' && profile.staff_type !== 'collaborator' ? `<a href="${url('admin/dashboard.html')}">Administration</a>` : ''}
       <button class="link" data-signout>Sign out</button></nav></aside>
     <div class="portal-main"><h1>${esc(title)}</h1>${page !== 'customer-profile' && !profileComplete(profile) ? `<div class="notice mb-2"><strong>Please complete your profile.</strong> CRDC now asks every account for a full name, date of birth, contact number and education. <a href="${url('customer/profile.html')}?complete=1">Complete it now</a></div>` : ''}<div data-portal>${inner}</div></div>
   </div></section>`;
@@ -651,16 +653,18 @@ export async function render(page) {
       <p class="mt-2 muted">Once connected, this area shows your bookings (with reschedule and cancel), artwork orders with tracking, commission and material requests with quotations to review and accept, payment history, invoices, notifications and private documents.</p></div></section>`;
     return;
   }
-  user = await requireUser();
+  user = await requireUser(document.body.dataset.area);
   db = await supabase();
   profile = await currentProfile();
   tz = profile?.timezone || IST;   // CRDC works in India: IST unless the person chose another zone
-  // MY STUDIO is listed only after CRDC approves a Student Collaboration request (the server checks again)
+  // Only an active student collaborator (the server checks again)
   studioOk = profile?.role === 'customer' ? await invoke('students', { action: 'access' }).then((r) => !!r.studio, () => false) : false;
   galOk = studioOk ? await invoke('my-gallery', { action: 'access' }).then((r) => !!r.gallery, () => false) : false;   // switched on or off by the administrator
   // Job orders are listed for students, and for anybody who was given one.
   jobsN = profile?.role === 'customer' ? await invoke('jobs', { action: 'count' }).then((r) => (r.takes_part ? r : null), () => null) : null;
   chatN = profile?.role === 'customer' ? await invoke('team-chat', { action: 'count' }).then((r) => (r.takes_part ? r : null), () => null) : null;   // students write to each other
   talkN = profile?.role === 'customer' ? await invoke('collab-interviews', { action: 'count' }).then((r) => (r.takes_part ? r : null), () => null) : null;   // applicants with an interview
+  const own = document.body.dataset.area === 'collaborator' || new URLSearchParams(location.search).get('in') === 'studio';
+  if (studioOk && own && page !== 'customer-studio') frame = await (await import('./collabportal.js')).openFrame(user);
   await PAGES[page]();
 }
