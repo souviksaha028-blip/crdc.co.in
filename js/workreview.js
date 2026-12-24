@@ -55,15 +55,16 @@ document.addEventListener('click', async (e) => {
 // ------------------------------------------------------- two pictures compared --
 const MODES = { side: 'Side by side', slide: 'Slider', diff: 'Show differences' };
 /** sets: [{ name, before, after }] (addresses; one of them may be missing). Returns { html, wire(root) }. */
-export function pictureView(sets, { before = 'Before', after = 'After' } = {}) {
+export function pictureView(sets, { before = 'Before', after = 'After', keep = {} } = {}) {
   const uid = Math.random().toString(36).slice(2, 7);
   const html = `<div class="rv-pics" data-pics="${uid}"><div class="cmp-bar">${sets.length > 1 ? `<div class="cmp-set" role="group" aria-label="Which picture">${sets.map((s, i) => `<button type="button" data-pic-set="${i}">${esc(s.name)}</button>`).join('')}</div>` : ''}
     <div class="cmp-set" role="group" aria-label="How to compare" data-pic-modes>${Object.entries(MODES).map(([k, l]) => `<button type="button" data-pic-mode="${k}">${l}</button>`).join('')}</div><span class="small muted" data-pic-say role="status"></span></div><div data-pic-view></div></div>`;
   return { html, wire: (root) => {
-    const el = $(`[data-pics="${uid}"]`, root); let at = 0; let mode = matchMedia('(max-width: 700px)').matches ? 'slide' : 'side'; const say = (t) => { $('[data-pic-say]', el).textContent = t; };
+    const el = $(`[data-pics="${uid}"]`, root); let at = Math.max(0, sets.findIndex((s) => s.name === keep.name)); let mode = keep.mode || (matchMedia('(max-width: 700px)').matches ? 'slide' : 'side'); const say = (t) => { $('[data-pic-say]', el).textContent = t; };
     const fig = (src, side, label) => `<figure class="cmp-pane is-${side}"><figcaption><strong>${esc(label)}</strong></figcaption>${src ? `<div class="rv-frame"><img src="${esc(src)}" alt="${esc(label)}"></div>` : `<p class="rv-none">${side === 'before' ? 'Nothing yet: this was new.' : 'Nothing: it was taken away.'}</p>`}</figure>`;
+    let drawn = 0;
     const draw = () => {
-      const s = sets[at]; const both = s.before && s.after; if (!both) mode = 'side'; say('');
+      const run = ++drawn; const s = sets[at]; const both = s.before && s.after; if (!both) mode = 'side'; say('');
       $('[data-pic-modes]', el).hidden = !both; $$('[data-pic-set]', el).forEach((b, i) => { b.classList.toggle('is-on', i === at); b.setAttribute('aria-pressed', i === at); }); $$('[data-pic-mode]', el).forEach((b) => { b.classList.toggle('is-on', b.dataset.picMode === mode); b.setAttribute('aria-pressed', b.dataset.picMode === mode); });
       const v = $('[data-pic-view]', el);
       if (mode === 'slide') {
@@ -72,10 +73,10 @@ export function pictureView(sets, { before = 'Before', after = 'After' } = {}) {
       } else {
         v.innerHTML = `<div class="cmp-panes rv-two">${fig(s.before, 'before', before)}${fig(s.after, 'after', after)}</div>`;
         if (both) together($$('.rv-frame', v));
-        if (mode === 'diff') differences($$('.rv-frame', v)).then((n) => say(n === null ? 'The pictures could not be compared.' : n ? 'What is different is framed.' : 'No difference to see in these pictures.')).catch(() => say('The pictures could not be compared.'));
+        if (mode === 'diff') differences($$('.rv-frame', v)).then((n) => run === drawn && say(n === null ? 'The pictures could not be compared.' : n ? 'What is different is framed.' : 'No difference to see in these pictures.')).catch(() => run === drawn && say('The pictures could not be compared.'));
       }
     };
-    el.addEventListener('click', (e) => { const m = e.target.closest('[data-pic-mode]'); const s = e.target.closest('[data-pic-set]'); if (m) mode = m.dataset.picMode; if (s) at = +s.dataset.picSet; if (m || s) draw(); });
+    el.addEventListener('click', (e) => { const m = e.target.closest('[data-pic-mode]'); const s = e.target.closest('[data-pic-set]'); if (m) mode = m.dataset.picMode; if (s) at = +s.dataset.picSet; if (m || s) { Object.assign(keep, { name: sets[at].name, mode }); draw(); } });
     draw();
   } };
 }
@@ -185,12 +186,12 @@ function handedIn(list) {
 }
 /** The kept pictures; when there are none yet, this browser makes them now from the kept versions. */
 async function pictures() {
-  const box = $('[data-rv-pics]', root); const run = live; const names = { desk: 'Computer', tablet: 'Tablet', phone: 'Phone' };
+  const box = $('[data-rv-pics]', root); const run = live; const names = { desk: 'Computer', tablet: 'Tablet', phone: 'Phone' }; const keep = {};   // what was chosen stays when more pictures arrive
   const show = () => { const sets = Object.keys(names).map((k) => { const of = (side) => { const x = R.shots.find((y) => y.side === side && y.screen === k); return x && url(`api/storage/v1${x.url}`); }; return { name: names[k], before: of('before'), after: of('after') }; }).filter((x) => x.before || x.after);
-    if (!sets.length) return false; const v = pictureView(sets); box.innerHTML = `${v.html}<p class="small muted mt-1">Pictures made ${when(R.shots[0].at)}. They are kept as they are, also when the website changes later.</p>`; v.wire(box); return true; };
+    if (!sets.length) return false; const v = pictureView(sets, { keep }); box.innerHTML = `${v.html}<p class="small muted mt-1" data-pic-wait role="status"></p><p class="small muted">Pictures made ${when(R.shots[0].at)}. They are kept as they are, also when the website changes later.</p>`; v.wire(box); return true; };
   const s = R.submission; const { filesOf } = await import('./admin/compare.js'); const f = filesOf({ kind: s.kind, target: s.target_id, before: s.op === 'create' ? null : R.before, after: s.op === 'delete' ? null : R.after });
   if (!f.before && !f.after) { box.innerHTML = '<p class="muted">No page of the website shows this. The two versions are compared field by field below.</p>'; const more = $('[data-rv-live]', root); if (more) { more.open = true; $('summary', more).textContent = 'Field by field'; } return; }
-  const want = ['desk', 'phone'].length * [f.before, f.after].filter(Boolean).length;
+  const want = Object.keys(names).length * [f.before, f.after].filter(Boolean).length;
   if (show() && R.shots.length >= want) return;
   if (!R.shots.length) box.innerHTML = '<p class="muted" data-pic-wait role="status">The pictures of before and after are being made. This takes about a minute.</p>';
   const { makePictures } = await import('./admin/pageshot.js'); const mine = R; const shots = await makePictures(R, (t) => { const w = $('[data-pic-wait]', box); if (w) w.textContent = `The pictures of before and after are being made. ${t}.`; }).catch((e) => { console.warn(e); return mine.shots; });

@@ -112,12 +112,12 @@ function blank(x, w, h) {
 export async function makePictures(r, say = () => {}) {
   const s = r.submission; if (s.kind === 'job' || s.kind === 'import') return r.shots;
   const c = { kind: s.kind, target: s.target_id, before: s.op === 'create' ? null : r.before, after: s.op === 'delete' ? null : r.after }; const files = filesOf(c);
-  const todo = ['desk', 'phone'].flatMap((screen) => ['before', 'after'].filter((side) => files[side] && !r.shots.some((x) => x.side === side && x.screen === screen)).map((side) => [screen, side])); if (!todo.length) return r.shots;
+  const todo = Object.keys(WIDTHS).flatMap((screen) => ['before', 'after'].filter((side) => files[side] && !r.shots.some((x) => x.side === side && x.screen === screen)).map((side) => [screen, side])); if (!todo.length) return r.shots;
   let shots = r.shots; let n = 0; const total = todo.length;
   const one = async ([screen, side]) => {
     const f0 = document.createElement('div'); f0.setAttribute('aria-hidden', 'true'); f0.style.cssText = HIDE; document.body.append(f0);
     try {
-      const d = await drawPage(c, side, files[side], (f) => { f.style.cssText = `width:${WIDTHS[screen]}px;height:${screen === 'phone' ? 844 : 860}px;border:0`; f.tabIndex = -1; f0.append(f); });
+      const d = await drawPage(c, side, files[side], (f) => { f.style.cssText = `width:${WIDTHS[screen]}px;height:${{ desk: 860, tablet: 1112, phone: 844 }[screen]}px;border:0`; f.tabIndex = -1; f0.append(f); });
       if (!d) return null;
       quiet(d); await new Promise((ok) => setTimeout(ok, 250)); const p = await pagePicture(d, screen);
       return { side, screen, width: p.width, height: p.height, file: new File([p.blob], `${side}-${screen}.jpg`, { type: 'image/jpeg' }) };
