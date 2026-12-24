@@ -145,7 +145,7 @@ final class Activity
         $m = Http::method();
         if ($area === 'storage' && in_array($m, ['POST', 'PUT', 'DELETE'], true)) {
             self::log(['action' => $m === 'DELETE' ? 'file.remove' : 'upload', 'section' => 'files', 'entity' => 'file', 'entity_id' => self::filePath($path)]);
-        } elseif ($area === 'functions' && $m === 'POST' && !in_array($path, ['account-delete', 'jobs', 'my-access', 'drafts', 'review', 'activity', 'studio', 'team-chat'], true)) {   // these write their own entries (saving a draft while working is not one)
+        } elseif ($area === 'functions' && $m === 'POST' && !in_array($path, ['account-delete', 'jobs', 'trace', 'my-access', 'drafts', 'review', 'activity', 'studio', 'team-chat'], true)) {   // these write their own entries (saving a draft while working is not one)
             $b = Http::json();
             $x = reset(self::$watched) ?: null;   // the row it changed: shown with its values before and after
             self::log(['action' => 'function', 'section' => self::functionSection($path), 'entity' => $path, 'entity_id' => $x['id'] ?? null,

@@ -9,7 +9,8 @@ namespace Crdc;
  *
  *   functions/v1/drafts   (staff)  save a draft, submit it for administrator approval, withdraw, discard, list their own
  *   functions/v1/review   (administrator only)  pending approvals, compare, approve & publish, request corrections,
- *                          reject, save as admin draft, version history, restore an earlier version, recover deleted content
+ *                          accept (approved, nothing published), store (the approved work becomes a draft in the drafts of the
+ *                          place it was made in, Trace.php), reject, correct as administrator, version history, restore an earlier version, recover deleted content
  *
  * The data API refuses every staff write to the public content tables (guardDirect), so this is the only way in.
  * Each draft is checked against the person's permissions when it is saved AND when it is submitted.
@@ -60,7 +61,7 @@ final class Review
             'mine' => Http::send(self::mine($b)),
             'get' => Http::send(self::getOwn((string) ($b['id'] ?? ''))),
             'save' => Http::send(['revision' => self::save($b)]),
-            'submit' => Http::send(['revision' => self::submit((string) ($b['id'] ?? ''), $b['comment'] ?? null)]),
+            'submit' => Http::send(['revision' => self::submit((string) ($b['id'] ?? ''), $b['comment'] ?? null, $b)]),
             'withdraw' => Http::send(['revision' => self::ownStep((string) ($b['id'] ?? ''), ['pending'], 'draft', 'draft.withdraw', 'Withdrawn from review')]),
             'discard' => Http::send(['revision' => self::discard((string) ($b['id'] ?? ''))]),
             default => throw new HttpError(400, 'Unknown action'),
@@ -69,7 +70,7 @@ final class Review
 
     private static function mine(array $b): array
     {
-        $sql = 'SELECT * FROM content_revisions WHERE author_id = ?';
+        $sql = "SELECT * FROM content_revisions WHERE author_id = ? AND kind <> 'job'";   // work of a job order is handed in there
         $p = [Ctx::uid()];
         if (isset($b['kind'])) { $sql .= ' AND kind = ?'; $p[] = (string) $b['kind']; }
         if (isset($b['target_id'])) { $sql .= ' AND target_id = ?'; $p[] = (string) $b['target_id']; }
@@ -81,6 +82,8 @@ final class Review
     {
         $r = self::find($id);
         if ($r['author_id'] !== Ctx::uid() && !Ctx::isAdmin()) self::deny('This is not your draft');
+        // Saved as an approved draft: the administrator opens that draft as it is now. What was approved stays in its first version.
+        if ($r['status'] === 'stored' && Ctx::isAdmin() && ($d = Trace::current($id))) { $r['data'] = $d['data']; $r['draft_code'] = Trace::code('drf', $d['no']); }
         return ['revision' => $r, 'live' => self::live($r['kind'], $r['target_id'])];
     }
 
@@ -96,6 +99,7 @@ final class Review
                 if (!in_array($rev['status'], self::OPEN, true)) self::deny($rev['status'] === 'pending'
                     ? 'This draft is waiting for the administrator. Withdraw it first to make changes.' : 'This submission is closed. Start a new draft.');
                 $kind = $rev['kind'];
+                if ($kind === 'job') self::deny('Hand this work in from the job order');
                 $target = $rev['target_id'];
                 $op = $rev['op'];
             } else {
@@ -128,6 +132,7 @@ final class Review
                     $id, $kind, $target, self::sectionFor($kind, $target, $data ?? $live), $op, $title, self::enc(self::forStaff($kind, $target, $live)),
                     self::enc($data), 'draft', $me, $comment, self::enc(self::step(null, 'draft', 'Draft started'))]);
             }
+            Trace::link(self::find($id), array_intersect_key($b, ['job_id' => 1, 'tasks' => 1, 'extra' => 1]));
             $out = self::find($id);
             Activity::log(['action' => $rev ? 'draft.update' : 'draft.create', 'section' => $out['section'], 'entity' => $kind, 'entity_id' => $target ?? $id,
                 'status' => 'draft', 'new' => self::changesOf($live, $data), 'detail' => ['revision' => $id, 'title' => $title, 'op' => $op]]);
@@ -135,11 +140,12 @@ final class Review
         });
     }
 
-    private static function submit(string $id, mixed $comment): array
+    private static function submit(string $id, mixed $comment, array $b): array
     {
-        $out = Db::tx(function () use ($id, $comment) {
+        $out = Db::tx(function () use ($id, $comment, $b) {
             $rev = self::find($id, true);
             if ($rev['author_id'] !== Ctx::uid()) self::deny('This is not your draft');
+            if ($rev['kind'] === 'job') self::deny('Hand this work in from the job order');
             if (!in_array($rev['status'], self::OPEN, true)) self::deny($rev['status'] === 'pending' ? 'Already waiting for the administrator' : 'This submission is closed');
             // Permissions may have changed since the draft was saved: check again.
             $live = $rev['target_id'] !== null ? self::live($rev['kind'], $rev['target_id']) : null;
@@ -150,20 +156,26 @@ final class Review
             $c = $comment !== null ? self::text($comment, 2000) : $rev['author_comment'];
             Db::run("UPDATE content_revisions SET status = 'pending', submitted_at = UTC_TIMESTAMP(6), author_comment = ?, history = ? WHERE id = ?",
                 [$c, self::enc(self::step($rev, 'pending', 'Submitted for administrator approval' . ($c ? ': ' . $c : ''))), $id]);
+            Trace::link($rev, array_intersect_key($b, ['job_id' => 1, 'tasks' => 1, 'extra' => 1]));
+            $was = $live ?? $rev['base'];
+            Trace::snapshot($id, self::forStaff($rev['kind'], $rev['target_id'], $was), self::places($rev, $was));   // the version as it was sent, beside what was there before
             return self::find($id);
         });
         Activity::log(['action' => 'draft.submit', 'section' => $out['section'], 'entity' => $out['kind'], 'entity_id' => $out['target_id'] ?? $out['id'],
             'status' => 'pending', 'detail' => ['revision' => $out['id'], 'title' => $out['title'], 'op' => $out['op']]]);
         $who = Db::value('SELECT full_name FROM profiles WHERE id = ?', [Ctx::uid()]) ?: 'A team member';
+        $t = Trace::of($out);
+        $from = $t['group'] ? 'Group submission, ' . $t['group']['code'] : 'Waiting for your approval';
         foreach (Db::all("SELECT id FROM profiles WHERE role = 'admin' AND is_active = 1") as $a) {
-            Ctx::asService(fn() => Hooks::notify($a['id'], 'Waiting for your approval: ' . ($out['title'] ?? 'a change'), "$who submitted a change for approval.", 'admin/approvals.html#' . $out['id']));
+            Ctx::asService(fn() => Hooks::notify($a['id'], "$from: " . ($out['title'] ?? 'a change'), "$who ({$t['person']['code']}) submitted {$t['code']} for approval" . ($t['job'] ? ' for ' . $t['job']['code'] : '') . '.', 'admin/approvals.html#' . $out['id']));
         }
+        Ctx::asService(fn() => Hooks::notify(Ctx::uid(), 'Submitted for approval: ' . ($out['title'] ?? 'your change'), "Your submission {$t['code']} was sent to the administrator.", 'admin/work.html#submission=' . $out['id']));
         TeamChat::submitted($out);   // also in Messages, in their conversation with the administrator
         $changes = $out['op'] === 'update' && !Design::isKey((string) $out['target_id']) ? self::fieldChanges($out['base'], $out['data']) : [];
         Notify::approval('review.submitted', 'Waiting for your approval: ' . ($out['title'] ?? 'a change'), [
-            ['Submitted by', $who], ['Section', Access::CATALOG[$out['section']][0] ?? $out['section']],
+            ['Submission', $t['code']], ['Submitted by', "$who ({$t['person']['code']})"], ['Group', $t['group'] ? $t['group']['code'] . ', ' . $t['group']['name'] : ''], ['Job order', $t['job'] ? $t['job']['code'] . ', ' . $t['job']['title'] : ''], ['Place', str_replace(' > ', ' › ', $t['place'])], ['Section', Access::CATALOG[$out['section']][0] ?? $out['section']],
             ['Request', ['create' => 'Something new', 'update' => 'Changes', 'delete' => 'Delete this item', 'import' => 'Import starter content'][$out['op']] ?? $out['op']],
-            ['Their note', $out['author_comment'] ?? '']], $changes, 'admin/approvals.html#' . $out['id'], 'See before and after', 'content_revisions', $out['id']);
+            ['Their note', $out['author_comment'] ?? ''], ['Changed without being asked', $out['extra'] ?? '']], $changes, 'admin/approvals.html#' . $out['id'], 'See before and after', 'content_revisions', $out['id']);
         return $out;
     }
 
@@ -181,7 +193,9 @@ final class Review
         $out = Db::tx(function () use ($id, $from, $to, $note) {
             $rev = self::find($id, true);
             if ($rev['author_id'] !== Ctx::uid()) self::deny('This is not your draft');
+            if ($rev['kind'] === 'job') self::deny('This work belongs to a job order');
             if (!in_array($rev['status'], $from, true)) self::deny('This draft cannot be changed now');
+            if ($rev['status'] === 'pending') Trace::decided($id, 'withdrawn', null);
             Db::run('UPDATE content_revisions SET status = ?, history = ? WHERE id = ?', [$to, self::enc(self::step($rev, $to, $note)), $id]);
             return self::find($id);
         });
@@ -203,8 +217,11 @@ final class Review
             'count' => Http::send(['pending' => (int) Db::value("SELECT COUNT(*) FROM content_revisions WHERE status = 'pending'")]),
             'get' => Http::send(self::detail($id)),
             'approve' => Http::send(['revision' => self::approve($id, $b)]),
-            'changes' => Http::send(['revision' => self::decide($id, 'changes_requested', $b['feedback'] ?? null, 'review.changes', 'Corrections requested')]),
+            'changes' => Http::send(['revision' => self::decide($id, 'changes_requested', $b['feedback'] ?? null, 'review.changes', 'Changes requested')]),
             'reject' => Http::send(['revision' => self::decide($id, 'rejected', $b['feedback'] ?? null, 'review.reject', 'Rejected')]),
+            'accept' => Http::send(['revision' => self::accept($id, $b['feedback'] ?? null)]),
+            'store' => Http::send(['revision' => self::store($id, $b)]),
+            'reopen' => Http::send(['revision' => self::reopen($id, $b['feedback'] ?? null)]),
             'admin_draft' => Http::send(['revision' => self::adminDraft($id, $b)]),
             'versions' => Http::send(self::versions((string) ($b['kind'] ?? ''), (string) ($b['target_id'] ?? ''))),
             'deleted' => Http::send(self::deleted()),
@@ -224,18 +241,26 @@ final class Review
         if (!empty($b['section'])) { $sql .= ' AND r.section = ?'; $p[] = (string) $b['section']; }
         if (!empty($b['author'])) { $sql .= ' AND r.author_id = ?'; $p[] = (string) $b['author']; }
         $rows = Db::all($sql . ' ORDER BY COALESCE(r.submitted_at, r.updated_at) DESC LIMIT 300', $p);
-        return array_map(function ($r) {
+        $codes = ['g' => [], 'j' => []];
+        foreach ($rows as $r) { if ($r['group_id']) $codes['g'][$r['group_id']] ??= Trace::group($r['group_id']); if ($r['job_id']) $codes['j'][$r['job_id']] ??= Jobs::brief($r['job_id']); }
+        return array_map(function ($r) use ($codes) {
             $o = self::out($r);
             $o['changed'] = $r['op'] === 'update' && !Design::isKey((string) $r['target_id']) ? array_column(self::fieldChanges($o['base'], $o['data']), 'label') : [];
             unset($o['base'], $o['data']);
             foreach (['author_name', 'author_email', 'author_type', 'author_role'] as $k) $o[$k] = $r[$k];
-            return $o;
+            return $o + ['code' => Trace::code('sub', $r['no']), 'state' => Trace::state($r), 'author_code' => Trace::personCode($r['author_id']), 'group' => $codes['g'][$r['group_id'] ?? ''] ?? null, 'job' => $codes['j'][$r['job_id'] ?? ''] ?? null,
+                'draft_code' => $r['status'] === 'stored' ? Trace::code('drf', Trace::current($r['id'])['no'] ?? null) : null];
         }, $rows);
     }
 
     private static function detail(string $id): array
     {
         $r = self::find($id);
+        if ($r['status'] === 'pending' && $r['opened_at'] === null) {   // "Under administrator review" from now on
+            Db::run('UPDATE content_revisions SET opened_at = UTC_TIMESTAMP(6), opened_by = ?, history = ?, updated_at = updated_at WHERE id = ?', [Ctx::uid(), self::enc(self::step($r, 'review', 'Opened by the administrator')), $id]);
+            $r = self::find($id);
+        }
+        if ($r['kind'] === 'job' && is_array($r['data'])) $r['data']['files'] = Jobs::links($r['data']['files'] ?? []);
         $a = Db::one('SELECT p.full_name, p.staff_type, p.role, p.designation, u.email FROM users u LEFT JOIN profiles p ON p.id = u.id WHERE u.id = ?', [$r['author_id']]);
         $live = $r['target_id'] !== null ? self::live($r['kind'], $r['target_id']) : null;
         $others = $r['target_id'] !== null ? array_map(fn($x) => array_diff_key(self::out($x), ['base' => 1]),
@@ -247,7 +272,7 @@ final class Review
             // The live version changed after the draft was started (someone else published in between).
             'stale' => $r['op'] === 'update' && $r['base'] !== null && $live !== null && Store::diff(self::strip($r['base']), self::strip(self::forStaff($r['kind'], $r['target_id'], $live) ?? [])) !== [],
             'author' => ['name' => $a['full_name'] ?? null, 'email' => $a['email'] ?? null, 'type' => ($a['role'] ?? '') === 'admin' ? 'administrator' : ($a['staff_type'] ?? 'employee'), 'designation' => $a['designation'] ?? null],
-            'reviewer' => $reviewer, 'previous' => $others,
+            'reviewer' => $reviewer, 'previous' => $others, 'trace' => Trace::of($r),
             'versions' => $r['target_id'] !== null ? self::versions($r['kind'], $r['target_id']) : [],
         ];
     }
@@ -258,8 +283,8 @@ final class Review
      */
     private static function sides(array $r, mixed $live): array
     {
-        if ($r['kind'] === 'import') return [null, null];
-        $before = $r['op'] === 'create' ? null : (in_array($r['status'], ['pending', 'admin_draft', 'changes_requested'], true) ? ($live ?? $r['base']) : ($r['base'] ?? $live));
+        if ($r['kind'] === 'import' || $r['kind'] === 'job') return [null, null];
+        $before = $r['op'] === 'create' ? null : (in_array($r['status'], ['pending', 'admin_draft', 'changes_requested', 'accepted', 'stored'], true) ? ($live ?? $r['base']) : ($r['base'] ?? $live));
         $after = $r['data'];
         if ($r['status'] === 'approved' && $r['published_version_id']) {
             $v = Db::one('SELECT * FROM content_versions WHERE id = ?', [$r['published_version_id']]);
@@ -302,15 +327,21 @@ final class Review
     /** Approve & publish: the only way staff work reaches the public website. */
     private static function approve(string $id, array $b): array
     {
-        $out = Db::tx(function () use ($id, $b) {
+        $tell = null;
+        $out = Db::tx(function () use ($id, $b, &$tell) {
             $rev = self::find($id, true);
-            if (!in_array($rev['status'], ['pending', 'admin_draft', 'changes_requested'], true)) self::deny('Only submitted work can be approved');
+            if ($rev['kind'] === 'job') self::deny('Work of a job order is approved, not published');
+            if (!in_array($rev['status'], ['pending', 'admin_draft', 'changes_requested', 'accepted', 'stored'], true)) self::deny('Only submitted work can be approved');
             $data = $rev['data'];
+            if ($rev['status'] === 'stored' && $rev['op'] !== 'delete' && ($d = Trace::current($id))) $data = $d['data'];   // the approved draft as it is now
             if (array_key_exists('data', $b) && $rev['op'] !== 'delete') {
                 $live = $rev['target_id'] !== null ? self::live($rev['kind'], $rev['target_id']) : null;
                 $data = self::cleanData($rev['kind'], $rev['target_id'], $b['data'], $live, true);   // the administrator corrected it before publishing
             }
             [$target, $versionId] = self::publish($rev, $data);
+            Trace::decided($id, 'approved', null);
+            Trace::published($id, $data);
+            $tell = Jobs::finish($rev, 'Published on the website');
             $note = self::text($b['feedback'] ?? null, 2000);
             Db::run("UPDATE content_revisions SET status = 'approved', data = ?, target_id = ?, reviewed_by = ?, reviewed_at = UTC_TIMESTAMP(6), published_version_id = ?, admin_feedback = COALESCE(?, admin_feedback), history = ? WHERE id = ?",
                 [self::enc($data), $target, Ctx::uid(), $versionId, $note, self::enc(self::step($rev, 'approved', 'Approved & published' . ($note ? ': ' . $note : ''))), $id]);
@@ -318,31 +349,130 @@ final class Review
         });
         Activity::log(['action' => 'review.approve', 'section' => $out['section'], 'entity' => $out['kind'], 'entity_id' => $out['target_id'] ?? $out['id'],
             'status' => 'approved', 'detail' => ['revision' => $out['id'], 'title' => $out['title'], 'op' => $out['op'], 'author' => $out['author_id'], 'version' => $out['published_version_id']]]);
-        Ctx::asService(fn() => Notify::user($out['author_id'], 'review.approved', 'Approved and published: ' . ($out['title'] ?? 'your change'), $out['admin_feedback'], 'admin/dashboard.html', 'content_revisions', $out['id']));
-        return $out;
+        Ctx::asService(fn() => Notify::user($out['author_id'], 'review.approved', 'Approved and published: ' . ($out['title'] ?? 'your change'), $out['admin_feedback'], self::link($out), 'content_revisions', $out['id']));
+        if ($tell) $tell();
+        return $out + ['job_done' => $tell !== null];
     }
 
     private static function decide(string $id, string $status, mixed $feedback, string $action, string $note): array
     {
         $fb = self::text($feedback, 4000);
         if ($status === 'changes_requested' && $fb === null) throw new HttpError(400, 'Write what needs to be corrected');
+        $rev = self::find($id);
+        if ($rev['kind'] === 'job') { Jobs::decide($rev, $status === 'rejected' ? 'rejected' : 'returned', $fb); return self::find($id); }
         $out = Db::tx(function () use ($id, $status, $fb, $note) {
             $rev = self::find($id, true);
-            if (!in_array($rev['status'], ['pending', 'admin_draft', 'changes_requested'], true)) self::deny('This submission is not waiting for review');
+            if (!in_array($rev['status'], ['pending', 'admin_draft', 'changes_requested', 'accepted'], true)) self::deny('This submission is not waiting for review');
+            Trace::decided($id, $status, $fb);
             Db::run('UPDATE content_revisions SET status = ?, admin_feedback = ?, reviewed_by = ?, reviewed_at = UTC_TIMESTAMP(6), history = ? WHERE id = ?',
                 [$status, $fb, Ctx::uid(), self::enc(self::step($rev, $status, $note . ($fb ? ': ' . $fb : ''))), $id]);
             return self::find($id);
         });
         Activity::log(['action' => $action, 'section' => $out['section'], 'entity' => $out['kind'], 'entity_id' => $out['target_id'] ?? $out['id'],
             'status' => $status, 'detail' => ['revision' => $out['id'], 'title' => $out['title'], 'feedback' => $fb, 'author' => $out['author_id']]]);
-        $title = $status === 'rejected' ? 'Not approved: ' : 'Corrections requested: ';
-        Ctx::asService(fn() => Notify::user($out['author_id'], 'review.' . $status, $title . ($out['title'] ?? 'your change'), $fb, 'admin/dashboard.html', 'content_revisions', $out['id']));
+        $title = $status === 'rejected' ? 'Not approved: ' : 'Changes requested: ';
+        Ctx::asService(fn() => Notify::user($out['author_id'], 'review.' . $status, $title . ($out['title'] ?? 'your change'), $fb, self::link($out), 'content_revisions', $out['id']));
         return $out;
     }
 
-    /** The administrator keeps (and may correct) a submission without publishing it yet. */
+    /** Where a person reads what happened with their submission. */
+    private static function link(array $r): string { return 'admin/work.html#submission=' . $r['id']; }
+
+    /** Approve the work. Nothing is published and no draft is made: what happens with it is a separate decision. */
+    private static function accept(string $id, mixed $feedback): array
+    {
+        $fb = self::text($feedback, 4000);
+        $rev = self::find($id);
+        if ($rev['kind'] === 'job') { Jobs::decide($rev, 'completed', $fb); return self::find($id); }
+        if ($rev['op'] === 'delete' || $rev['kind'] === 'import') throw new HttpError(400, 'This request can only be carried out or rejected');
+        $out = Db::tx(function () use ($id, $fb) {
+            $rev = self::find($id, true);
+            if (!in_array($rev['status'], ['pending', 'admin_draft', 'changes_requested'], true)) self::deny('This submission is not waiting for review');
+            Db::run("UPDATE content_revisions SET status = 'accepted', admin_feedback = COALESCE(?, admin_feedback), reviewed_by = ?, reviewed_at = UTC_TIMESTAMP(6), history = ? WHERE id = ?",
+                [$fb, Ctx::uid(), self::enc(self::step($rev, 'accepted', 'Approved' . ($fb ? ': ' . $fb : ''))), $id]);
+            Trace::decided($id, 'accepted', $fb);
+            return self::find($id);
+        });
+        Activity::log(['action' => 'review.accept', 'section' => $out['section'], 'entity' => $out['kind'], 'entity_id' => $out['target_id'] ?? $out['id'], 'status' => 'accepted', 'detail' => ['revision' => $out['id'], 'title' => $out['title'], 'author' => $out['author_id']]]);
+        Ctx::asService(fn() => Notify::user($out['author_id'], 'review.accepted', 'Approved: ' . ($out['title'] ?? 'your change'), trim(($fb ?? '') . "\nYour work is approved. The administrator decides when it is used."), self::link($out), 'content_revisions', $out['id']));
+        return $out;
+    }
+
+    /** Save approved work as a draft, in the drafts of the place it was made in; a draft that exists gets a new version. */
+    private static function store(string $id, array $b): array
+    {
+        $new = false;
+        $draft = null;
+        $tell = null;
+        $out = Db::tx(function () use ($id, $b, &$new, &$draft, &$tell) {
+            $rev = self::find($id, true);
+            if (!in_array($rev['status'], ['accepted', 'stored'], true)) self::deny('Approve the work first. Then it can be saved as a draft.');
+            $given = array_key_exists('data', $b) && $rev['kind'] !== 'job';
+            $data = $given ? self::cleanData($rev['kind'], $rev['target_id'], $b['data'], $rev['target_id'] !== null ? self::live($rev['kind'], $rev['target_id']) : null, true) : $rev['data'];
+            if ($rev['status'] === 'stored') {
+                if (!$given) throw new HttpError(409, 'This work is already saved as a draft');
+                $d = Trace::current($id) ?? throw new HttpError(409, 'This draft was removed');
+                Trace::changed($d, $data);
+                if ($d['saved_id']) DesignLibrary::replace($d['saved_id'], $data);
+                return $rev;
+            }
+            $new = true;
+            $draft = Trace::store($rev, $rev['data'], null);
+            if ($given && ($d = Trace::current($id))) { Trace::changed($d, $data); if ($d['saved_id']) DesignLibrary::replace($d['saved_id'], $data); }
+            Db::run("UPDATE content_revisions SET status = 'stored', history = ? WHERE id = ?", [self::enc(self::step($rev, 'stored', 'Saved as a draft: ' . $draft['code'])), $id]);
+            $tell = Jobs::finish($rev, 'Approved and saved as a draft, ' . $draft['code']);
+            return self::find($id);
+        });
+        if ($new) {
+            Activity::log(['action' => 'review.store', 'section' => $out['section'], 'entity' => $out['kind'], 'entity_id' => $out['target_id'] ?? $out['id'], 'status' => 'stored', 'detail' => ['revision' => $out['id'], 'title' => $out['title'], 'code' => $draft['code'], 'author' => $out['author_id']]]);
+            Ctx::asService(fn() => Notify::user($out['author_id'], 'review.stored', 'Saved as a draft: ' . ($out['title'] ?? 'your change'), "Your approved work is kept as {$draft['code']} in " . str_replace(' > ', ' › ', $draft['place']) . '.', self::link($out), 'content_revisions', $out['id']));
+            if ($tell) $tell();
+        }
+        return $out + ['draft' => $draft, 'job_done' => $tell !== null];
+    }
+
+    /** Open approved work again: the draft stays where it is, and the person goes on from its newest version. Their job order is open again too. */
+    private static function reopen(string $id, mixed $feedback): array
+    {
+        $fb = self::text($feedback, 4000) ?? throw new HttpError(400, 'Write what still has to be done');
+        $out = Db::tx(function () use ($id, $fb) {
+            $rev = self::reopenWork($id, $fb);
+            if ($rev['job_id'] !== null) Jobs::reopened($rev['job_id'], $rev['author_id'], $fb);
+            return $rev;
+        });
+        Ctx::asService(fn() => Notify::user($out['author_id'], 'review.reopened', 'Opened again: ' . ($out['title'] ?? 'your work'), $fb, self::link($out), 'content_revisions', $out['id']));
+        return $out;
+    }
+
+    /** The submission behind an approved draft is with its author again. Also used by the job order ($job, $person: it has to belong to them). */
+    public static function reopenWork(string $id, string $fb, ?string $job = null, ?string $person = null): array
+    {
+        if (!Ctx::isAdmin()) self::deny('Only the administrator opens approved work again');
+        $rev = self::find($id, true);
+        $d = Trace::current($id);
+        if ($rev['status'] !== 'stored' || !$d || ($job !== null && ($rev['job_id'] !== $job || $rev['author_id'] !== $person))) throw new HttpError(409, 'Only work that is saved as a draft can be opened again');
+        if ($rev['target_id'] !== null && $rev['kind'] !== 'job' && Db::value("SELECT 1 FROM content_revisions WHERE author_id = ? AND kind = ? AND target_id = ? AND id <> ? AND status IN ('draft', 'changes_requested', 'withdrawn', 'pending')", [$rev['author_id'], $rev['kind'], $rev['target_id'], $id])) throw new HttpError(409, 'This person already works on another change of the same item. Decide about that one first.');
+        Db::run("UPDATE content_revisions SET status = 'changes_requested', data = ?, admin_feedback = ?, reviewed_by = ?, reviewed_at = UTC_TIMESTAMP(6), history = ? WHERE id = ?",
+            [self::enc($d['data']), $fb, Ctx::uid(), self::enc(self::step($rev, 'changes_requested', 'Opened again: ' . $fb)), $id]);
+        Activity::log(['action' => 'review.reopen', 'section' => $rev['section'], 'entity' => $rev['kind'], 'entity_id' => $rev['target_id'] ?? $id, 'status' => 'changes_requested', 'detail' => ['revision' => $id, 'title' => $rev['title'], 'feedback' => $fb, 'author' => $rev['author_id']]]);
+        return self::find($id);
+    }
+
+    /** What a submission touches: the sections of a page design, or the fields of a record. */
+    private static function places(array $rev, mixed $was): array
+    {
+        if ($rev['op'] === 'delete') return [['id' => '', 'label' => 'The whole item (asked to delete it)']];
+        if ($rev['kind'] === 'site_settings' && Design::isKey((string) $rev['target_id'])) return Trace::designPlaces($was, $rev['data']);
+        if ($was === null || $rev['op'] !== 'update') return [];
+        return array_map(fn($c) => ['id' => 'field', 'label' => $c['label']], array_slice(self::fieldChanges($was, $rev['data']), 0, 40));
+    }
+
+    /** The administrator corrects a submission that is still being looked at. Once approved, the same button saves the draft. */
     private static function adminDraft(string $id, array $b): array
     {
+        $rev = self::find($id);
+        if ($rev['kind'] === 'job') self::deny('Work of a job order is not changed here');
+        if (in_array($rev['status'], ['accepted', 'stored'], true)) return self::store($id, $b);
         $out = Db::tx(function () use ($id, $b) {
             $rev = self::find($id, true);
             if (!in_array($rev['status'], ['pending', 'admin_draft', 'changes_requested'], true)) self::deny('This submission is not waiting for review');
@@ -660,6 +790,13 @@ final class Review
         $r = Db::isUuid($id) ? Db::one('SELECT * FROM content_revisions WHERE id = ?' . ($lock ? ' FOR UPDATE' : ''), [$id]) : null;
         if (!$r) throw new HttpError(404, 'Draft not found');
         return self::out($r);
+    }
+
+    public static function markPublished(string $id, int $version): void
+    {
+        $rev = self::find($id, true);
+        Db::run("UPDATE content_revisions SET status = 'approved', published_version_id = ?, history = ? WHERE id = ?", [$version, self::enc(self::step($rev, 'approved', 'The draft was published')), $id]);
+        if ($tell = Jobs::finish($rev, 'Published on the website')) $tell();
     }
 
     private static function out(array $r): array

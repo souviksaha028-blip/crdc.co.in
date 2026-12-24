@@ -115,7 +115,7 @@ async function editor(id, rev = null) {
   setActions(`<button class="btn small ghost" data-back>← All entries</button>`);
   area().innerHTML = `<div class="je" data-media-section="journal">
     <div class="je-main">
-      ${staff ? draftBar(rev) : reviewing ? `<div class="draft-bar">${statusPill(rev.status)} <span class="small">Your corrections are saved as an administrator draft, or published at once with “Approve & publish”.</span></div>` : ''}
+      ${staff ? draftBar(rev) : reviewing ? `<div class="draft-bar">${statusPill(rev.status)} <span class="small">Save your corrections, then decide in Pending approvals: approve, save as a draft, or publish.</span></div>` : ''}
       <input class="je-title" data-v="title" value="${esc(rec.title || '')}" placeholder="Title of the day" ${editable ? '' : 'readonly'}>
       <textarea class="je-intro" data-v="summary" rows="2" placeholder="A short introduction" ${editable ? '' : 'readonly'}>${esc(rec.summary || '')}</textarea>
       <div class="rt-bar je-bar" role="toolbar" ${editable ? '' : 'hidden'}>${toolbarHTML({ expand: false })}</div>
@@ -148,7 +148,7 @@ async function editor(id, rev = null) {
         <button type="button" class="btn ghost small" data-preview>Preview</button>
         ${id && rec.status === 'published' ? `<a class="btn ghost small" href="${url('post.html?slug=' + encodeURIComponent(rec.slug))}" target="_blank">View on website</a>` : ''}
         ${!staff && id && !reviewing ? '<button type="button" class="btn ghost small" data-history>Version history</button>' : ''}
-        ${editable ? `<button type="button" class="btn small" data-save>${staff ? 'Save draft' : reviewing ? 'Save as admin draft' : 'Save'}</button>` : ''}
+        ${editable ? `<button type="button" class="btn small" data-save>${staff ? 'Save draft' : reviewing ? 'Save corrections' : 'Save'}</button>` : ''}
         ${staff ? (editable || rev?.status === 'pending' ? draftButtons(rev).replace('data-draft-submit', can('submit') ? 'data-draft-submit' : 'data-draft-submit disabled title="Ask the administrator for the Submit for approval permission"') : '') : ''}
         ${reviewing ? '<button type="button" class="btn small gold" data-approve>Approve & publish</button>' : ''}
       </div>
@@ -230,7 +230,7 @@ async function editor(id, rev = null) {
         try {
           const v = collect();
           if (staff) { const r = await saveDraft(); toast('Draft saved. Submit it when it is ready.', 'success'); history.replaceState(null, '', `?revision=${r.id}`); }
-          else if (reviewing) { await review('admin_draft', { id: rev.id, data: v }); toast('Saved as an administrator draft.', 'success'); }
+          else if (reviewing) { await review('admin_draft', { id: rev.id, data: v }); toast('Corrections saved.', 'success'); }
           else {
             v.author_id ??= ctx.profile.id;
             const saved = must(v.id ? await ctx.db.from('entries').update(v).eq('id', v.id).select('id') : await ctx.db.from('entries').insert(v).select('id'));

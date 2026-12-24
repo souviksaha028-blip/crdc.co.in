@@ -18,6 +18,7 @@ export const NAV = [
   ['admin-approvals', 'approvals.html', 'Pending approvals', 'admin'],
   ['admin-messages', 'messages.html', 'Messages', null],   // every staff member and collaborator, and the administrator
   ['admin-jobs', 'jobs.html', 'Job orders', null],   // everybody sees their own; giving needs jobs.give_…, checking jobs.check
+  ['admin-work', 'work.html', 'Work history & drafts', null],   // everybody their own; the administrator everyone's, and the approved drafts
   ['admin-activity', 'activity.html', 'Activity log', 'admin'],
   ['admin-emails', 'emails.html', 'Email log', 'admin'],
   ['admin-content', 'content.html', 'Content & posts', 'content'],
@@ -62,14 +63,14 @@ const MODULE = {
   'admin-design': './design.js', 'admin-fonts': './fonts.js', 'admin-consultants': './consultants.js', 'admin-structure': './structure.js',
   'admin-gallery': './gallery.js', 'admin-classes': './classes.js', 'admin-paylinks': './paylinks.js', 'admin-emails': './emails.js',
   'admin-collab-requests': './collabrequests.js', 'admin-people': './people.js', 'admin-reviews': './reviews.js',
-  'admin-search': './search.js', 'admin-advance': './advance.js', 'admin-accounts': './accounts.js', 'admin-messages': './messages.js', 'admin-jobs': '../jobs.js',
+  'admin-search': './search.js', 'admin-advance': './advance.js', 'admin-accounts': './accounts.js', 'admin-messages': './messages.js', 'admin-jobs': '../jobs.js', 'admin-work': './work.js',
 };
 
 /* The left menu: the four content folders (Research, Art, Institution, Learn) and any main heading the
    administrator added come from Site structure; the rest are fixed groups. A link shows only if this
    person may open the screen behind it. */
 const FIXED = [
-  ['', ['admin-dashboard', 'admin-messages', 'admin-jobs', 'admin-approvals', 'admin-activity', 'admin-emails']],
+  ['', ['admin-dashboard', 'admin-messages', 'admin-jobs', 'admin-approvals', 'admin-work', 'admin-activity', 'admin-emails']],
   ['Bookings & clients', ['admin-classes', 'admin-bookings', 'admin-calendar', 'admin-consultants', 'admin-requests', 'admin-paylinks', 'admin-orders', 'admin-bills', 'admin-accounts', 'admin-customers', 'admin-reviews', 'admin-students', 'admin-collab-requests']],
   ['Website', ['admin-design', 'admin-advance', 'admin-fonts', 'admin-structure', 'admin-media', 'admin-people', 'admin-settings', 'admin-account']],
 ];
@@ -181,7 +182,7 @@ const ALSO = {
   'customers.html': 'clients newsletter', 'people.html': 'staff team employees roles', 'settings.html': 'roles permissions gst bank email',
   'calendar.html': 'availability holidays schedule hours', 'students.html': 'students student work studio', 'collaborators.html': 'artists professions',
   'design.html': 'homepage home page layout edit page design artwork gallery', 'advance.html': 'advance pop-ups popups promotions announcements', 'fonts.html': 'typography fonts', 'media.html': 'images videos library uploads', 'structure.html': 'menu navigation categories',
-  'jobs.html': 'job orders tasks work duties assign', 'approvals.html': 'drafts review approve', 'activity.html': 'audit log history', 'emails.html': 'email log mail', 'pricing.html': 'services prices classes',
+  'jobs.html': 'job orders tasks work duties assign', 'approvals.html': 'drafts review approve', 'activity.html': 'audit log history', 'work.html': 'drafts reference employee group history who made', 'emails.html': 'email log mail', 'pricing.html': 'services prices classes',
 };
 
 /** Admin screens in this person's menu whose name matches (the menu already leaves out what they may not open). */
@@ -233,6 +234,8 @@ export async function boot(page) {
     }).catch(() => {});
     const mod = await import(MODULE[page]);
     await mod.render(page);
+    // The approved drafts of this part of the administration, above it (js/worktrace.js).
+    if (ctx.isAdmin()) import('../worktrace.js').then((m) => m.placeDrafts(page, area())).catch(() => {});
   } catch (err) { showError(err, $('[data-admin-error]') || document.querySelector('[data-page-error]')); }
 }
 export { icon };

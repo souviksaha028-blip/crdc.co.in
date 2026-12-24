@@ -57,12 +57,12 @@ export function crud(opts) {
     const d = panel({
       title: reviewing ? `Review — ${(rec.title || rec.name) || opts.noun}` : rev ? `Draft — ${(rec.title || rec.name) || 'new ' + opts.noun}` : id ? `Edit ${opts.noun}` : `New ${opts.noun}`,
       body: (staff ? draftBar(rev) : reviewing ? `<div class="draft-bar">${statusPill(rev.status)} <span class="small">Correct it if needed, then “Approve & publish”.</span></div>` : '') + formHTML(fields, rec),
-      saveLabel: staff ? 'Save draft' : reviewing ? 'Save as admin draft' : 'Save',
+      saveLabel: staff ? 'Save draft' : reviewing ? 'Save corrections' : 'Save',
       extra: staff ? (editable || rev?.status === 'pending' ? draftButtons(rev) : '') : reviewing ? '<button type="button" class="btn small gold" data-approve>Approve & publish</button>' : (kind && id ? '<button type="button" class="btn ghost small" data-history>History</button>' : ''),
       onSave: !editable ? null : async () => {
         if (staff) { await saveDraft(); toast('Draft saved. Submit it when it is ready.', 'success'); await api.reload(); return; }
         const v = await collect();
-        if (reviewing) { await review('admin_draft', { id: rev.id, data: v }); toast('Saved as an administrator draft.', 'success'); return; }
+        if (reviewing) { await review('admin_draft', { id: rev.id, data: v }); toast('Corrections saved.', 'success'); return; }
         const saved = must(id ? await ctx.db.from(opts.table).update(v).eq('id', id).select().single() : await ctx.db.from(opts.table).insert(v).select().single());
         await opts.afterSave?.(saved, rec);
         toast('Saved.', 'success'); await load(); draw();

@@ -106,6 +106,7 @@ export function savedDesigns(api) {
         <span class="sd-tags"><span class="sd-type is-${d.type}">${TYPE[d.type]}</span>${open ? '<span class="sd-type is-now">Open now</span>' : ''}${d.status === 'live' ? '<span class="sd-type is-live">Live</span>' : ''}</span>
         <span class="small">${d.name ? `${tpl ? 'Made from' : 'Page'}: ${esc(pageName(d))}` : ''}${d.page_gone ? ' (deleted page)' : ''}</span>
         <span class="small muted">${V.sort === 'created' || V.sort === 'oldest' ? `Created ${esc(when(d.created_at))}` : `${d.type === 'published' ? 'Published' : 'Changed'} ${esc(when(d.updated_at))}`}${d.by && d.type !== 'draft' ? ` · ${esc(d.by)}` : ''}</span>
+        ${d.trace ? `<span class="small sd-from"><strong>${d.trace.state === 'published' ? 'Approved work, published' : 'Approved draft'} ${esc(d.trace.code)}</strong><br>Made by ${esc(d.trace.person.name)} (${esc(d.trace.person.code)})${d.trace.group ? `, group ${esc(d.trace.group.code)}` : ''}${d.trace.job ? `, ${esc(d.trace.job.code)}` : ''}<br><button type="button" class="link small" data-sd-trace="${esc(d.trace.id)}">Where it comes from</button></span>` : ''}
         ${st ? `<span class="small muted">${esc(st)}${d.status === 'pending' && d.by ? ` · ${esc(d.by)}` : ''}</span>` : ''}</div>
       <div class="sd-acts">${open ? '' : btn('open', d.type === 'published' || (tpl && !d.may_change) || !can ? 'Open' : 'Open and edit', '', '', d.page_gone)}${can ? btn('use', 'Use on a page…') : ''}
         <details class="sd-more"><summary class="btn small ghost">More</summary><div>${more}</div></details></div></li>`;
@@ -248,6 +249,7 @@ export function savedDesigns(api) {
     try {
       const ty = t.closest('[data-sd-type]'); if (ty) { V.type = ty.dataset.sdType; V.shown = STEP; return drawList(); }
       if (t.closest('[data-sd-more]')) { V.shown += STEP; return drawList(); }
+      const tr = t.closest('[data-sd-trace]'); if (tr) return (await import('../worktrace.js')).openDraft(tr.dataset.sdTrace, { onChange: refresh });
       if (t.closest('[data-sd-again]')) { V.error = ''; drawList(); return refresh(); }
       const bk = t.closest('[data-sd-back]'); if (bk) { V.goneOpen = V.deleted.length > 1; await api.studio('library_restore', { ref: bk.dataset.sdBack }); toast('Restored.', 'success'); return refresh(); }
       const b = t.closest('[data-sd]'); if (!b || V.busy) return;

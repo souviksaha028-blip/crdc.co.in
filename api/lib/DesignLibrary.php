@@ -109,15 +109,35 @@ final class DesignLibrary
 
     private static function mineSaved(array $r): bool
     {
-        return $r['kind'] === 'draft' ? $r['created_by'] === Ctx::uid() && (Ctx::isAdmin() || Ctx::can('design.edit'))
+        return $r['kind'] === 'draft' ? (Ctx::isAdmin() && self::approved((string) $r['id'])) || ($r['created_by'] === Ctx::uid() && (Ctx::isAdmin() || Ctx::can('design.edit')))
             : Ctx::isAdmin() || ($r['created_by'] === Ctx::uid() && Ctx::can('design.edit'));
+    }
+
+    /** Staff work the administrator approved and saved as a draft (Trace.php): it belongs to every administrator. */
+    private static function approved(string $id): bool
+    {
+        self::$traced ??= Ctx::isAdmin() ? Trace::savedMap() : [];
+        return isset(self::$traced[$id]);
+    }
+    private static ?array $traced = null;
+
+    /** Keep an approved design under a name, and put other content into one. Called by Review through Trace. */
+    public static function keep(string $name, string $key, mixed $data): string
+    {
+        self::$traced = null;
+        return self::insert('draft', $name, $key, $data)['row']['id'];
+    }
+    public static function replace(string $id, mixed $data): void
+    {
+        Db::run('UPDATE design_saved SET data = ?, version = version + 1, updated_at = UTC_TIMESTAMP(6) WHERE id = ?', [self::json($data), $id]);
     }
 
     private static function savedOut(array $r): array
     {
+        $from = self::approved((string) $r['id']) ? ['trace' => self::$traced[$r['id']]] : [];
         return ['ref' => 'saved:' . $r['id'], 'type' => $r['kind'], 'name' => $r['name'], 'page' => Design::pageOf($r['design_key']), 'status' => 'saved',
             'version' => (int) $r['version'], 'created_at' => Db::isoOut((string) $r['created_at']), 'updated_at' => Db::isoOut((string) $r['updated_at']),
-            'by' => $r['by_name'] ?? null, 'may_change' => self::mineSaved($r), 'may_delete' => self::mineSaved($r)];
+            'by' => $r['by_name'] ?? null, 'may_change' => self::mineSaved($r), 'may_delete' => self::mineSaved($r)] + $from;
     }
 
     private static function list(): array
@@ -129,7 +149,7 @@ final class DesignLibrary
         $all = [];
         $gone = [];
         foreach (Db::all('SELECT s.id, s.name, s.kind, s.design_key, s.version, s.created_by, s.deleted_at, s.created_at, s.updated_at, p.full_name AS by_name
-                          FROM design_saved s LEFT JOIN profiles p ON p.id = s.created_by WHERE s.kind = ? OR s.created_by = ? ORDER BY s.updated_at DESC', ['template', $me]) as $r) {
+                          FROM design_saved s LEFT JOIN profiles p ON p.id = s.created_by WHERE s.kind = ? OR s.created_by = ? OR (? = 1 AND s.id IN (SELECT saved_id FROM approved_drafts WHERE saved_id IS NOT NULL)) ORDER BY s.updated_at DESC', ['template', $me, $admin ? 1 : 0]) as $r) {
             if ($r['deleted_at'] === null) $all[] = self::savedOut($r);
             elseif (self::mineSaved($r)) $gone[] = self::savedOut($r);
         }
@@ -184,7 +204,7 @@ final class DesignLibrary
         $marked = fn() => Db::value('SELECT name FROM design_marks WHERE ref = ?', [self::markOf($ref)]);
         if ($t === 'saved') {
             $r = Db::isUuid($id) ? Db::one('SELECT * FROM design_saved WHERE id = ?' . ($deletedToo ? '' : ' AND deleted_at IS NULL'), [$id]) : null;
-            if (!$r || ($r['kind'] === 'draft' && $r['created_by'] !== Ctx::uid())) $gone();
+            if (!$r || ($r['kind'] === 'draft' && $r['created_by'] !== Ctx::uid() && !self::approved($id))) $gone();
             return self::savedOut($r) + ['key' => $r['design_key'], 'data' => json_decode((string) $r['data'], true), 'row' => $r];
         }
         if ($t === 'draft') {
@@ -330,11 +350,12 @@ final class DesignLibrary
         }
         return Db::tx(function () use ($b) {
             $r = Db::isUuid((string) $b['id']) ? Db::one('SELECT * FROM design_saved WHERE id = ? AND deleted_at IS NULL FOR UPDATE', [(string) $b['id']]) : null;
-            if (!$r || ($r['kind'] === 'draft' && $r['created_by'] !== Ctx::uid())) self::raise('This design no longer exists', 404);
+            if (!$r || ($r['kind'] === 'draft' && $r['created_by'] !== Ctx::uid() && !self::approved((string) $r['id']))) self::raise('This design no longer exists', 404);
             if (!self::mineSaved($r)) self::raise('Only the person who saved this template or the administrator can change it', 403);
             if (($b['force'] ?? false) !== true && (int) ($b['version'] ?? 0) !== (int) $r['version']) return ['conflict' => true, 'design' => self::out(self::find('saved:' . $r['id']))];
             Db::run('UPDATE design_saved SET data = ?, version = version + 1, updated_at = UTC_TIMESTAMP(6) WHERE id = ?', [self::json(Design::clean($b['data'], Design::pageOf($r['design_key']))), $r['id']]);
             $d = self::find('saved:' . $r['id']);
+            if (self::approved((string) $r['id'])) Trace::changed(Trace::bySaved($r['id']), $d['data']);   // every change of an approved draft is kept as a version
             unset($d['data']);
             return ['design' => self::out($d)];
         });
@@ -378,7 +399,7 @@ final class DesignLibrary
         self::changeable($d);
         $name = $d['name'] ?? mb_substr(Design::label($d['key']), 0, 80);
         $back = Db::tx(function () use ($d, $name) {
-            if (isset($d['row'])) { Db::run('UPDATE design_saved SET deleted_at = UTC_TIMESTAMP(6), updated_at = updated_at WHERE id = ?', [$d['row']['id']]); return $d['ref']; }
+            if (isset($d['row'])) { Db::run('UPDATE design_saved SET deleted_at = UTC_TIMESTAMP(6), updated_at = updated_at WHERE id = ?', [$d['row']['id']]); Trace::savedGone($d['row']['id'], true); return $d['ref']; }
             if (str_starts_with($d['ref'], 'version:')) {
                 if ($d['status'] === 'live') self::raise('This is what visitors see now. Publish another design first.');
                 Db::run('INSERT INTO design_marks (ref, deleted_at) VALUES (?, UTC_TIMESTAMP(6)) ON DUPLICATE KEY UPDATE deleted_at = VALUES(deleted_at)', [$d['ref']]);
@@ -404,7 +425,7 @@ final class DesignLibrary
     {
         $d = self::find($b['ref'] ?? '', true);
         self::changeable($d);
-        if (isset($d['row'])) Db::run('UPDATE design_saved SET deleted_at = NULL, updated_at = updated_at WHERE id = ?', [$d['row']['id']]);
+        if (isset($d['row'])) { Db::run('UPDATE design_saved SET deleted_at = NULL, updated_at = updated_at WHERE id = ?', [$d['row']['id']]); Trace::savedGone($d['row']['id'], false); }
         else Db::run('UPDATE design_marks SET deleted_at = NULL WHERE ref = ?', [self::markOf($d['ref'])]);
         self::log('design.restore', $d['ref'], $d['name']);
         return ['ok' => true];
@@ -434,7 +455,12 @@ final class DesignLibrary
         $out = ['page' => $page];
         if ($how === 'live') {
             self::adminOnly('publish a design');
-            Db::tx(function () use ($d, $key) { [$data] = self::fit($d, $key); self::put($key, $data); });
+            Db::tx(function () use ($d, $key) {
+                [$data] = self::fit($d, $key);
+                self::put($key, $data);
+                $from = isset($d['row']) && $d['key'] === $key ? Trace::bySaved($d['row']['id']) : null;   // an approved draft went to its own page: its submission is published
+                if ($from && $from['state'] === 'draft') { Trace::published($from['revision_id']); Review::markPublished($from['revision_id'], (int) Db::value("SELECT MAX(id) FROM content_versions WHERE kind = 'site_settings' AND target_id = ?", [$key])); }
+            });
         } elseif ($how === 'saved') {
             [$data] = self::fit($d, $key);
             $n = self::insert('draft', self::name($b['title'] ?? null), $key, $data);

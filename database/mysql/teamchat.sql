@@ -13,10 +13,12 @@ CREATE TABLE IF NOT EXISTS team_chats (
   pair_key   VARCHAR(73)  NULL,                            -- both ids, the smaller first: two people have one conversation
   state      VARCHAR(10)  NOT NULL DEFAULT 'open',         -- pair: asked (artist answers) > accepted (administrator approves) > open; declined, refused, stopped
   state_at   DATETIME(6)  NULL,
+  group_no    INT UNSIGNED NULL,                           -- groups only: shown as CRDC-GRP-001; job orders are given to these groups
   reported_at DATETIME(6) NULL,                            -- one of the two asked the administrator to look
   UNIQUE KEY team_chats_person_uq (person_id),
   CONSTRAINT team_chats_kind_chk CHECK (kind IN ('direct', 'group', 'pair')),
   CONSTRAINT team_chats_state_chk CHECK (state IN ('open', 'asked', 'accepted', 'declined', 'refused', 'stopped')),
+  UNIQUE KEY team_chats_group_uq (group_no),
   UNIQUE KEY team_chats_pair_uq (pair_key),
   KEY team_chats_a_idx (a_id),
   KEY team_chats_b_idx (b_id),

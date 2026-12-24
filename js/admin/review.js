@@ -11,6 +11,7 @@
 import { $, esc, url, money, fmtDateTime, toast, showError, confirmDialog, dialog } from '../components.js';
 import { invoke } from '../database.js';
 import { ctx } from './shell.js';
+import { STATE, trace, style } from '../worktrace.js';
 
 export const drafts = (action, body = {}) => invoke('drafts', { action, ...body });
 export const review = (action, body = {}) => invoke('review', { action, ...body });
@@ -18,16 +19,8 @@ export const review = (action, body = {}) => invoke('review', { action, ...body 
 /** Staff work goes through drafts; the administrator edits the website directly. */
 export const usesDrafts = () => !ctx.isAdmin();
 
-export const STATUS = {
-  draft: ['Draft (not submitted)', 'warn'],
-  pending: ['Pending administrator review', 'warn'],
-  changes_requested: ['Corrections requested', 'sold'],
-  rejected: ['Rejected', 'sold'],
-  approved: ['Approved & published', 'ok'],
-  admin_draft: ['Administrator draft', 'info'],
-  withdrawn: ['Withdrawn (back to draft)', 'warn'],
-  discarded: ['Discarded', 'info'],
-};
+/** The same steps everywhere (js/worktrace.js): In progress, Submitted for approval, Under administrator review... */
+export const STATUS = STATE;
 export const statusPill = (s) => `<span class="badge ${STATUS[s]?.[1] || 'info'}">${esc(STATUS[s]?.[0] || s)}</span>`;
 export const when = (d) => (d ? esc(fmtDateTime(d)) : '—');
 
@@ -45,6 +38,7 @@ export function editorUrl(r) {
     case 'courses': return `admin/courses.html?${q}`;
     case 'site_settings': return r.target_id === 'design:home' ? `admin/design.html?${q}` : /^design:[a-z0-9:-]+$/.test(r.target_id) ? `admin/design.html?page=${encodeURIComponent(r.target_id.slice(7))}&${q}` : r.target_id === 'typography' ? `admin/fonts.html?${q}` : `admin/settings.html?${q}`;
     case 'import': return 'admin/settings.html';
+    case 'job': return `admin/jobs.html#${r.target_id}`;
     default: return null;
   }
 }
@@ -70,7 +64,7 @@ export function draftBar(rev, { admin = false } = {}) {
   }
   const fb = rev.admin_feedback && ['changes_requested', 'rejected', 'approved'].includes(rev.status)
     ? `<p class="draft-feedback"><strong>Administrator:</strong> ${esc(rev.admin_feedback)}</p>` : '';
-  return `<div class="draft-bar is-${esc(rev.status)}">${statusPill(rev.status)}
+  return `<div class="draft-bar is-${esc(rev.status)}">${statusPill(rev.status === 'pending' && rev.opened_at ? 'review' : rev.status)}
     <span class="small muted">${rev.submitted_at ? `Submitted ${when(rev.submitted_at)}` : `Last saved ${when(rev.updated_at)}`}</span>${fb}
     ${rev.status === 'pending' && !admin ? '<p class="small mb-0">Waiting for the administrator. You can withdraw it to make more changes.</p>' : ''}</div>`;
 }
@@ -94,7 +88,10 @@ export function wireDraft(box, { getRev, setRev, collect, base, done }) {
   const save = async () => {
     const rev = getRev();
     const data = await collect();
-    const r = (await drafts('save', rev ? { id: rev.id, data, comment: comment() } : { ...base, data, comment: comment() })).revision;
+    // Started from a job order in this tab: the draft counts as work in progress for it (asked again when it is submitted).
+    const job = rev?.job_id ? null : workingJob();
+    const send = (more) => drafts('save', { ...(rev ? { id: rev.id } : base), data, comment: comment(), ...more });
+    const r = (await (job ? send({ job_id: job }).catch((err) => { if (!/job order/i.test(err.message)) throw err; workingJob(''); return send({}); }) : send({}))).revision;
     setRev(r);
     return r;
   };
@@ -102,8 +99,9 @@ export function wireDraft(box, { getRev, setRev, collect, base, done }) {
     try {
       if (e.target.closest('[data-draft-submit]')) {
         const r = await save();
-        await drafts('submit', { id: r.id, comment: comment() });
-        toast('Submitted for administrator approval. The website changes once it is approved.', 'success');
+        const links = await askLinks(r); if (!links) return;
+        const sent = (await drafts('submit', { id: r.id, comment: comment(), ...links })).revision;
+        toast(`Submitted for administrator approval as CRDC-SUB-${String(sent.no).padStart(4, '0')}. The website changes once it is approved.`, 'success');
         done?.();
       } else if (e.target.closest('[data-draft-withdraw]')) {
         setRev((await drafts('withdraw', { id: getRev().id })).revision);
@@ -118,6 +116,25 @@ export function wireDraft(box, { getRev, setRev, collect, base, done }) {
     } catch (err) { showError(err, $('[data-sp-status]', box) || undefined); }
   });
   return save;
+}
+
+/** The job order this person works on in this tab (js/jobs.js notes it). */
+function workingJob(set) {
+  try { if (set !== undefined) sessionStorage.removeItem('crdc-job'); return sessionStorage.getItem('crdc-job') || null; } catch { return null; }
+}
+
+/** Before submitting: which job order is this for, which of its lines does it answer, and what was changed besides? Nothing is asked of people without job orders. */
+async function askLinks(rev) {
+  const { jobs, now } = await trace('options', { id: rev.id }); if (!jobs.length) return {};
+  style();
+  const first = now?.job_id || (jobs.length === 1 ? jobs[0].id : '');
+  const ask = (id) => { const j = jobs.find((x) => x.id === id); const on = now?.job_id === id ? now.tasks : [];
+    return !j ? '' : `${j.group ? `<p class="small mb-0">Group: ${esc(j.group.name)} (${esc(j.group.code)})</p>` : ''}${j.tasks.length ? `<fieldset class="sub-tasks"><legend>Which of these did you do here?</legend>${j.tasks.map((t) => `<label class="check"><input type="checkbox" data-sub-task="${t.id}" ${on.includes(t.id) ? 'checked' : ''}> ${esc(t.text)}</label>`).join('')}</fieldset>` : ''}
+      <div class="field"><label for="sub-extra">Did you change anything that was not asked for?</label><textarea id="sub-extra" rows="2" maxlength="2000" data-sub-extra placeholder="Leave empty if not">${esc(now?.extra || '')}</textarea></div>`; };
+  const p = dialog({ title: 'Submit for administrator approval', body: `<div class="field"><label for="sub-job">Job order</label><select id="sub-job" data-sub-job><option value="">Not for a job order</option>${jobs.map((j) => `<option value="${esc(j.id)}" ${j.id === first ? 'selected' : ''}>${esc(`${j.code}: ${j.title}`)}</option>`).join('')}</select></div><div data-sub-ask>${ask(first)}</div>`,
+    actions: [{ label: 'Back', value: null, ghost: true }, { label: 'Submit', collect: (d) => ({ job_id: $('[data-sub-job]', d).value, tasks: [...d.querySelectorAll('[data-sub-task]:checked')].map((x) => +x.dataset.subTask), extra: $('[data-sub-extra]', d)?.value.trim() || '' }) }] });
+  const d = [...document.querySelectorAll('dialog.modal')].at(-1); d.addEventListener('change', (e) => { if (e.target.matches('[data-sub-job]')) $('[data-sub-ask]', d).innerHTML = ask(e.target.value); });
+  return p;
 }
 
 /** Ask the administrator to delete something (staff "Delete"): a deletion draft, submitted at once. */

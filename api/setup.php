@@ -613,6 +613,38 @@ try {
     $hadJobs = (int) $pdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'job_orders'")->fetchColumn();
     $pdo->exec((string) file_get_contents(dirname(__DIR__) . '/database/mysql/jobs.sql'));
     if (!$hadJobs) $say('database upgraded: job orders');
+    // Tracing work: reference IDs, submitted versions, approved drafts, what a job order asked for against what was done.
+    $hadTrace = (int) $pdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'approved_drafts'")->fetchColumn();
+    $hasCol = fn(string $t, string $c) => (bool) (int) $pdo->query("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = '$t' AND column_name = '$c'")->fetchColumn();
+    if (!$hasCol('team_chats', 'group_no')) {
+        $pdo->exec('ALTER TABLE team_chats ADD COLUMN group_no INT UNSIGNED NULL, ADD UNIQUE KEY team_chats_group_uq (group_no)');
+        foreach ($pdo->query("SELECT id FROM team_chats WHERE kind = 'group' ORDER BY created_at, id")->fetchAll(\PDO::FETCH_COLUMN) as $i => $g) $pdo->prepare('UPDATE team_chats SET group_no = ? WHERE id = ?')->execute([$i + 1, $g]);
+    }
+    if (!$hasCol('job_orders', 'group_id')) $pdo->exec('ALTER TABLE job_orders ADD COLUMN group_id CHAR(36) NULL, ADD COLUMN request_id CHAR(36) NULL, ADD KEY job_orders_group_idx (group_id)');
+    if (!$hasCol('job_people', 'ask_at')) {
+        $pdo->exec('ALTER TABLE job_people ADD COLUMN area VARCHAR(160) NULL, ADD COLUMN task VARCHAR(1000) NULL, ADD COLUMN given_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+            ADD COLUMN ask_at DATETIME(6) NULL, ADD COLUMN ask_text TEXT NULL, ADD COLUMN ask_until DATE NULL, ADD COLUMN later_until DATE NULL, ADD COLUMN reopened_at DATETIME(6) NULL');
+        $pdo->exec('UPDATE job_people p JOIN job_orders j ON j.id = p.job_id SET p.given_at = j.created_at');
+    }
+    if (!$hasCol('content_revisions', 'no')) {
+        $pdo->exec('ALTER TABLE content_revisions ADD COLUMN no BIGINT UNSIGNED NOT NULL AUTO_INCREMENT UNIQUE AFTER id, ADD COLUMN job_id CHAR(36) NULL, ADD COLUMN group_id CHAR(36) NULL, ADD COLUMN request_id CHAR(36) NULL,
+            ADD COLUMN extra TEXT NULL, ADD COLUMN round INT UNSIGNED NOT NULL DEFAULT 0, ADD COLUMN opened_at DATETIME(6) NULL, ADD COLUMN opened_by CHAR(36) NULL, ADD KEY content_revisions_job_idx (job_id)');
+        $pdo->exec('ALTER TABLE content_revisions DROP CONSTRAINT content_revisions_status_chk');
+        $pdo->exec("ALTER TABLE content_revisions ADD CONSTRAINT content_revisions_status_chk CHECK (status IN ('draft', 'pending', 'changes_requested', 'rejected', 'accepted', 'stored', 'approved', 'admin_draft', 'withdrawn', 'discarded'))");
+    }
+    $pdo->exec((string) file_get_contents(dirname(__DIR__) . '/database/mysql/worktrace.sql'));
+    if (!$hadTrace) {
+        // What was submitted before keeps its present state as the first submitted version.
+        $pdo->exec("INSERT INTO submission_versions (revision_id, round, base, data, comment, person_id, person_name, submitted_at, decision, decided_by, decider_name, decided_at, feedback)
+            SELECT r.id, 1, r.base, r.data, r.author_comment, r.author_id, COALESCE(NULLIF(p.full_name, ''), p.email, 'Someone'), r.submitted_at,
+                CASE WHEN r.status IN ('approved', 'rejected', 'changes_requested') THEN r.status END, r.reviewed_by, a.full_name, r.reviewed_at, r.admin_feedback
+            FROM content_revisions r LEFT JOIN profiles p ON p.id = r.author_id LEFT JOIN profiles a ON a.id = r.reviewed_by WHERE r.submitted_at IS NOT NULL AND r.round = 0");
+        $pdo->exec('UPDATE content_revisions SET round = 1, updated_at = updated_at WHERE submitted_at IS NOT NULL AND round = 0');
+        // Everybody on the team, and every student with a job order, gets a reference ID, in the order in which they joined.
+        $pdo->exec("INSERT IGNORE INTO person_refs (user_id, prefix) SELECT p.id, CASE WHEN p.role = 'admin' THEN 'ADM' WHEN p.role = 'customer' THEN 'STU' WHEN p.staff_type = 'teacher' THEN 'TCH' WHEN p.staff_type = 'collaborator' THEN 'COL' ELSE 'EMP' END
+            FROM profiles p WHERE p.role <> 'customer' OR p.id IN (SELECT user_id FROM student_profiles) OR p.id IN (SELECT user_id FROM job_people) ORDER BY p.created_at, p.id");
+        $say('database upgraded: reference IDs, submitted versions, approved drafts, group activity');
+    }
     // Accounts the administrator deleted whose orders, bills or submissions must stay readable.
     if (!(int) $pdo->query("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'profiles' AND column_name = 'deleted_at'")->fetchColumn()) {
         $pdo->exec('ALTER TABLE profiles ADD COLUMN deleted_at DATETIME(6) NULL');

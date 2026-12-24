@@ -196,7 +196,7 @@ async function editSetting(key, rev = null) {
   const note = key === 'nav' ? 'The website menu is now built from Website → Site structure. This list is only used if the site structure cannot be loaded. ' : '';
   const buttons = staff
     ? (editable ? `<button class="btn small ghost" type="submit">Save draft</button>${draftButtons(rev)}` : rev?.status === 'pending' ? draftButtons(rev) : '')
-    : reviewing ? '<button class="btn small ghost" type="submit">Save as admin draft</button><button type="button" class="btn small gold" data-approve>Approve & publish</button>'
+    : reviewing ? '<button class="btn small ghost" type="submit">Save corrections</button><button type="button" class="btn small gold" data-approve>Approve & publish</button>'
       : '<button type="button" class="btn small ghost" data-history>History</button><button type="button" class="btn small ghost" data-reset>Restore starter text</button><button class="btn small" type="submit">Save</button>';
   $('[data-pane]').innerHTML = `${staff ? (editable || rev ? draftBar(rev) : '<div class="draft-bar"><strong>View only.</strong> Ask the administrator if you need to change this section.</div>')
       : reviewing ? `<div class="draft-bar">${statusPill(rev.status)} <span class="small">Reviewing a submission. Correct it if needed, then “Approve & publish”.</span></div>` : ''}
@@ -235,7 +235,7 @@ async function editSetting(key, rev = null) {
     try {
       if (staff) { rev = await saveDraft(); toast('Draft saved. Submit it when it is ready.', 'success'); return editSetting(key, rev); }
       const value = collect();
-      if (reviewing) { await review('admin_draft', { id: rev.id, data: value }); toast('Saved as an administrator draft.', 'success'); return; }
+      if (reviewing) { await review('admin_draft', { id: rev.id, data: value }); toast('Corrections saved.', 'success'); return; }
       await saveSetting(key, value); toast('Saved. Reload the website to see the change.', 'success');
     } catch (err) { showError(err); }
   };

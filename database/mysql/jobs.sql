@@ -2,7 +2,7 @@
 -- Read and written only through functions/v1/jobs (api/lib/Jobs.php). Never served by the data API.
 CREATE TABLE IF NOT EXISTS job_orders (
   id           CHAR(36)        NOT NULL PRIMARY KEY,
-  no           BIGINT UNSIGNED NOT NULL AUTO_INCREMENT UNIQUE,   -- shown as JO-0001
+  no           BIGINT UNSIGNED NOT NULL AUTO_INCREMENT UNIQUE,   -- shown as CRDC-JO-0001
   title        VARCHAR(160)    NOT NULL,
   details      TEXT            NULL,
   place        VARCHAR(160)    NULL,
@@ -14,6 +14,9 @@ CREATE TABLE IF NOT EXISTS job_orders (
   created_at   DATETIME(6)     NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
   updated_at   DATETIME(6)     NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
   cancelled_at DATETIME(6)     NULL,
+  group_id     CHAR(36)        NULL,                             -- the group that does it (team_chats)
+  request_id   CHAR(36)        NULL,                             -- the project it belongs to (requests)
+  KEY job_orders_group_idx (group_id),
   KEY job_orders_due_idx (due_on),
   KEY job_orders_creator_idx (created_by),
   CONSTRAINT job_orders_priority_chk CHECK (priority IN ('low', 'normal', 'high', 'urgent')),
@@ -21,6 +24,7 @@ CREATE TABLE IF NOT EXISTS job_orders (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- One line per person: everybody has their own progress in the same job order.
+-- declined: the person was let off the job. Nobody declines by themselves; they ask (ask_at) and the giver or the administrator decides.
 CREATE TABLE IF NOT EXISTS job_people (
   job_id      CHAR(36)     NOT NULL,
   user_id     CHAR(36)     NOT NULL,
@@ -29,6 +33,14 @@ CREATE TABLE IF NOT EXISTS job_people (
   status_at   DATETIME(6)  NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
   seen_at     DATETIME(6)  NULL,                                 -- first opened
   reminded_on DATE         NULL,                                 -- the due date they were reminded of
+  area        VARCHAR(160) NULL,                                 -- programme or work area: Home page, Gallery...
+  task        VARCHAR(1000) NULL,                                -- this person's own part
+  given_at    DATETIME(6)  NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  ask_at      DATETIME(6)  NULL,                                 -- asked: "I cannot do it right now", not answered yet
+  ask_text    TEXT         NULL,
+  ask_until   DATE         NULL,                                 -- when they could do it
+  later_until DATE         NULL,                                 -- the later last day this person was given
+  reopened_at DATETIME(6)  NULL,                                 -- done, then opened again by the administrator
   PRIMARY KEY (job_id, user_id),
   KEY job_people_user_idx (user_id, status),
   CONSTRAINT job_people_status_chk CHECK (status IN ('new', 'accepted', 'in_progress', 'done', 'checked', 'returned', 'completed', 'rejected', 'declined')),

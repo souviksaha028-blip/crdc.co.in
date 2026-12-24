@@ -198,15 +198,15 @@ async function edit(id, copy, rev = null) {
   const preview = id && !copy ? `<a class="btn ghost small" href="${url(c.view(rec))}" target="_blank">View on website</a>` : '';
   const d = panel({
     title: titleText,
-    body: (staff ? draftBar(rev) : reviewing ? `<div class="draft-bar">${statusPill(rev.status)} <span class="small">Your corrections are saved as an administrator draft, or published at once with “Approve & publish”.</span></div>` : '') + formHTML(fields, rec),
-    saveLabel: staff ? 'Save draft' : reviewing ? 'Save as admin draft' : 'Save',
+    body: (staff ? draftBar(rev) : reviewing ? `<div class="draft-bar">${statusPill(rev.status)} <span class="small">Save your corrections, then decide in Pending approvals: approve, save as a draft, or publish.</span></div>` : '') + formHTML(fields, rec),
+    saveLabel: staff ? 'Save draft' : reviewing ? 'Save corrections' : 'Save',
     extra: staff ? preview + (editable || rev?.status === 'pending' ? draftButtons(rev) : '')
       : reviewing ? '<button type="button" class="btn small gold" data-approve>Approve & publish</button>'
         : preview + (id && !copy ? '<button type="button" class="btn ghost small" data-history>History</button>' : ''),
     onSave: !editable ? null : async () => {
       const v = collect();
       if (staff) { await saveDraft(); toast('Draft saved. Submit it when it is ready.', 'success'); await refresh(); return; }
-      if (reviewing) { await review('admin_draft', { id: rev.id, data: v }); toast('Saved as an administrator draft.', 'success'); return; }
+      if (reviewing) { await review('admin_draft', { id: rev.id, data: v }); toast('Corrections saved.', 'success'); return; }
       v.author_id ??= ctx.profile.id;
       const saved = must(v.id ? await ctx.db.from('entries').update(v).eq('id', v.id).select('id') : await ctx.db.from('entries').insert(v).select('id'));
       if (!saved?.length) throw new Error('Could not save this entry.');

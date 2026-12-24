@@ -13,25 +13,26 @@ import { table } from './ui.js';
 import { review, statusPill, when, diffView, historyPanel, STATUS, editorUrl } from './review.js';
 import { compareView } from './compare.js';
 import { actionLabel, sectionName } from './activity.js';
+import { chain, versionsBox, jobWork, draftCard, wireDrafts, trace, style } from '../worktrace.js';
 
 const TABS = [
-  ['pending', 'Pending', ['pending']], ['admin_draft', 'Administrator drafts', ['admin_draft']], ['changes_requested', 'Corrections requested', ['changes_requested']],
-  ['approved', 'Approved', ['approved']], ['rejected', 'Rejected', ['rejected']], ['all', 'All', ['all']], ['direct', 'Changes already made', null], ['deleted', 'Deleted content', null],
+  ['pending', 'Waiting for you', ['pending', 'admin_draft']], ['accepted', 'Approved, not used yet', ['accepted']], ['stored', 'Saved as draft', ['stored']], ['changes_requested', 'Changes requested', ['changes_requested']],
+  ['approved', 'Published', ['approved']], ['rejected', 'Rejected', ['rejected']], ['all', 'All', ['all']], ['direct', 'Changes already made', null], ['deleted', 'Deleted content', null],
 ];
 const OP = { create: 'New', update: 'Changes', delete: 'Deletion request', import: 'Import' };
-const KIND = { entries: 'Content', artworks: 'Artwork', artwork_series: 'Artwork series', artwork_categories: 'Artwork category', collaborators: 'Collaborator', services: 'Service', service_categories: 'Service category', courses: 'Course', site_settings: 'Website section', import: 'Starter content' };
+const KIND = { entries: 'Content', artworks: 'Artwork', artwork_series: 'Artwork series', artwork_categories: 'Artwork category', collaborators: 'Collaborator', services: 'Service', service_categories: 'Service category', courses: 'Course', site_settings: 'Website section', import: 'Starter content', job: 'Work of a job order' };
 let tab = 'pending'; let rows = [];
 const sectionLabel = (k) => ctx.access?.catalog?.find((c) => c.key === k)?.label || ({ settings: 'Settings', approvals: 'Approvals' }[k] || k);
 const typeLabel = (t, role) => (role === 'admin' || t === 'administrator' ? 'Administrator' : t === 'collaborator' ? 'Collaborator' : 'Employee');
 
 export async function render() {
-  area().innerHTML = `<p class="muted">Work submitted by employees and collaborators. Nothing they do reaches the website until you approve it here.</p>
+  style(); area().innerHTML = `<p class="muted">Work submitted by employees and collaborators. Nothing they do reaches the website until you approve it here.</p>
     ${ctx.access?.password_requests ? `<p class="notice mt-1">${ctx.access.password_requests === 1 ? 'A password change is' : `${ctx.access.password_requests} password changes are`} waiting for you in the <a href="people.html">Staff directory</a>.</p>` : ''}
     <div class="filters mt-1">${TABS.map(([k, l]) => `<button class="chip ${k === tab ? 'is-active' : ''}" data-tab="${k}">${esc(l)}</button>`).join('')}</div>
     <div class="flex between mt-1" data-filters><div class="flex"><select data-f-section><option value="">All sections</option></select><select data-f-person><option value="">Everyone</option></select></div>
       <button class="btn small gold" data-bulk hidden>Approve selected</button></div>
     <div data-pane class="mt-1"></div>`;
-  area().addEventListener('click', onClick);
+  area().addEventListener('click', onClick); wireDrafts(area(), () => route().catch(showError));
   area().addEventListener('change', (e) => { if (e.target.closest('[data-f-section],[data-f-person]')) draw(); if (e.target.closest('[data-pick]')) bulkState(); });
   window.addEventListener('hashchange', route);
   await route();
@@ -60,13 +61,13 @@ function draw() {
   const sec = $('[data-f-section]').value; const who = $('[data-f-person]').value;
   const f = rows.filter((r) => (!sec || r.section === sec) && (!who || r.author_id === who));
   $('[data-pane]').innerHTML = table([
-    { label: '', html: (r) => (r.status === 'pending' && r.kind !== 'import' ? `<input type="checkbox" data-pick="${r.id}" aria-label="Select">` : '') },
-    { label: 'Submission', html: (r) => `<code class="small">${esc(r.id.slice(0, 8))}</code>` },
-    { label: 'Submitted by', html: (r) => `${esc(r.author_name || '—')}<div class="small muted">${esc(typeLabel(r.author_type, r.author_role))}</div>` },
-    { label: 'Section', html: (r) => esc(sectionLabel(r.section)) },
+    { label: '', html: (r) => (r.status === 'pending' && !['import', 'job'].includes(r.kind) ? `<input type="checkbox" data-pick="${r.id}" aria-label="Select">` : '') },
+    { label: 'Submission', html: (r) => `<code class="tr-id">${esc(r.code)}</code>${r.draft_code ? `<div><code class="tr-id">${esc(r.draft_code)}</code></div>` : ''}` },
+    { label: 'Submitted by', html: (r) => `${esc(r.author_name || '—')}<div><code class="tr-id">${esc(r.author_code)}</code></div>${r.group ? `<div class="small">${esc(r.group.name)} <code class="tr-id">${esc(r.group.code)}</code></div>` : ''}` },
+    { label: 'Section', html: (r) => `${esc(sectionLabel(r.section))}${r.job ? `<div><a class="small" href="jobs.html#${esc(r.job.id)}">${esc(r.job.code)}</a></div>` : ''}` },
     { label: 'Description', html: (r) => `<strong>${esc(r.title || KIND[r.kind])}</strong><div class="small muted">${esc(OP[r.op])} · ${esc(KIND[r.kind] || r.kind)}${r.author_comment ? ` · “${esc(r.author_comment.slice(0, 80))}”` : ''}</div>${r.changed?.length ? `<div class="small">Changed: ${esc(r.changed.slice(0, 4).join(', '))}${r.changed.length > 4 ? ` and ${r.changed.length - 4} more` : ''}</div>` : ''}` },
     { label: 'Submitted', html: (r) => (r.submitted_at || r.updated_at ? esc(fmtDate(r.submitted_at || r.updated_at, { dateStyle: 'medium', timeStyle: 'short' })) : '') },
-    { label: 'Status', html: (r) => statusPill(r.status) },
+    { label: 'Status', html: (r) => statusPill(r.state) },
     { label: '', cls: 'right', html: (r) => `<a class="btn small ${r.status === 'pending' ? '' : 'ghost'}" href="#${r.id}">${['approved', 'rejected'].includes(r.status) ? 'Before & after' : 'Review'}</a>` },
   ], f, { empty: tab === 'pending' ? 'Nothing is waiting for your approval.' : 'Nothing here.' });
   bulkState();
@@ -102,30 +103,38 @@ async function detail(id) {
   const pane = $('[data-pane]'); pane.innerHTML = '<p class="muted">Loading…</p>';
   const det = await review('get', { id });
   const r = det.revision; const a = det.author;
-  const open = ['pending', 'admin_draft', 'changes_requested'].includes(r.status);
-  const before = det.before;
+  const open = ['pending', 'admin_draft', 'changes_requested'].includes(r.status); const t = det.trace; const ok = ['accepted', 'stored'].includes(r.status); const job = r.kind === 'job'; const step = !job && r.kind !== 'import' && r.op !== 'delete';
+  const before = det.before; const fin = t.job ? `<p class="small">${esc(t.job.code)} is then done for ${esc(t.person.name)}.</p>` : '';
   const done = r.status === 'approved';
-  const cmp = r.kind === 'import' ? null : compareView({ kind: r.kind, target: r.target_id, before, after: det.after, names: det.names,
-    beforeLabel: done ? 'as it was' : open ? 'on the website now' : 'when it was sent', afterLabel: done ? 'as approved' : 'as submitted' });
+  const cmp = r.kind === 'import' || job ? null : compareView({ kind: r.kind, target: r.target_id, before, after: det.after, names: det.names,
+    beforeLabel: done ? 'as it was' : open || ok ? 'on the website now' : 'when it was sent', afterLabel: done ? 'as approved' : 'as submitted' });
   const since = det.stale ? diffView(r.base, det.live, { beforeLabel: 'When the draft was started', afterLabel: 'Published now' }) : null;
   const edit = editorUrl(r);
   pane.innerHTML = `<p><a class="link small" href="#">← All submissions</a></p>
     <div class="review-head"><div><h2 class="h3">${esc(r.title || KIND[r.kind])}</h2>
-      <p class="small muted">${esc(OP[r.op])} · ${esc(KIND[r.kind] || r.kind)} · ${esc(sectionLabel(r.section))} · <code>${esc(r.id)}</code></p></div>${statusPill(r.status)}</div>
+      <p class="small muted">${esc(OP[r.op])} · ${esc(KIND[r.kind] || r.kind)} · ${esc(sectionLabel(r.section))} · <code class="tr-id">${esc(t.code)}</code></p></div>${statusPill(t.state)}</div>
+    ${chain(t)}${t.extra ? `<p class="notice warn"><strong>Changed without being asked for:</strong> ${esc(t.extra)}</p>` : ''}
     <p class="mb-0"><strong>${esc(a.name || '—')}</strong> <span class="small muted">${esc(typeLabel(a.type))}</span>${r.author_comment ? ` wrote: “${esc(r.author_comment)}”` : ''}</p>
     ${det.stale ? `<div class="notice error mt-1"><strong>The published version changed after this draft was started.</strong> Approving replaces those newer changes with the proposed version. ${since.count} field(s) changed in between:</div>${since.html}` : ''}
-    <h3 class="h5 mt-2">${r.op === 'delete' ? 'Requested: delete this item' : r.kind === 'import' ? 'Requested: import starter content' : r.op === 'create' ? 'Requested: publish something new' : 'Before and after'}</h3>
+    <h3 class="h5 mt-2">${r.op === 'delete' ? 'Requested: delete this item' : r.kind === 'import' ? 'Requested: import starter content' : job ? 'Work handed in' : r.op === 'create' ? 'Requested: publish something new' : 'Before and after'}</h3>
     ${r.op === 'delete' ? `<p>Approving removes it from the website. It stays recoverable under “Deleted content”.</p>${cmp.html}`
       : r.kind === 'import' ? `<p>Copies the starter website text${r.data?.settings ? ' (sections not yet saved)' : ''}, archive entries, artworks, services and courses into the database. Existing records are never overwritten. Approving runs the import now.</p><pre class="small" data-log></pre>`
-        : cmp.html}
+        : job ? jobWork(r.data) : cmp.html}
     <div data-media-review></div>
+    ${ok && !job ? `<div class="card mt-2 review-actions" data-approved><h3 class="h5">Approved${det.reviewer ? ` by ${esc(det.reviewer)}` : ''}</h3>
+      ${r.status === 'stored' ? `<div class="tr-drafts mt-1">${t.drafts.filter((d) => d.state === 'draft').map(draftCard).join('') || '<p class="muted">The draft was removed.</p>'}</div>` : `<p>The work is approved. Nothing has changed on the website yet. Decide what happens with it:</p>
+      <ul class="tr-steps"><li><strong>Save as a draft</strong><p class="small">Kept with a Draft Reference ID in the drafts of the place it was made: ${esc(t.place.split(' > ').slice(0, 3).join(' › '))}</p>${fin}<button class="btn small" data-store="${r.id}">Save as draft</button></li>
+        <li><strong>Publish</strong><p class="small">Visitors see it at once.</p>${fin}<button class="btn small gold" data-approve="${r.id}">Publish on the website</button></li>
+        <li><strong>Not right after all</strong><p class="small">Write what to change below, then send it back.</p><textarea rows="2" data-fb aria-label="What has to be changed"></textarea><button class="btn small ghost" data-changes="${r.id}">Request changes</button></li></ul>`}</div>` : ''}
+    ${ok && job ? `<div class="card mt-2 review-actions" data-approved><h3 class="h5">Approved${det.reviewer ? ` by ${esc(det.reviewer)}` : ''}</h3>${r.status === 'stored' ? `<div class="tr-drafts mt-1">${t.drafts.map(draftCard).join('')}</div>` : `<p>You can keep this work with a Draft Reference ID in its job order.</p><p><button class="btn small" data-store="${r.id}">Save as draft</button></p>`}</div>` : ''}
     ${open ? `<div class="card mt-2 review-actions"><h3 class="h5">Your decision</h3>
       <div class="field"><label for="fb">Feedback for ${esc(a.name || 'them')} (needed for corrections or rejection)</label><textarea id="fb" rows="3" data-fb>${esc(r.status === 'changes_requested' ? r.admin_feedback || '' : '')}</textarea></div>
-      <div class="flex mt-1"><button class="btn gold" data-approve="${r.id}">Approve & publish</button>
-        <button class="btn ghost" data-changes="${r.id}">Request corrections</button>
+      <div class="flex mt-1">${step || job ? `<button class="btn" data-accept="${r.id}">Approve</button>` : ''}${job ? '' : `<button class="btn gold" data-approve="${r.id}">${r.op === 'delete' ? 'Approve & delete' : 'Approve & publish now'}</button>`}
+        <button class="btn ghost" data-changes="${r.id}">Request changes</button>
         <button class="btn ghost danger" data-reject="${r.id}">Reject</button>
-        ${edit && r.op !== 'delete' ? `<a class="btn ghost" href="${url(edit)}">Edit before publishing</a>` : ''}
-        ${r.status !== 'admin_draft' ? `<button class="btn ghost" data-admin-draft="${r.id}">Save as admin draft</button>` : ''}</div>
+        ${edit && r.op !== 'delete' && !job ? `<a class="btn ghost" href="${url(edit)}">Edit before publishing</a>` : ''}
+</div>
+      ${step ? '<p class="mt-1 mb-0">“Approve” only says that the work is right. After it you choose: save it as a draft, or publish it.</p>' : ''}
       <p class="small muted mt-1">Only you can publish. Every decision is recorded in the Activity log with the date and time.</p></div>` : ''}
     <div class="admin-cols mt-2">
       <div class="card"><h3 class="h5">Submitted by</h3><p><strong>${esc(a.name || '—')}</strong><br><span class="small">${esc(a.email || '')}</span><br>
@@ -135,16 +144,19 @@ async function detail(id) {
         ${r.admin_feedback ? `<h3 class="h5 mt-1">Your feedback</h3><p>${esc(r.admin_feedback)}</p>` : ''}
         ${a.type !== 'administrator' ? `<p class="mt-1"><a class="btn small ghost" href="${url('admin/messages.html')}?to=${esc(r.author_id)}&about=${esc(r.id)}">Message ${esc((a.name || 'them').split(' ')[0])} about this</a></p>` : ''}</div>
     </div>
+    <div class="card mt-2"><h3 class="h5">Versions sent for approval</h3>${versionsBox(t, r.id)}
+      ${t.asked.length ? `<h3 class="h5 mt-1">What it answers in ${esc(t.job.code)}</h3>${t.asked.map((x) => `<label class="check"><input type="checkbox" data-ans="${x.id}" ${x.on ? 'checked' : ''}> ${esc(x.text)}</label>`).join('')}<p class="small muted">Correct this if it is not right. What answers no line is shown in the job order as not asked for.</p>` : ''}</div>
     <div class="admin-cols mt-2">
       <div class="card"><h3 class="h5">Steps of this submission</h3><ol class="timeline-list">${(r.history || []).map((h) => `<li>${statusPill(h.status)} <span class="small">${when(h.at)}</span><div class="small muted">${esc(h.note || '')}</div></li>`).join('')}</ol></div>
       <div class="card"><h3 class="h5">Earlier submissions for this item</h3>${det.previous.length ? `<ul class="plain-list">${det.previous.map((p) => `<li><a href="#${p.id}">${esc(p.title || '')}</a> ${statusPill(p.status)}<div class="small muted">${when(p.submitted_at || p.created_at)}${p.admin_feedback ? ` · ${esc(p.admin_feedback)}` : ''}</div></li>`).join('')}</ul>` : '<p class="small muted">None.</p>'}
-        ${r.target_id && r.kind !== 'import' ? `<p class="mt-1"><button class="btn small ghost" data-history>Version history (${det.versions.length})</button></p>` : ''}</div>
+        ${r.target_id && r.kind !== 'import' && !job ? `<p class="mt-1"><button class="btn small ghost" data-history>Version history (${det.versions.length})</button></p>` : ''}</div>
     </div>`;
   pane.dataset.kind = r.kind; pane.dataset.target = r.target_id || ''; pane.dataset.title = r.title || '';
   pane.dataset.importSettings = r.data?.settings ? '1' : '';
   scrollTo(0, 0);
   cmp?.wire(pane);
-  if (r.op !== 'delete' && r.kind !== 'import') mediaReview(r, before).catch(() => {});
+  pane.onchange = async (e) => { if (!e.target.matches('[data-ans]')) return; try { await trace('link', { id: r.id, tasks: $$('[data-ans]:checked', pane).map((x) => +x.dataset.ans) }); toast('Saved.', 'success'); } catch (err) { showError(err); } };
+  if (r.op !== 'delete' && r.kind !== 'import' && !job) mediaReview(r, before).catch(() => {});
 }
 
 /** Every picture and video address inside a record (fields, galleries, journal blocks, rich text). */
@@ -230,6 +242,10 @@ async function onClick(e) {
       await approveOne(ap.dataset.approve, $('[data-pane]').dataset.kind, fb());
       toast('Approved and published.', 'success'); location.hash = ''; return;
     }
+    const ac = e.target.closest('[data-accept]');
+    if (ac) { ac.disabled = true; try { await review('accept', { id: ac.dataset.accept, feedback: fb() || undefined }); } catch (err) { ac.disabled = false; throw err; } toast('Approved. Now save it as a draft or publish it.', 'success'); await detail(ac.dataset.accept); return $('[data-approved]')?.scrollIntoView({ block: 'center' }); }
+    const st = e.target.closest('[data-store]');
+    if (st) { st.disabled = true; let r; try { r = (await review('store', { id: st.dataset.store })).revision; } catch (err) { st.disabled = false; throw err; } toast(`Saved as ${r.draft.code} in ${r.draft.place.split(' > ').slice(0, 3).join(' › ')}.${r.job_done ? ' The job is done.' : ''}`, 'success'); await detail(st.dataset.store); return $('[data-approved]')?.scrollIntoView({ block: 'center' }); }
     const ch = e.target.closest('[data-changes]');
     if (ch) {
       if (!fb()) { $('[data-fb]').focus(); return toast('Write what needs to be corrected.', 'error'); }
@@ -240,8 +256,6 @@ async function onClick(e) {
       if (!(await confirmDialog('Reject this submission?', 'It stays unpublished. The person sees your feedback.', 'Reject'))) return;
       await review('reject', { id: rj.dataset.reject, feedback: fb() || null }); toast('Rejected.'); location.hash = ''; return;
     }
-    const ad = e.target.closest('[data-admin-draft]');
-    if (ad) { await review('admin_draft', { id: ad.dataset.adminDraft }); toast('Kept as an administrator draft. Publish it whenever you are ready.', 'success'); return detail(ad.dataset.adminDraft); }
     const older = e.target.closest('[data-direct-more]'); if (older) { older.disabled = true; return await direct(+older.dataset.directMore); }
     if (e.target.closest('[data-history]')) { const p = $('[data-pane]'); return historyPanel(p.dataset.kind, p.dataset.target, { title: `History — ${p.dataset.title}` }); }
     const rc = e.target.closest('[data-recover]');

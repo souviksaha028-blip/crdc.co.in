@@ -139,7 +139,7 @@ Staff only: crdc.co.in/admin/… Each page's code is in js/admin/ (700s), style 
 | **312** | [`admin/customers.html`](../admin/customers.html) | Customers & staff roles | Code: js/admin/customers.js (#712) | 1.1 KB |
 | **313** | [`admin/settings.html`](../admin/settings.html) | Settings (site text, colours, logo, menu, contact) | Code: js/admin/settings.js (#713) | 1.1 KB |
 | **314** | [`admin/account.html`](../admin/account.html) | My account: own password and what I can do (staff) | Code: js/admin/account.js (#715) | 1.2 KB |
-| **315** | [`admin/approvals.html`](../admin/approvals.html) | Pending approvals: review staff drafts, approve & publish, request corrections, reject (administrator only) | Code: js/admin/approvals.js (#718) | 1.2 KB |
+| **315** | [`admin/approvals.html`](../admin/approvals.html) | Pending approvals: review staff work, approve, then save as a draft or publish, request changes, reject (administrator only) | Code: js/admin/approvals.js (#718) | 1.2 KB |
 | **316** | [`admin/activity.html`](../admin/activity.html) | Activity log & audit history, per-person history (administrator only) | Code: js/admin/activity.js (#719) | 1.2 KB |
 | **317** | [`admin/media.html`](../admin/media.html) | Media Library: originals, edited versions, usage, archive | Code: js/admin/media.js (#721) | 1.2 KB |
 | **318** | [`admin/journal.html`](../admin/journal.html) | Daily Journal: entries list and block editor | Code: js/admin/journal.js (#720) | 1.2 KB |
@@ -166,6 +166,7 @@ Staff only: crdc.co.in/admin/… Each page's code is in js/admin/ (700s), style 
 | **339** | [`admin/administrator-reset.html`](../admin/administrator-reset.html) | Administrator: forgot password, in the administrator window | Code: #512 · #335 #1068 | 1.3 KB |
 | **340** | [`admin/messages.html`](../admin/messages.html) | Messages: the administrator with one person or a group | Code: #759 · #1069 | 1.1 KB |
 | **341** | [`admin/jobs.html`](../admin/jobs.html) | Job orders: list, one job, giving a job | Code: #557 · #414 #1071 | 1.2 KB |
+| **342** | [`admin/work.html`](../admin/work.html) | Work history & drafts: who did what, approved drafts with their references | Code: #761 · #559 #416 #1073 | 1.3 KB |
 
 ## 4 · DESIGN / STYLE — CSS (400–499) — folder css/
 
@@ -188,6 +189,7 @@ Colours, fonts, spacing, layout.
 | **412** | [`css/studio.css`](../css/studio.css) | Chitrankan Studio page: mosaic, process rail, video grid, masonry, staggered grid | #614 | 4 KB |
 | **414** | [`css/jobs.css`](../css/jobs.css) | Job orders | #341 #213 | 4.6 KB |
 | **415** | [`css/messages.css`](../css/messages.css) | Messages | #340 #214 | 9.2 KB |
+| **416** | [`css/worktrace.css`](../css/worktrace.css) | Tracing work: group activity, asked against done, histories, approved drafts | #559 | 5.5 KB |
 
 ## 5 · JAVASCRIPT — SHARED / CORE (500–599) — folder js/
 
@@ -244,6 +246,7 @@ Logic used by many pages.
 | **556** | [`js/compareframe.js`](../js/compareframe.js) | Before and after: a website page drawn with a submitted (or earlier) item, only inside the review page | #758 #503 | 3.9 KB |
 | **557** | [`js/jobs.js`](../js/jobs.js) | Job orders: list, one job with its progress, giving a job (administration and student account) | #341 #213 · #1071 | 21.0 KB |
 | **558** | [`js/messages.js`](../js/messages.js) | Messages: conversations, groups, students and artist collaborators with each other, requests, photos, files, emoji | #759 #214 · #1069 | 35.4 KB |
+| **559** | [`js/worktrace.js`](../js/worktrace.js) | Tracing work: statuses, references, group activity, versions, history of a person, approved drafts | #557 #718 #761 #701 · #1073 | 27.4 KB |
 
 ## 6 · JAVASCRIPT — PUBLIC PAGE CODE (600–699) — folder js/pages/
 
@@ -331,6 +334,7 @@ One file per group of public pages.
 | **758** | [`js/admin/compare.js`](../js/admin/compare.js) | Before and after: the real page twice, side by side, what changed marked | #718 #556 | 23.4 KB |
 | **759** | [`js/admin/messages.js`](../js/admin/messages.js) | Messages in the administration (opens #558 with the staff tools) | #340 #558 | 0.4 KB |
 | **760** | [`js/admin/accountdelete.js`](../js/admin/accountdelete.js) | Delete account: what goes, what stays, asks for the word DELETE | #716 #712 #731 #1070 | 2.5 KB |
+| **761** | [`js/admin/work.js`](../js/admin/work.js) | Work history & drafts (people, approved drafts, own history) | #342 #559 | 5.4 KB |
 
 ## 8 · PICTURES, LOGOS, FONTS, VIDEO (800–899) — folder assets/
 
@@ -485,6 +489,7 @@ Runs on Supabase, not on the website host. Change only if you know SQL/Deno.
 | **976** | [`database/mysql/staffpasswords.sql`](../database/mysql/staffpasswords.sql) | Staff passwords the administrator gave (encrypted) and changes waiting for approval | #1068 | 1.4 KB |
 | **977** | [`database/mysql/teamchat.sql`](../database/mysql/teamchat.sql) | Messages: conversations, who is in a group, messages, suspended people | #1069 | 4.6 KB |
 | **978** | [`database/mysql/jobs.sql`](../database/mysql/jobs.sql) | Job orders, the people who do them, their notes | #1071 | 3.3 KB |
+| **979** | [`database/mysql/worktrace.sql`](../database/mysql/worktrace.sql) | Reference IDs of people, submitted versions, approved drafts and their versions, lines of a job order | #1073 | 7.1 KB |
 
 ## 10 · TOOLS, GUIDES, SITE FILES (930–999)
 
@@ -589,6 +594,7 @@ Runs on Hostinger beside the pages and replaces Supabase. Secrets are never in t
 | **1070** | [`api/lib/AccountDelete.php`](../api/lib/AccountDelete.php) | API: the administrator deletes an account; records stay (functions/v1/account-delete) | #760 | 8.5 KB |
 | **1071** | [`api/lib/Jobs.php`](../api/lib/Jobs.php) | API: job orders (functions/v1/jobs) and their reminders | #978 #557 #1017 | 23.8 KB |
 | **1072** | [`api/maillog.php`](../api/maillog.php) | Newest lines of the email log: why an email did not arrive (addresses shortened) | Command line / cron only | 2.4 KB |
+| **1073** | [`api/lib/Trace.php`](../api/lib/Trace.php) | API: tracing work (functions/v1/trace): references, versions, approved drafts, histories, asked against done | #979 #559 | 47.3 KB |
 
 ## Uploading changes to GitHub
 

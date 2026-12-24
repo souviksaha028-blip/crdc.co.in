@@ -20,10 +20,9 @@
 .jo-files { list-style: none; margin: .7rem 0; padding: 0; display: flex; flex-wrap: wrap; gap: .5rem; }
 .jo-files a { display: flex; align-items: center; gap: .6rem; padding: .4rem .7rem .4rem .4rem; border: 1px solid var(--line); background: #fff; text-decoration: none; color: var(--fg); max-width: 19rem; overflow-wrap: anywhere; font-size: .86rem; }
 .jo-files img, .jo-doc { width: 3.2rem; height: 3.2rem; object-fit: cover; flex: none; display: grid; place-items: center; font-size: 1.5rem; } .jo-files small { display: block; color: var(--muted); }
-.jo-team, .jo-notes { list-style: none; margin: .5rem 0 0; padding: 0; }
-.jo-team li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .6rem 1rem; padding: .7rem 0; border-top: 1px solid var(--line); } .jo-team li > span:first-child { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .7rem; }
+.jo-notes { list-style: none; margin: .5rem 0 0; padding: 0; }
 .jo-notes > li { padding: .7rem 0 .7rem 1rem; border-left: 2px solid var(--line); } .jo-notes > li > p { margin: 0 0 .2rem; }
-.jo-write { max-width: 46rem; margin-top: 1rem; } .jo-form { max-width: 52rem; } .jo-drop { display: block; padding: .8rem; margin: .5rem 0; }
+.jo-write { max-width: 46rem; margin-top: 1rem; } .jo-form { max-width: 52rem; } .jo-form .form-grid { row-gap: 1.2rem; } .jo-drop { display: block; padding: .8rem; margin: .5rem 0; }
 .jo .form-grid { gap: 1.2rem; } .jo .file-list:empty { display: none; }
 .jo-who { border: 0; padding: 0; margin: 1.2rem 0 .6rem; min-width: 0; } .jo-who legend { margin-bottom: .5rem; }
 .jo-pick { max-height: 22rem; overflow-y: auto; margin-top: .6rem; padding: .4rem .9rem .9rem; border: 1px solid var(--line); background: #fff; }
@@ -36,3 +35,7 @@
   .jo-head { flex-direction: column; gap: .5rem; } .jo-me .btn { flex: 1 1 auto; justify-content: center; }
 }
 .jo-acc { background: #fff; border: 1px solid var(--line); margin-top: .5rem; } .jo-acc summary { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .6rem 1rem; padding: .8rem 1.1rem; cursor: pointer; } .jo-acc summary > span { display: grid; gap: .15rem; min-width: 0; } .jo-acc form { padding: .3rem 1.1rem 1.1rem; border-top: 1px solid var(--line); }
+.jo-lines { margin: .4rem 0 .6rem; padding: 0; list-style: none; display: grid; gap: .5rem; } .jo-lines li { display: grid; grid-template-columns: 1fr minmax(9rem, 14rem) auto; gap: .5rem; align-items: center; } .jo-part { display: grid; grid-template-columns: minmax(8rem, 12rem) 1fr 1.4fr; gap: .5rem .8rem; align-items: center; padding: .4rem 0; } .jo-part strong { overflow-wrap: anywhere; }
+.jo-ask { background: #fff; } .jo-hows { border: 0; padding: 0; margin: 0 0 .8rem; min-width: 0; } .jo-later { margin: 0 0 .4rem 1.9rem; }
+@media (max-width: 700px) { .jo-lines li { grid-template-columns: 1fr auto; padding-bottom: .6rem; border-bottom: 1px solid var(--line); } .jo-lines li input { grid-column: 1 / -1; } .jo-part { grid-template-columns: 1fr; padding: .7rem 0; border-top: 1px solid var(--line); } }
+.jo-me.is-done { border-color: var(--malachite); }

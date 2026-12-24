@@ -478,7 +478,7 @@ final class TeamChat
         return Db::tx(function () use ($me, $id, $name, $ok) {
             if ($id === '') {
                 $id = Db::uuid();
-                Db::run("INSERT INTO team_chats (id, kind, name, created_by) VALUES (?, 'group', ?, ?)", [$id, $name, $me]);
+                Db::run("INSERT INTO team_chats (id, kind, name, created_by, group_no) SELECT ?, 'group', ?, ?, COALESCE(MAX(group_no), 0) + 1 FROM team_chats", [$id, $name, $me]);   // CRDC-GRP-001, also used by job orders
             } else {
                 if (self::chat($id, $me)['kind'] !== 'group') throw new HttpError(400, 'This is not a group');
                 Db::run('UPDATE team_chats SET name = ? WHERE id = ?', [$name, $id]);

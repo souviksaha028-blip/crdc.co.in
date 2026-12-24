@@ -29,6 +29,7 @@ final class Functions
             'staff-manage' => Staff::manage($cfg),
             'team-chat' => TeamChat::route(),
             'jobs' => Jobs::route(),
+            'trace' => Trace::route(),
             'account-delete' => AccountDelete::route(),
             'my-access' => Staff::myAccess(),
             'change-password' => Staff::changePassword($cfg),

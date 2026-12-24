@@ -176,6 +176,7 @@ export async function render() {
   if (saved) openSaved(saved); else if (!S.reviewing) loadWork(mine);
   S.selected = S.work.sections[0]?.id || null;
   const back = restorePlace();
+  const want = new URLSearchParams(location.search).get('section'); if (want && S.work.sections.some((s) => s.id === want)) S.selected = want;   // "Open where it was made" (js/worktrace.js)
 
   setActions('');
   area().innerHTML = `<div class="studio" data-media-section="design" data-sheet="half">
